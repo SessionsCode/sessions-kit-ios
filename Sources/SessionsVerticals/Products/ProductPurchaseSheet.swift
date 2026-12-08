@@ -100,6 +100,7 @@ public struct ProductPurchaseSheet: View {
             if done {
                 path = []
                 onPurchased()
+                host.purchaseCompleted()
             }
         }
         // The gift is part of the basket the preview prices, so choosing it,
@@ -199,6 +200,11 @@ struct ProductDetailPage: View {
         #if os(iOS)
         .toolbar(removing: .title)
         .navigationBarTitleDisplayMode(.inline)
+        // Solid, so the page scrolls under the bar and its close button
+        // rather than showing through around them; a good's photo still
+        // runs up under the bar.
+        .toolbarBackground(brand.surfaceSecondaryBackground, for: .navigationBar)
+        .toolbarBackground(product.kind == .physical && product.imageURL != nil ? .automatic : .visible, for: .navigationBar)
         #endif
         .toolbar { SessionsCloseToolbarItem() }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
@@ -514,6 +520,8 @@ struct ProductMoreSheet: View {
             #if os(iOS)
             .toolbar(removing: .title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(brand.surfaceSecondaryBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             #endif
             .toolbar { SessionsCloseToolbarItem() }
         }
@@ -644,21 +652,35 @@ struct ProductCheckoutPage: View {
             .sessionsAnimation(value: model.error)
         }
         .scrollDismissesKeyboard(.interactively)
-        // The bar's summary raises the itemized order as a tray out of the
-        // bar, as the session checkout and add-places do.
+        // The session checkout's bar: the total on one line over a
+        // full-width Pay, the total raising the itemized order as a tray
+        // out of the bar.
         .sessionsSummaryTray(
             isPresented: $showsSummary,
-            title: product.name,
-            accessibilityHint: L10n.string("checkout.showSummary", table: .products),
             trayLabel: L10n.string("checkout.orderSummary", table: .products)
         ) {
             ProductOrderSummary(model: model)
-        } action: {
-            payButton
+        } bar: {
+            // No hairline while the order summary stands on the bar: the two
+            // are one surface.
+            SessionsActionBar(showsHairline: !showsSummary) {
+                SessionsSummaryToggle(
+                    L10n.string("booking.total"),
+                    value: totalText,
+                    isPresented: $showsSummary,
+                    accessibilityHint: L10n.string("checkout.showSummary", table: .products)
+                )
+            } action: {
+                payButton
+            }
         }
         .navigationTitle(L10n.string("checkout.title", table: .products))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        // Solid, as the session checkout's: a long contract scrolls under
+        // the bar and its close button, never showing through around them.
+        .toolbarBackground(brand.surfaceSecondaryBackground, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         #endif
         .toolbar { SessionsCloseToolbarItem() }
     }
@@ -806,12 +828,12 @@ struct ProductCheckoutPage: View {
                 Task { await model.submit() }
             }
         } label: {
-            // The risen tray ends on the amount due, so Pay steps its own
-            // amount out while the tray is up, holding its width.
-            SessionsAmountButtonLabel(verb: payVerb, amount: payAmount, note: payTaxNote, showsAmount: !showsSummary, spokenLabel: paySpokenLabel)
+            // The amount is on the bar's total line above.
+            Text(payVerb)
+                .lineLimit(1)
                 .contentTransition(.opacity)
         }
-        .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting, fullWidth: false))
+        .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting))
         .disabled(!model.canSubmit)
         .sessionsAnimation(value: model.preview)
     }
@@ -843,10 +865,11 @@ struct ProductCheckoutPage: View {
         return product.isRecurring && !model.isGiftedMembership ? ProductFormat.priceWithCadence(money, product) : money
     }
 
-    private var paySpokenLabel: String {
-        guard let amount = payAmount else { return payVerb }
-        let shown = payTaxNote.map { "\(amount) \($0)" } ?? amount
-        return L10n.format("products.overview.actionSpoken %@ %@", payVerb, shown)
+    /// The bar's total: "$149.00/month", "$45 + tax" before the basket is
+    /// priced, "Free" when nothing is due.
+    private var totalText: String {
+        guard let amount = payAmount else { return model.seller.moneyOrFree(0) }
+        return payTaxNote.map { "\(amount) \($0)" } ?? amount
     }
 }
 

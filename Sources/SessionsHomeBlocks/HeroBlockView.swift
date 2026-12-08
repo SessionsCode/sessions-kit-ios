@@ -184,7 +184,9 @@ struct HeroBlockView: View {
                 // to action as one compact block (the web's `HeroHeading`):
                 // the title style, 28 pt by default, growing with Dynamic
                 // Type, so it never drops below the subheadline.
-                .font(.system(.title, design: .rounded, weight: .bold))
+                // In the brand's own heading font where it has one, as the
+                // web's hero draws it.
+                .brandHeadingFont(.system(.title, design: .rounded, weight: .bold), style: .title, weight: .bold)
                 .tracking(-0.4)
                 .foregroundStyle(foreground)
                 .shadow(color: .black.opacity(textIsDark ? 0 : 0.25), radius: 8, y: 2)

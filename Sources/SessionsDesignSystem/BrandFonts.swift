@@ -314,3 +314,122 @@ private extension URL {
         scheme == "http" && (host == "127.0.0.1" || host == "localhost")
     }
 }
+
+// MARK: - A brand's webfonts in the buyer apps
+
+extension BrandTheme {
+    /// The `@font-face` stylesheets for the brand's webfonts, built from its
+    /// font tokens the way the web links them: a catalogue slug
+    /// (`--sessions-typography-font: poppins`) is
+    /// `/assets/fonts/poppins.css` (served whatever its revision), and a
+    /// business's own font (`custom:<business>/<font>/<revision>`) is
+    /// `/assets/fonts/custom/<business>/<font>/<revision>.css`. Empty for a
+    /// brand on the system stack.
+    public func fontStylesheets(origin: URL) -> [URL] {
+        var urls: [URL] = []
+        for name in ["--sessions-typography-font", "--sessions-typography-heading-font"] {
+            guard let token = value(name)?.trimmingCharacters(in: .whitespaces), !token.isEmpty,
+                  let path = Self.fontStylesheetPath(token),
+                  let url = URL(string: path, relativeTo: origin)?.absoluteURL,
+                  !urls.contains(url)
+            else { continue }
+            urls.append(url)
+        }
+        return urls
+    }
+
+    static func fontStylesheetPath(_ token: String) -> String? {
+        let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        func isSafe(_ part: Substring) -> Bool {
+            !part.isEmpty && part.unicodeScalars.allSatisfy(safe.contains)
+        }
+        if token.hasPrefix("custom:") {
+            let parts = token.dropFirst("custom:".count).split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 3, parts.allSatisfy(isSafe) else { return nil }
+            return "/assets/fonts/custom/\(parts[0])/\(parts[1])/\(parts[2]).css"
+        }
+        guard isSafe(Substring(token)) else { return nil }
+        return "/assets/fonts/\(token).css"
+    }
+
+    /// The brand's heading webfont at `size` and `weight`, once
+    /// ``BrandFonts`` has loaded it; nil for a brand on the system stack or
+    /// while its font is still on its way.
+    public func loadedHeadingFont(size: CGFloat, weight: Font.Weight) -> Font? {
+        guard let stack = typographyHeadingFamily else { return nil }
+        for entry in stack.split(separator: ",") {
+            let family = entry.trimmingCharacters(in: CharacterSet(charactersIn: " '\""))
+            if family.isEmpty { continue }
+            if let font = BrandFonts.shared.font(family: family, size: size, weight: weight) { return font }
+        }
+        return nil
+    }
+}
+
+/// Starts loading the brand's webfonts from the app's web origin.
+private struct BrandFontLoader: ViewModifier {
+    let theme: BrandTheme
+    @Environment(\.sessionsAssetOrigin) private var origin
+
+    func body(content: Content) -> some View {
+        let stylesheets = origin.map { theme.fontStylesheets(origin: $0) } ?? []
+        content.task(id: stylesheets) {
+            guard !stylesheets.isEmpty else { return }
+            await BrandFonts.shared.load(stylesheets: stylesheets)
+        }
+    }
+}
+
+/// A heading in the brand's heading font when it has a webfont loaded (The
+/// Rig's Archivo Black, as its web pages draw them), scaled with Dynamic
+/// Type from `style`'s size; else `fallback`, the system role.
+private struct BrandHeadingFont: ViewModifier {
+    let fallback: Font
+    let weight: Font.Weight
+    @ScaledMetric private var size: CGFloat
+    @Environment(\.brandTheme) private var brand
+
+    init(fallback: Font, style: Font.TextStyle, weight: Font.Weight) {
+        self.fallback = fallback
+        self.weight = weight
+        self._size = ScaledMetric(wrappedValue: Self.baseSize(style), relativeTo: style)
+    }
+
+    func body(content: Content) -> some View {
+        // Read so a brand webfont that finishes loading redraws the text.
+        _ = BrandFontGeneration.shared.value
+        return content.font(brand.loadedHeadingFont(size: size, weight: weight) ?? fallback)
+    }
+
+    /// The text style's size at the default Dynamic Type setting.
+    private static func baseSize(_ style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: 34
+        case .title: 28
+        case .title2: 22
+        case .title3: 20
+        case .headline, .body: 17
+        case .callout: 16
+        case .subheadline: 15
+        case .footnote: 13
+        case .caption: 12
+        case .caption2: 11
+        @unknown default: 17
+        }
+    }
+}
+
+public extension View {
+    /// Loads the brand's webfonts (from the app's `sessionsAssetOrigin`), so
+    /// headings set with ``brandHeadingFont(_:style:weight:)`` take them.
+    func loadsBrandFonts(_ theme: BrandTheme) -> some View {
+        modifier(BrandFontLoader(theme: theme))
+    }
+
+    /// A heading in the brand's own heading font once loaded, else
+    /// `fallback` — the system role it stands in for (`style` and `weight`
+    /// should match it).
+    func brandHeadingFont(_ fallback: Font, style: Font.TextStyle, weight: Font.Weight) -> some View {
+        modifier(BrandHeadingFont(fallback: fallback, style: style, weight: weight))
+    }
+}

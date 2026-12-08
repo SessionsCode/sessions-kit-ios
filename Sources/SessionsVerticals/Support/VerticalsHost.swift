@@ -57,7 +57,11 @@ public final class VerticalsHost {
     private let payment: @MainActor (PaymentRequest) async -> PaymentPresentation
     private let makeBusinessClient: (@MainActor (String) -> GraphQLClient)?
     private let setup: @MainActor (SetupRequest) async -> PaymentPresentation
+    private let afterPurchase: (@MainActor () async -> Void)?
 
+    /// `afterPurchase` runs once a booking or purchase has landed — the
+    /// app's moment to ask for notifications, never at launch before the
+    /// person has seen anything. Nil (the default, and the kit's) asks nothing.
     public init(
         client: GraphQLClient,
         webOrigin: URL,
@@ -66,7 +70,8 @@ public final class VerticalsHost {
         requestSignIn: @escaping @MainActor (_ purpose: SignInPurpose?, _ then: @escaping @MainActor () -> Void) -> Void,
         presentPayment: @escaping @MainActor (PaymentRequest) async -> PaymentPresentation,
         presentSetup: (@MainActor (SetupRequest) async -> PaymentPresentation)? = nil,
-        businessClient: (@MainActor (String) -> GraphQLClient)? = nil
+        businessClient: (@MainActor (String) -> GraphQLClient)? = nil,
+        afterPurchase: (@MainActor () async -> Void)? = nil
     ) {
         self.client = client
         self.webOrigin = webOrigin
@@ -76,6 +81,18 @@ public final class VerticalsHost {
         self.payment = presentPayment
         self.setup = presentSetup ?? { _ in .failed(L10n.string("checkout.error.generic")) }
         self.makeBusinessClient = businessClient
+        self.afterPurchase = afterPurchase
+    }
+
+    /// A booking or purchase just landed. A beat later, once its
+    /// confirmation is on screen, the app may ask for notifications (the
+    /// system asks only the first time).
+    public func purchaseCompleted() {
+        guard let afterPurchase else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            await afterPurchase()
+        }
     }
 
     /// A client for one business's `/@handle/api/graphql`, for the mutations

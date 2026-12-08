@@ -150,9 +150,10 @@ final class KitAccount {
         let brand = theme.brand
         KitSheetRelay.present(
             signInView(purpose: intent.purpose)
-                .environment(\.sessionsAssetOrigin, environment.origin)
                 .fontDesign(theme.fontDesign)
                 .brandTheme(brand)
+                // Outside `brandTheme`, so its font loader sees the origin.
+                .environment(\.sessionsAssetOrigin, environment.origin)
                 .tint(brand.accentTextColor)
                 // The sheet's own chrome (and keyboard) in the theme's scheme.
                 .preferredColorScheme(brand.preferredColorScheme)

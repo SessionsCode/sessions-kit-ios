@@ -60,6 +60,14 @@ public struct SpotMapPartyPreview: View {
     /// What the capsule holds in place of the faces and places, when the host
     /// draws its own (``capsule(_:)``).
     private var customCapsule: AnyView?
+    /// A close-up of the party's corner rather than the whole room
+    /// (``closeUp(opening:label:)``).
+    private var closeUp = false
+    /// What a tap on the card does: open the whole map.
+    private var onOpen: (() -> Void)?
+    private var openLabel: String?
+    /// The card's height; ``height`` unless the host draws the room larger.
+    private var cardHeight: CGFloat = Self.height
 
     @Environment(\.brandTheme) private var brand
     @Environment(\.layoutDirection) private var layoutDirection
@@ -90,8 +98,8 @@ public struct SpotMapPartyPreview: View {
     }
 
     public var body: some View {
-        let box = CGSize(width: max(width - Self.inset * 2, 0), height: Self.height - Self.inset * 2)
-        let layout = width > 0 ? SpotMapPartyLayout(room: room, party: party, box: box) : nil
+        let layout = layout()
+        let inset = layout?.zoomed == true ? 0 : Self.inset
         // One quiet surface and a hairline, as the booked map card settled
         // on: the lit spots are the only accent on the card.
         RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
@@ -103,7 +111,7 @@ public struct SpotMapPartyPreview: View {
             .overlay(alignment: .topLeading) {
                 if let layout {
                     picture(layout)
-                        .padding(Self.inset)
+                        .padding(inset)
                         .transition(.opacity)
                 }
             }
@@ -113,12 +121,47 @@ public struct SpotMapPartyPreview: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: Self.height)
+            .frame(height: cardHeight)
             .clipShape(RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+            .contentShape(RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+            .onTapGesture { onOpen?() }
+            .allowsHitTesting(onOpen != nil)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel.isEmpty ? (places ?? "") : accessibilityLabel)
-            .accessibilityAddTraits(.isImage)
+            .accessibilityHint(openLabel ?? "")
+            .accessibilityAddTraits(onOpen != nil ? .isButton : .isImage)
+            .accessibilityAction { onOpen?() }
+    }
+
+    /// The close-up drawn edge to edge when there is one, else the whole room
+    /// inside the card's inset.
+    private func layout() -> SpotMapPartyLayout? {
+        guard width > 0 else { return nil }
+        if closeUp {
+            let full = SpotMapPartyLayout(room: room, party: party, box: CGSize(width: width, height: cardHeight), closeUp: true)
+            if full.zoomed { return full }
+        }
+        let box = CGSize(width: max(width - Self.inset * 2, 0), height: cardHeight - Self.inset * 2)
+        return SpotMapPartyLayout(room: room, party: party, box: box)
+    }
+
+    /// The same card as a close-up of the party's corner of the room, the
+    /// whole of it one tap away: `onOpen` opens it, and `label` says so to
+    /// VoiceOver ("Show the whole map"). The web's booked card.
+    public func closeUp(opening onOpen: (() -> Void)?, label: String) -> SpotMapPartyPreview {
+        var copy = self
+        copy.closeUp = true
+        copy.onOpen = onOpen
+        copy.openLabel = onOpen == nil ? nil : label
+        return copy
+    }
+
+    /// The same picture of the whole room at `height`: the whole map's sheet.
+    public func drawnHeight(_ height: CGFloat) -> SpotMapPartyPreview {
+        var copy = self
+        copy.cardHeight = height
+        return copy
     }
 
     private func picture(_ layout: SpotMapPartyLayout) -> some View {
@@ -253,11 +296,18 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
     public let turned: Bool
     /// The corner away from the party's spots: the capsule's.
     public let capsuleCorner: SpotMapFraming.Corner
+    /// The window is a close-up of the party's corner of the room, not the
+    /// whole room (``closeUp(room:party:pitch:box:)``).
+    public let zoomed: Bool
 
     /// Points per map unit.
     public var scale: Double { window.width > 0 ? Double(box.width) / window.width : 0 }
 
-    public init(room: SpotMapPartyPreview.Room, party: Set<String>, box: CGSize) {
+    /// - Parameter closeUp: Frame the party and the spots right around them,
+    ///   filling the box, rather than the whole room — the web's
+    ///   `fit="party"`. The whole room stays when a close-up would draw it
+    ///   barely bigger.
+    public init(room: SpotMapPartyPreview.Room, party: Set<String>, box: CGSize, closeUp: Bool = false) {
         self.box = box
         let upright = Self.frame(room, turned: false)
         let turnedFrame = Self.frame(room, turned: true)
@@ -283,13 +333,25 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         let whole = framed?.window ?? CGRect(x: 0, y: 0, width: 1, height: 1)
         let mine = room.spots.filter { party.contains($0.id) }
         let focus = Self.mean(mine.isEmpty ? room.spots : mine) ?? CGPoint(x: whole.midX, y: whole.midY)
-        // The whole room in the box's shape, centred: a band cut around the
-        // party sliced the street label and the row behind them, and
-        // a room with parts cut away reads as a bug. Android and the web draw
-        // it whole too.
-        let window = box.width > 0
-            ? SpotMapFraming.crop(whole, aspect: Double(box.height / box.width), focus: focus)
-            : whole
+        // The whole room in the box's shape, centred — or, asked for, a
+        // close-up of the party's corner of it, which a tap on the card
+        // trades for the whole room in a sheet (the web's `partyCloseUp`).
+        let close: CGRect? = closeUp && box.width > 0 && box.height > 0
+            ? Self.closeUp(
+                room: whole,
+                party: Self.bounds(of: mine),
+                pitch: Self.pitch(of: mine, among: room.spots),
+                box: box
+            )
+            : nil
+        let window = if let close {
+            close
+        } else if box.width > 0 {
+            SpotMapFraming.crop(whole, aspect: Double(box.height / box.width), focus: focus)
+        } else {
+            whole
+        }
+        self.zoomed = close != nil
         self.window = window
         self.capsuleCorner = Self.capsuleCorner(window: window, party: Self.mean(mine))
     }
@@ -307,6 +369,65 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         case (false, true): return .topTrailing
         case (false, false): return .bottomTrailing
         }
+    }
+
+    /// Spot pitches of the room shown around the party on each side, and the
+    /// fewest across and down: the web's `partyCloseUp` constants.
+    static let aroundPitches = 0.5
+    static let minAcrossPitches = 3.0
+    static let minDownPitches = 2.0
+    /// How much larger the spots must draw before the card zooms in.
+    static let minGain = 1.15
+
+    /// The close-up of `party` in `room`, in the box's proportions and kept
+    /// inside the room where it is big enough; nil when it would draw the
+    /// room barely bigger than the whole room does.
+    public static func closeUp(room: CGRect, party: CGRect?, pitch: Double, box: CGSize) -> CGRect? {
+        guard let party, pitch > 0, box.width > 0, box.height > 0, room.width > 0, room.height > 0 else { return nil }
+        let around = pitch * aroundPitches
+        var width = max(party.width + around * 2, pitch * minAcrossPitches)
+        var height = max(party.height + around * 2, pitch * minDownPitches)
+        let aspect = Double(box.width / box.height)
+        if width / height < aspect { width = height * aspect } else { height = width / aspect }
+        let roomScale = min(Double(box.width) / room.width, Double(box.height) / room.height)
+        guard Double(box.width) / width >= roomScale * minGain else { return nil }
+        func fit(_ center: Double, _ size: Double, _ start: Double, _ length: Double) -> Double {
+            size >= length ? start + length / 2 - size / 2 : min(max(center - size / 2, start), start + length - size)
+        }
+        return CGRect(
+            x: fit(party.midX, width, room.minX, room.width),
+            y: fit(party.midY, height, room.minY, room.height),
+            width: width,
+            height: height
+        )
+    }
+
+    /// The party's spots' bounds, each by its cell along the page.
+    static func bounds(of spots: [SpotMapSpot]) -> CGRect? {
+        guard !spots.isEmpty else { return nil }
+        var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
+        for spot in spots {
+            let quarter = abs(Int((spot.rotation / 90).rounded())) % 2 == 1
+            let across = (quarter ? spot.cellDepth : spot.cellWidth) / 2
+            let down = (quarter ? spot.cellWidth : spot.cellDepth) / 2
+            minX = min(minX, spot.x - across)
+            maxX = max(maxX, spot.x + across)
+            minY = min(minY, spot.y - down)
+            maxY = max(maxY, spot.y + down)
+        }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// The distance from the party's spots to their nearest neighbour.
+    static func pitch(of party: [SpotMapSpot], among spots: [SpotMapSpot]) -> Double {
+        var best = Double.infinity
+        for mine in party {
+            for other in spots where other.id != mine.id {
+                let distance = hypot(other.x - mine.x, other.y - mine.y)
+                if distance > 0 { best = min(best, distance) }
+            }
+        }
+        return best.isFinite ? best : 0
     }
 
     private static func mean(_ spots: [SpotMapSpot]) -> CGPoint? {

@@ -129,12 +129,13 @@ public struct HomeAccountSummary: Sendable, Hashable {
         }
     }
 
-    /// The milestone corner: a live challenge here, else the next lifetime
-    /// attendance milestone. (The web's third source, a weekly goal, lives in
-    /// the browser; the apps have no goal of their own to read.)
+    /// The milestone corner: a live challenge here, else the goal they set
+    /// ([AttendanceGoal], kept on this device), else the next lifetime
+    /// attendance milestone — the web's order.
     public struct Milestone: Sendable, Hashable {
         public enum Source: Sendable, Hashable {
             case challenge(id: ID, name: String, accentColor: String?)
+            case goal(AttendanceGoal.Cadence)
             case lifetime
         }
         public let source: Source
@@ -149,7 +150,21 @@ public struct HomeAccountSummary: Sendable, Hashable {
         public var extra: Int { complete ? done - target : 0 }
     }
 
+    /// A confirmed place, behind them or ahead, for counting a goal's period.
+    public struct GoalPlace: Sendable, Hashable {
+        public let id: ID
+        public let startAt: Date
+    }
+
     public let person: Person
+    /// Who is signed in and where: the goal is kept under both.
+    public var userId: ID?
+    public var businessId: ID?
+    /// Their next lifetime milestone, whatever the corner shows: the
+    /// milestone sheet's ring and ladder. Nil where people don't practise.
+    public var lifetime: Milestone?
+    /// Their confirmed places here, recent and upcoming, for a goal's count.
+    public var goalPlaces: [GoalPlace] = []
     /// The next place they hold here, cancelled ones and unscheduled ones left out.
     /// Every place they hold next here, soonest first: the card lists two
     /// and folds the rest into "+N more booked".
@@ -225,9 +240,34 @@ extension HomeAccountSummary {
             activityTypes: business?.activityTypes ?? [],
             structures: business?.structures ?? []
         )
+        let lifetime = practises ? Self.lifetimeMilestone(me) : nil
         milestone = practises
-            ? Self.liveChallenge(me, businessId: businessId, now: now) ?? Self.lifetimeMilestone(me)
+            ? Self.liveChallenge(me, businessId: businessId, now: now) ?? lifetime
             : nil
+        self.lifetime = lifetime
+        self.userId = user?.id
+        self.businessId = businessId
+        let confirmed = me.upcoming.nodes.map { ($0.id, $0.status, $0.session?.startAt?.date) }
+            + (me.recent?.nodes ?? []).map { ($0.id, $0.status, $0.session?.startAt?.date) }
+        var seen = Set<ID>()
+        goalPlaces = confirmed.compactMap { id, status, startAt in
+            guard status == "confirmed", let startAt, seen.insert(id).inserted else { return nil }
+            return GoalPlace(id: id, startAt: startAt)
+        }
+    }
+
+    /// The corner's milestone with their goal in it: a live challenge still
+    /// leads, then the goal (counted over this week or month in the
+    /// business's zone), then the lifetime milestone.
+    public func milestone(goal: AttendanceGoal?, timeZone: TimeZone, now: Date = Date()) -> Milestone? {
+        guard let milestone else { return nil }
+        if case .challenge = milestone.source { return milestone }
+        guard let goal else { return milestone }
+        return Milestone(
+            source: .goal(goal.cadence),
+            done: AttendanceGoal.countInPeriod(goalPlaces, cadence: goal.cadence, timeZone: timeZone, now: now),
+            target: goal.count
+        )
     }
 
     private static func booking(_ node: BusinessHomeAccountQuery.Data.Me.Node) -> Booking? {
@@ -317,13 +357,16 @@ extension HomeAccountSummary {
 
     /// Their next attendance milestone here, counted as the account page
     /// counts it: the highest lifetime total across the participant records
-    /// their passes, bookings and challenges carry.
+    /// their passes, bookings (upcoming and recent) and challenges carry.
     private static func lifetimeMilestone(_ me: BusinessHomeAccountQuery.Data.Me) -> Milestone? {
         var count = 0
         for entitlement in me.entitlements {
             count = max(count, entitlement.owner?.attendedSessionCount ?? 0)
         }
         for booking in me.upcoming.nodes {
+            count = max(count, booking.participant?.attendedSessionCount ?? 0)
+        }
+        for booking in me.recent?.nodes ?? [] {
             count = max(count, booking.participant?.attendedSessionCount ?? 0)
         }
         for registration in me.challengeRegistrations?.nodes ?? [] {
@@ -392,6 +435,9 @@ struct BusinessHomeAccountQuery: CachedGraphQLOperation {
             session { id name startAt endAt location { name } staff { role staffMember { name { full } profileImage { url(width: 64, height: 64) thumbhash } } } }
           }
         }
+        recent: bookings(first: 31, time: past, businesses: [{id: $business}], sort: startDesc) {
+          nodes { id status participant { id attendedSessionCount } session { id startAt } }
+        }
         entitlements(business: {id: $business}) {
           id kind status creditsRemaining balanceRemaining expiresAt currentPeriodEnd
           owner { id attendedSessionCount }
@@ -432,6 +478,7 @@ struct BusinessHomeAccountQuery: CachedGraphQLOperation {
             struct Name: Decodable, Sendable { let full: String }
             struct Participant: Decodable, Sendable { let attendedSessionCount: Int }
             struct User: Decodable, Sendable {
+                let id: ID?
                 let name: Name
                 let email: String?
                 let avatar: Image?
@@ -517,8 +564,19 @@ struct BusinessHomeAccountQuery: CachedGraphQLOperation {
                 let challenge: Challenge
                 let progress: Progress
             }
+            /// Their places behind them here: the goal's count, and the
+            /// lifetime count for a lapsed regular who holds nothing.
+            struct Recent: Decodable, Sendable { let nodes: [RecentNode] }
+            struct RecentNode: Decodable, Sendable {
+                struct Session: Decodable, Sendable { let startAt: DateTime? }
+                let id: ID
+                let status: String
+                let participant: Participant?
+                let session: Session?
+            }
             let user: User?
             let upcoming: Upcoming
+            let recent: Recent?
             let entitlements: [Entitlement]
             let challengeRegistrations: ChallengeRegistrations?
         }
@@ -727,6 +785,16 @@ struct HomeAccountCardContent: View {
     /// The attendance-milestone tile's sheet (a challenge's tile opens the
     /// challenge instead).
     @State private var showsMilestone = false
+    /// Their goal here, kept on this device.
+    private var goalStore: AttendanceGoalStore { .shared }
+    private var goal: AttendanceGoal? {
+        goalStore.goal(userId: summary?.userId, businessId: summary?.businessId)
+    }
+    /// The corner's milestone: a live challenge, else their goal, else the
+    /// next lifetime milestone.
+    private var shownMilestone: HomeAccountSummary.Milestone? {
+        summary?.milestone(goal: goal, timeZone: timeZone)
+    }
 
     private var neutralFill: Color { brand.surfacePrimaryText.opacity(0.06) }
     private var tileRadius: CGFloat { brand.radii.nested.sm }
@@ -772,9 +840,15 @@ struct HomeAccountCardContent: View {
         .background { surface }
         .sessionsAnimation(value: summary)
         .sheet(isPresented: $showsMilestone) {
-            if let milestone = summary?.milestone {
+            if let summary, let milestone = summary.lifetime {
                 AttendanceMilestoneSheet(
                     milestone: milestone,
+                    goal: goal,
+                    onSaveGoal: summary.userId.flatMap { userId in
+                        summary.businessId.map { businessId in
+                            { goal in goalStore.setGoal(goal, userId: userId, businessId: businessId) }
+                        }
+                    },
                     onBookNext: actions.onOpenSchedule
                 )
             }
@@ -1176,7 +1250,7 @@ struct HomeAccountCardContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .layoutPriority(1)
             }
-            if let milestone = summary?.milestone {
+            if let milestone = shownMilestone {
                 if summary?.showsPassBand ?? false {
                     Divider().frame(height: 28)
                 }
@@ -1191,10 +1265,10 @@ struct HomeAccountCardContent: View {
         }
     }
 
-    /// Their challenge or next milestone, in the foot's corner, on one line:
-    /// a small ring, the count ("0/1", "3/5", "Goal met") and what it
-    /// counts ("class", the challenge's name) — whole words, never a
-    /// cut-off "Next milesto…".
+    /// Their challenge or next milestone, in the foot's corner: a small
+    /// ring, the count ("0/1", "3/5", "Goal met") and what it counts
+    /// ("class", the challenge's name) — whole words, never a cut-off
+    /// "Next milesto…". A lifetime milestone is named on a line above.
     private func milestoneTile(_ milestone: HomeAccountSummary.Milestone) -> some View {
         let ring: Color
         let label: String
@@ -1204,6 +1278,10 @@ struct HomeAccountCardContent: View {
             ring = CSSColor.parse(accent) ?? brand.accentColor
             label = name
             unit = name
+        case .goal(let cadence):
+            ring = brand.accentColor
+            label = L10n.string(cadence == .week ? "goal.thisWeek" : "goal.thisMonth")
+            unit = label
         case .lifetime:
             ring = brand.accentColor
             label = L10n.string("homeAccount.nextMilestone")
@@ -1236,17 +1314,29 @@ struct HomeAccountCardContent: View {
                     }
                 }
                 .frame(width: milestoneRing, height: milestoneRing)
-                // The count, then what it counts, on one line; a long
-                // challenge name trims at its end, the count never does.
-                (Text(title)
-                    .fontWeight(.bold)
-                    .foregroundStyle(brand.surfacePrimaryText)
-                 + Text(verbatim: " ")
-                 + Text(unit)
-                    .foregroundStyle(brand.surfacePrimaryTextSubdued))
-                    .font(SessionsTypography.caption)
-                    .monospacedDigit()
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    // A lifetime milestone says what it is above its count,
+                    // so "0/1 class" beside a pass never reads as the
+                    // pass's own count. (A challenge's count already
+                    // carries its name.)
+                    if case .lifetime = milestone.source {
+                        Text(label)
+                            .font(SessionsTypography.captionSmall)
+                            .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                            .lineLimit(1)
+                    }
+                    // The count, then what it counts, on one line; a long
+                    // challenge name trims at its end, the count never does.
+                    (Text(title)
+                        .fontWeight(.bold)
+                        .foregroundStyle(brand.surfacePrimaryText)
+                     + Text(verbatim: " ")
+                     + Text(unit)
+                        .foregroundStyle(brand.surfacePrimaryTextSubdued))
+                        .font(SessionsTypography.caption)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
             }
             .contentShape(Rectangle().inset(by: -6))
         }

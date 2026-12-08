@@ -381,7 +381,7 @@ private struct ScheduleCtaBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.md) {
             Text(title)
-                .font(SessionsTypography.sectionTitle)
+                .brandHeadingFont(SessionsTypography.sectionTitle, style: .title3, weight: .semibold)
             Button(action, action: onTap)
                 .buttonStyle(.sessions(.secondary))
         }

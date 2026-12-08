@@ -246,14 +246,21 @@ struct BookedPartyMapArea: View {
     @Environment(VerticalsHost.self) private var host
     @State private var room: BookedPartyRoom?
     @State private var loaded = false
+    @State private var showsWholeMap = false
 
     private var holdsSpots: Bool { management?.onSpotMap == true }
 
     var body: some View {
         Group {
             if let room {
+                // A close-up of the party's corner of the room; a tap
+                // anywhere on it opens the whole room, as the web's card does.
                 room.preview
+                    .closeUp(opening: { showsWholeMap = true }, label: L10n.string("bookedMap.openWholeMap"))
                     .transition(.opacity)
+                    .sheet(isPresented: $showsWholeMap) {
+                        BookedWholeMapSheet(room: room)
+                    }
             } else if holdsSpots, !loaded {
                 RoundedRectangle(cornerRadius: SessionsSpacing.md, style: .continuous)
                     .fill(Color.primary.opacity(0.04))
@@ -275,5 +282,39 @@ struct BookedPartyMapArea: View {
     private struct TaskKey: Hashable {
         let booking: ID?
         let holdsSpots: Bool
+    }
+}
+
+/// The whole room, read-only, with the party's spots lit: what the booked
+/// card's close-up opens. Drawn by the picker's own renderer, framed round
+/// the whole room at the height the sheet gives it.
+struct BookedWholeMapSheet: View {
+    let room: BookedPartyRoom
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        NavigationStack {
+            room.preview
+                .drawnHeight(420)
+                .padding(.horizontal, SessionsSpacing.lg)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, SessionsSpacing.md)
+                .navigationTitle(room.places ?? L10n.string("bookedMap.heading"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.string("common.done")) { dismiss() }
+                    }
+                }
+        }
+        // The brand's own surface and scheme, as `VerticalsRoute`'s sheets
+        // take them: the system's glass read as a light grey slab over a
+        // dark brand's page.
+        .brandTheme(brand)
+        .tint(brand.accentTextColor)
+        .presentationBackground(brand.surfaceSecondaryBackground)
+        .presentationDetents([.medium, .large])
     }
 }

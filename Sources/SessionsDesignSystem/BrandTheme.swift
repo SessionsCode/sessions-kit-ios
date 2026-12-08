@@ -271,9 +271,11 @@ public extension EnvironmentValues {
 public extension View {
     /// Injects `theme` into the environment and applies the brand's preferred
     /// color scheme so child surfaces read brand colors without prop-drilling.
+    /// It also starts loading the brand's webfonts, for its headings.
     func brandTheme(_ theme: BrandTheme) -> some View {
         environment(\.brandTheme, theme)
             .environment(\.colorScheme, theme.preferredColorScheme)
+            .loadsBrandFonts(theme)
     }
 }
 

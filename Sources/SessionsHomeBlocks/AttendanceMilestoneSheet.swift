@@ -2,14 +2,23 @@ import SwiftUI
 import SessionsDesignSystem
 import SessionsVerticals
 
-/// Where the account card's attendance-milestone tile leads: the buyer's
-/// count here, drawn large in a ring toward the next milestone, the ladder
-/// of milestones with the ones they have reached filled in, and one way
-/// forward — book the next session. A challenge's tile opens the challenge
-/// instead; this is the lifetime count, which has no page of its own.
+/// Where the account card's attendance-milestone (or goal) tile leads: the
+/// buyer's count here, drawn large in a ring toward the next milestone, the
+/// ladder of milestones with the ones they have reached filled in, their
+/// goal ("Set a goal" / "Update goal", the web's account page has the same),
+/// and one way forward — book the next session. A challenge's tile opens the
+/// challenge instead; this is the lifetime count, which has no page of its
+/// own.
 struct AttendanceMilestoneSheet: View {
     let milestone: HomeAccountSummary.Milestone
+    /// Their goal here, if they set one.
+    let goal: AttendanceGoal?
+    /// Saves (or, with nil, removes) their goal; nil while nobody is known
+    /// to be signed in, which leaves the goal out.
+    let onSaveGoal: ((AttendanceGoal?) -> Void)?
     let onBookNext: () -> Void
+
+    @State private var editsGoal = false
 
     @Environment(\.brandTheme) private var brand
     @Environment(\.dismiss) private var dismiss
@@ -18,7 +27,7 @@ struct AttendanceMilestoneSheet: View {
     /// Sized to the content (ring, count, ladder, the pinned button) so the
     /// sheet doesn't open mostly empty; it grows with the text size, and
     /// `.large` stays a drag away.
-    @ScaledMetric(relativeTo: .body) private var sheetHeight: CGFloat = 520
+    @ScaledMetric(relativeTo: .body) private var sheetHeight: CGFloat = 580
 
     /// The ladder up to two past the next milestone, so the next step reads
     /// as a step and the far end of the scale doesn't crowd the row.
@@ -48,6 +57,15 @@ struct AttendanceMilestoneSheet: View {
                         }
                     }
                     steps
+                    if onSaveGoal != nil {
+                        Button {
+                            editsGoal = true
+                        } label: {
+                            Text(L10n.string(goal == nil ? "goal.set" : "goal.update"))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.sessionsSecondary)
+                    }
                 }
                 .padding(.horizontal, SessionsSpacing.xl)
                 .padding(.vertical, SessionsSpacing.lg)
@@ -73,6 +91,14 @@ struct AttendanceMilestoneSheet: View {
             .background(brand.surfacePrimaryBackground)
             .navigationTitle(L10n.string("milestone.title"))
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $editsGoal) {
+                if let onSaveGoal {
+                    AttendanceGoalEditor(goal: goal) { goal in
+                        onSaveGoal(goal)
+                        editsGoal = false
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.string("milestone.done")) { dismiss() }
@@ -154,5 +180,90 @@ struct AttendanceMilestoneSheet: View {
         .frame(width: stepSize, height: stepSize)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reached ? "\(step), \(L10n.string("milestone.reached"))" : "\(step)")
+    }
+}
+
+/// Sets, changes or removes their goal: how many a period, and whether the
+/// period is a week or a month — the web account page's goal sheet. Pushed
+/// inside the milestone sheet; Save commits, Remove asks first.
+struct AttendanceGoalEditor: View {
+    let goal: AttendanceGoal?
+    let onSave: (AttendanceGoal?) -> Void
+
+    @Environment(\.brandTheme) private var brand
+    @State private var count: Int
+    @State private var cadence: AttendanceGoal.Cadence
+    @State private var confirmation: ConfirmationRequest?
+
+    init(goal: AttendanceGoal?, onSave: @escaping (AttendanceGoal?) -> Void) {
+        self.goal = goal
+        self.onSave = onSave
+        _count = State(initialValue: goal?.count ?? AttendanceGoal.defaultCount)
+        _cadence = State(initialValue: goal?.cadence ?? .week)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
+                Stepper(value: $count, in: 1...AttendanceGoal.maxCount) {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xxs) {
+                        Text(L10n.string("goal.label"))
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                        Text("\(count)")
+                            .font(SessionsTypography.sectionTitle)
+                            .monospacedDigit()
+                            .foregroundStyle(brand.surfacePrimaryText)
+                            .contentTransition(.numericText())
+                    }
+                }
+                .sessionsAnimation(value: count)
+                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                    Text(L10n.string("goal.period"))
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                    Picker(L10n.string("goal.period"), selection: $cadence) {
+                        Text(L10n.string("goal.weekly")).tag(AttendanceGoal.Cadence.week)
+                        Text(L10n.string("goal.monthly")).tag(AttendanceGoal.Cadence.month)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                if goal != nil {
+                    Button(L10n.string("goal.remove")) {
+                        confirmation = ConfirmationRequest(
+                            title: L10n.string("goal.remove"),
+                            message: L10n.string("goal.removeBody"),
+                            confirmLabel: L10n.string("goal.remove"),
+                            illustration: .remove,
+                            tone: .neutral,
+                            successMessage: L10n.string("goal.removed"),
+                            failureMessage: L10n.string("goal.removed"),
+                            perform: { onSave(nil) }
+                        )
+                    }
+                    .buttonStyle(.sessionsSecondary)
+                }
+            }
+            .padding(.horizontal, SessionsSpacing.xl)
+            .padding(.vertical, SessionsSpacing.lg)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button {
+                onSave(AttendanceGoal(count: count, cadence: cadence))
+            } label: {
+                Text(L10n.string("goal.save"))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.sessionsPrimary)
+            .padding(.horizontal, SessionsSpacing.xl)
+            .padding(.top, SessionsSpacing.md)
+            .padding(.bottom, SessionsSpacing.lg)
+            .background(brand.surfacePrimaryBackground)
+        }
+        .background(brand.surfacePrimaryBackground)
+        .navigationTitle(L10n.string(goal == nil ? "goal.set" : "goal.update"))
+        .navigationBarTitleDisplayMode(.inline)
+        .sessionsConfirmation($confirmation)
     }
 }

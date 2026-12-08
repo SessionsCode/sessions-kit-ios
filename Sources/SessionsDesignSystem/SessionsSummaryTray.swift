@@ -105,6 +105,77 @@ public extension View {
     }
 }
 
+/// The summary line of a checkout's bar, over its full-width Pay: what the
+/// order comes to ("Total", "2 spots") at the leading edge, and the amount
+/// ("$59.00", "1 credit") at the trailing edge, with the chevron *before* it
+/// so the amount stays flush with the bar's edge, and with the hold's line
+/// under it. A tap raises the order summary; put it in a
+/// ``SessionsActionBar``'s summary under
+/// ``sessionsSummaryTray(isPresented:isBarShown:isEnabled:trayLabel:tray:bar:)``.
+/// The session checkout and the product checkout both use it.
+public struct SessionsSummaryToggle: View {
+    private let label: String
+    private let value: String
+    @Binding private var isPresented: Bool
+    private let isEnabled: Bool
+    private let accessibilityHint: String?
+
+    @Environment(\.brandTheme) private var brand
+
+    /// - Parameters:
+    ///   - label: "Total", or what the places are ("2 spots").
+    ///   - value: The amount, never truncated.
+    ///   - isPresented: Whether the order summary is up.
+    ///   - isEnabled: False when there is nothing to itemize: no chevron, no press.
+    ///   - accessibilityHint: What a tap does ("Shows the order summary").
+    public init(
+        _ label: String,
+        value: String,
+        isPresented: Binding<Bool>,
+        isEnabled: Bool = true,
+        accessibilityHint: String? = nil
+    ) {
+        self.label = label
+        self.value = value
+        self._isPresented = isPresented
+        self.isEnabled = isEnabled
+        self.accessibilityHint = accessibilityHint
+    }
+
+    public var body: some View {
+        Button { isPresented.toggle() } label: {
+            HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs) {
+                Text(label)
+                    .font(SessionsTypography.rowTitle)
+                    .foregroundStyle(brand.surfacePrimaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if isEnabled {
+                    Image(systemName: "chevron.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.sessionsSubduedText)
+                        .rotationEffect(.degrees(isPresented ? 180 : 0))
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+                Text(value)
+                    .font(SessionsTypography.numberMedium)
+                    .foregroundStyle(brand.surfacePrimaryText)
+                    .contentTransition(.numericText())
+                    // The amount never breaks or truncates; a long label
+                    // wraps beside it instead.
+                    .fixedSize()
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isEnabled ? Text(isPresented ? L10n.string("summaryTray.expanded") : L10n.string("summaryTray.collapsed")) : Text(""))
+        .accessibilityHint(isEnabled ? accessibilityHint.map { Text($0) } ?? Text("") : Text(""))
+    }
+}
+
 private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifier {
     @Binding var isPresented: Bool
     let isBarShown: Bool

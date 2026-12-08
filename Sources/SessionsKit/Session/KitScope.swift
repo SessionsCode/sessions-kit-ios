@@ -117,8 +117,6 @@ extension View {
             .environment(chrome)
             .environment(carousel)
             .environment(\.businessVocabulary, chrome.vocabulary)
-            // Photos and covers come back host-relative.
-            .environment(\.sessionsAssetOrigin, account.environment.origin)
             .environment(\.productCardIssuer, chrome.chrome.map { ProductCardIssuer(name: $0.name, iconURL: $0.iconURL) })
             .environment(\.verticalsBusinessHandle, account.business)
             .environment(\.verticalsSessionPage, VerticalsSessionPage { id, title, handle in
@@ -129,6 +127,9 @@ extension View {
             .fontDesign(theme.fontDesign)
             .brandTheme(brand)
             .tint(brand.accentTextColor)
+            // Photos and covers come back host-relative. Outside
+            // `brandTheme`, so its font loader sees the origin too.
+            .environment(\.sessionsAssetOrigin, account.environment.origin)
     }
 }
 

@@ -19,7 +19,8 @@ public struct SectionHeader<Accessory: View>: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
                 Text(title)
-                    .font(SessionsTypography.sectionTitle)
+                    // The brand's own heading font where it has one loaded.
+                    .brandHeadingFont(SessionsTypography.sectionTitle, style: .title3, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle {
                     Text(subtitle)

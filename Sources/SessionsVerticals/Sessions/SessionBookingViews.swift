@@ -111,6 +111,7 @@ public struct SessionBookingView: View {
         }
         .onChange(of: model?.phase) { _, phase in
             if phase == .booked || phase?.isWaitlisted == true { onBooked?() }
+            if phase == .booked { host.purchaseCompleted() }
             // Booked: on the Lock Screen until it starts, and on the widgets.
             if phase == .booked, let model, var next = model.nextBooking {
                 #if os(iOS)
@@ -355,40 +356,28 @@ public struct SessionBookingView: View {
                 // No hairline while the order summary stands on the bar: the
                 // two are one surface.
                 SessionsActionBar(showsHairline: !showsMeter && !model.showsOrderSummary) {
-                    Button { model.showsOrderSummary.toggle() } label: {
-                        HStack(spacing: SessionsSpacing.xs) {
-                            SessionsSummaryRow(
-                                // "2 spots" when a pass counts them; "Total"
-                                // over a money amount. A show's basket names
-                                // its bands: "2× Adult, 1× Senior".
-                                detail.ticketTypes.isEmpty
-                                    ? (model.creditTotal(money: host.money) != nil ? detail.placeCountLabel(model.placesCount) : L10n.string("booking.total"))
-                                    : ticketBandSummary(model.tickets) ?? detail.placeCountLabel(0),
-                                // A class: the amount due the order summary
-                                // totals, so the two never disagree. Tickets:
-                                // the picker's own list-price total, never
-                                // the checkout's taxed quote, which outlives
-                                // it. Nothing picked yet isn't "Free".
-                                // Places a pass pays for are credits, never a dollar figure.
-                                value: detail.ticketTypes.isEmpty
-                                    ? model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)
-                                    : host.money(model.tickets.partySize == 0 ? 0 : model.pickerTotal),
-                                emphasis: .total
-                            )
-                            if opensSummary {
-                                Image(systemName: "chevron.up")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.sessionsSubduedText)
-                                    .rotationEffect(.degrees(model.showsOrderSummary ? 180 : 0))
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!opensSummary)
-                    .accessibilityHint(opensSummary ? Text(L10n.string("booking.orderSummary.hint")) : Text(""))
+                    // The chevron sits before the amount, so the amount
+                    // stays flush with the bar's trailing edge.
+                    SessionsSummaryToggle(
+                        // "2 spots" when a pass counts them; "Total"
+                        // over a money amount. A show's basket names
+                        // its bands: "2× Adult, 1× Senior".
+                        detail.ticketTypes.isEmpty
+                            ? (model.creditTotal(money: host.money) != nil ? detail.placeCountLabel(model.placesCount) : L10n.string("booking.total"))
+                            : ticketBandSummary(model.tickets) ?? detail.placeCountLabel(0),
+                        // A class: the amount due the order summary
+                        // totals, so the two never disagree. Tickets:
+                        // the picker's own list-price total, never
+                        // the checkout's taxed quote, which outlives
+                        // it. Nothing picked yet isn't "Free".
+                        // Places a pass pays for are credits, never a dollar figure.
+                        value: detail.ticketTypes.isEmpty
+                            ? model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)
+                            : host.money(model.tickets.partySize == 0 ? 0 : model.pickerTotal),
+                        isPresented: Binding(get: { model.showsOrderSummary }, set: { model.showsOrderSummary = $0 }),
+                        isEnabled: opensSummary,
+                        accessibilityHint: L10n.string("booking.orderSummary.hint")
+                    )
                 } action: {
                     // Signed out, Continue signs the viewer in first, reloads
                     // the session as them (their own place, attendee options,
@@ -1481,9 +1470,9 @@ private struct AccessSwatch: View {
 
 // MARK: - Place holds
 
-/// The hold, as a line of the order summary: "2 tickets held for you ·
-/// 9 min left" beside a pie that drains across it, in caution for the last
-/// minute. VoiceOver reads the fixed time it is held until instead of a
+/// The hold, as one quiet line of the order summary: "2 tickets held for
+/// you" beside a pie that drains across it, "9 min left" at the trailing
+/// edge, all in caution for the last minute. VoiceOver reads the fixed time it is held until instead of a
 /// ticking one. Once the hold is lost the line stays, crossfading to say so,
 /// so the bar changes height once — as the banner opens above Pay — not
 /// twice.
@@ -1511,12 +1500,16 @@ struct PlaceHoldSummaryLine: View {
                     PlaceHoldRing(left: notice.left(at: context.date), urgent: notice.urgent)
                 }
                 .frame(width: 16, height: 16)
+                // One quiet line: what is held on the leading side, the time
+                // left at the trailing edge, flush with the amount above it
+                // (whose chevron sits before it for that reason).
                 Text(notice.heldText)
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(notice.text)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(notice.urgent ? Color.sessionsWarningText : Color.primary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .font(SessionsTypography.rowSubtitle)
             .foregroundStyle(tone)
@@ -1869,17 +1862,19 @@ struct CheckoutPaymentFields: View {
                 ) {
                     VStack(alignment: .leading, spacing: SessionsSpacing.md) {
                         // The web's payment option list: a radio, the method as
-                        // the card it is, its name over what it holds.
+                        // the card it is, its name over what it holds. What the
+                        // buyer already holds leads, in the server's order, and
+                        // the card follows, as on the web and Android.
                         PaymentOptionList(
-                            rows: [PaymentOptionRow(value: PaymentChoice.card, method: .card, primary: L10n.string("payment.card"))]
-                                + model.creditOptions.map { option in
+                            rows: model.creditOptions.map { option in
                                     PaymentOptionRow(
                                         value: PaymentChoice.credit(option.id),
                                         method: .pass(businessName: model.detail?.businessName ?? option.name, iconURL: model.detail?.businessIconURL, membership: option.kind == .membership),
                                         primary: option.name,
                                         secondary: creditBalance(option, units: model.placesCount)
                                     )
-                                },
+                                }
+                                + [PaymentOptionRow(value: PaymentChoice.card, method: .card, primary: L10n.string("payment.card"))],
                             selection: paymentChoice
                         ) { choice in
                             // The card's form inside its row, once chosen.
@@ -2252,28 +2247,17 @@ struct CheckoutPayBar: View {
             } else {
                 // How many places and what they come to — in credits when a
                 // pass covers them — opening the order summary line by line.
-                Button { model.showsOrderSummary.toggle() } label: {
-                    HStack(spacing: SessionsSpacing.xs) {
-                        SessionsSummaryRow(
-                            model.detail?.placeCountLabel(model.placesCount) ?? L10n.string("booking.total"),
-                            value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
-                            emphasis: .total
-                        )
-                        Image(systemName: "chevron.up")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.sessionsSubduedText)
-                            .rotationEffect(.degrees(model.showsOrderSummary ? 180 : 0))
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(Text(L10n.string("booking.orderSummary.hint")))
+                // The chevron sits before the amount, so the amount stays
+                // flush with the bar's trailing edge.
+                SessionsSummaryToggle(
+                    model.detail?.placeCountLabel(model.placesCount) ?? L10n.string("booking.total"),
+                    value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
+                    isPresented: $model.showsOrderSummary,
+                    accessibilityHint: L10n.string("booking.orderSummary.hint")
+                )
             }
-            // The hold, as the summary's last line.
+            // The hold, as the summary's last line: one quiet row.
             PlaceHoldSummaryLine(placeHold: model.placeHold, lost: model.holdLost)
-                .padding(.top, SessionsSpacing.xs)
         } action: {
             VStack(spacing: SessionsSpacing.md) {
                 // A lost hold opens here, above the button it turned: what
