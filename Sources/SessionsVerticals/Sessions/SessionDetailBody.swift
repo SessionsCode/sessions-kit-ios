@@ -545,8 +545,7 @@ public struct SessionDetailBody: View {
                     timeline: booking.timeline,
                     cancelDetail: booking.cancelDetail
                 )
-                .paidLine(booking.payment?.title, detail: booking.payment?.subtitle)
-                .receiptLink(booking.payment?.receiptLink)
+                .payment(booking.payment)
                 .checkInPlace(content.locationName.map {
                     SessionPlace(name: $0, address: content.locationAddress, latitude: content.latitude, longitude: content.longitude)
                 })
@@ -748,13 +747,16 @@ public struct SessionDetailBody: View {
         var facts: [SessionFact] = []
         // A confirmed place shows what it cost the buyer on the booked card,
         // not the price as though it were still owed — the web booking
-        // page's "Paid $54.62".
-        if booking?.status == .confirmed, booking?.payment != nil {
+        // page's "Paid $54.62". Booked, the price is no longer the buyer's to
+        // weigh, paid or not.
+        if booking?.status == .confirmed {
             // On the booked card's timeline.
         } else if let price = content.price {
             facts.append(.price(price))
         } else if content.isPreview {
-            facts.append(SessionFact(id: "price", systemImage: "banknote", title: Text(verbatim: "$00.00"), isPlaceholder: true))
+            // Two lines, as every loaded price row has (how to pay, or what
+            // the price is per), so the row keeps its height when it lands.
+            facts.append(SessionFact(id: "price", systemImage: "banknote", title: Text(verbatim: "$00.00"), subtitle: "Per person", isPlaceholder: true))
         }
         if let time = SessionFact.time(start: content.startAt, end: content.endAt, timeZone: content.timeZone), content.eventDateLine == nil {
             facts.append(time)

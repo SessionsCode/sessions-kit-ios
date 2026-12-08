@@ -114,22 +114,87 @@ public struct BookingPayment: Sendable, Hashable {
     }
 }
 
-/// A booking's money row, ready to draw: what the page shows in place of the
-/// list price once the viewer holds a confirmed place.
+/// One line of the booked row's payment card: a method that paid, with its
+/// tile, what it has left or what is owed, and the amount — the web's
+/// `BookedPaymentLine`.
+public struct BookedPaymentChipLine: Sendable, Hashable, Identifiable {
+    public enum Method: Sendable, Hashable { case pass, membership, later }
+
+    public let id: String
+    /// The method's tile; nil when the booking doesn't say what paid.
+    public let method: Method?
+    public let label: String
+    public let detail: String?
+    public let amount: String?
+
+    public init(id: String, method: Method?, label: String, detail: String? = nil, amount: String? = nil) {
+        self.id = id
+        self.method = method
+        self.label = label
+        self.detail = detail
+        self.amount = amount
+    }
+}
+
+extension BookingPayment {
+    /// The payment card's lines, as the web's `bookedPaymentLinesFromBooking`
+    /// draws them: the pass or membership that paid, then the money — what
+    /// was paid less what came back, with what is still owed and what was
+    /// refunded under it — or, with nothing paid, what is owed later.
+    public func chipLines(money: (Int) -> String) -> [BookedPaymentChipLine] {
+        var lines: [BookedPaymentChipLine] = []
+        if let credit, let name = credit.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            lines.append(.init(id: "credit", method: credit.kind == .membership ? .membership : .pass, label: name))
+        }
+        let back = min(refunded, paid)
+        if paid > 0 {
+            var detail: [String] = []
+            if balanceDue > 0 {
+                detail.append(String(format: L10n.string("booking.payment.stillDue %@"), money(balanceDue)))
+            }
+            if back > 0 {
+                detail.append(String(format: L10n.string("booking.payment.refundedAmount %@"), money(back)))
+            }
+            lines.append(.init(
+                id: "paid",
+                method: nil,
+                label: L10n.string("booking.payment.paidLabel"),
+                detail: detail.isEmpty ? nil : detail.joined(separator: " · "),
+                // What the buyer is still out: a refund comes off what they paid.
+                amount: money(paid - back)
+            ))
+        } else if balanceDue > 0 {
+            lines.append(.init(id: "later", method: .later, label: L10n.string("booking.payment.payLater"), amount: money(balanceDue)))
+        }
+        return lines
+    }
+}
+
+/// A booking's payment, ready to draw: the booked row's payment card (its
+/// lines, and the receipt its ⋯ opens) once the viewer holds a confirmed
+/// place — in place of the list price, which is no longer theirs to weigh.
 public struct BookingPaymentLine: Sendable, Hashable {
     public let title: String
     public let subtitle: String?
-    /// The order's receipt, opened from the row ("View receipt").
+    /// The order's receipt, opened from the card's ⋯ ("View receipt").
     public let receiptLink: String?
+    /// The payment card's lines (`BookingPayment.chipLines`).
+    public let lines: [BookedPaymentChipLine]
 
-    public init(title: String, subtitle: String?, receiptLink: String? = nil) {
+    public init(title: String, subtitle: String?, receiptLink: String? = nil, lines: [BookedPaymentChipLine] = []) {
         self.title = title
         self.subtitle = subtitle
         self.receiptLink = receiptLink
+        self.lines = lines
     }
 
     public init?(_ payment: BookingPayment, money: (Int) -> String) {
         guard let title = payment.title(money: money) else { return nil }
-        self.init(title: title, subtitle: payment.subtitle(money: money), receiptLink: payment.receiptLink)
+        self.init(
+            title: title,
+            subtitle: payment.subtitle(money: money),
+            receiptLink: payment.receiptLink,
+            lines: payment.chipLines(money: money)
+        )
     }
 }

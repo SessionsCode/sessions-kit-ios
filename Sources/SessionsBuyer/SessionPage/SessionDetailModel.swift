@@ -252,7 +252,10 @@ final class SessionDetailModel {
                 listPrice: session.activity?.price ?? session.cost,
                 covered: session.paymentResolution?.covered ?? false,
                 taxAddedAtCheckout: session.activity?.business?.taxAddedAtCheckout ?? false,
-                currencyCode: session.activity?.business?.localization?.currency ?? "CAD"
+                currencyCode: session.activity?.business?.localization?.currency ?? "CAD",
+                credit: session.paymentResolution?.credit,
+                passesForSale: session.paymentResolution?.sellsPasses ?? false,
+                unit: Self.priceUnit(type: session.activity?.type, structure: session.activity?.structure)
             ),
             startAt: session.startAt,
             endAt: session.endAt,
@@ -336,6 +339,20 @@ final class SessionDetailModel {
             )
         }
         return Payload(summary: summary, myBooking: myBooking)
+    }
+
+    /// What one admission of this activity is called, the unit its price is
+    /// per — the web's `resolveActivityVocabulary(activity).admission`.
+    nonisolated static func priceUnit(type: String?, structure: String?) -> SessionPriceUnit {
+        let vocabulary = BusinessVocabulary(
+            structures: structure.map { [$0] },
+            activityTypes: type.map { [$0] }
+        )
+        switch vocabulary.admission {
+        case .ticket: return .ticket
+        case .player: return .player
+        default: return .person
+        }
     }
 
     /// What paid for the booking: every order's money, and the pass or

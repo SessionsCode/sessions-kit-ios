@@ -201,13 +201,21 @@ private struct OptionalAccessibilityLabel: ViewModifier {
 }
 
 extension SessionFact {
-    /// "$42.00 plus tax", "From $25", "Included": the price first, "plus tax"
-    /// quieter beside it.
+    /// "$42.00" over "Per person + tax", "From $25" over "Per ticket",
+    /// "Included"; or how to pay — the viewer's own pass, led by its tile, over
+    /// what it has left ("Use your 10-class pass" over "4 left"), or "Passes
+    /// available" over the drop-in price.
     static func price(_ price: SessionPrice) -> SessionFact {
         let title: Text = price.plusTax
             ? Text("\(Text(price.label)) \(Text(L10n.string("sessionPrice.plusTax")).font(SessionsTypography.rowSubtitle).foregroundStyle(Color.sessionsSubduedText))")
             : Text(price.label)
-        return SessionFact(id: "price", systemImage: "banknote", title: title)
+        var fact = SessionFact(id: "price", systemImage: "banknote", title: title, subtitle: price.subtitle)
+        if let tile = price.tile {
+            // The pass's own small card, at the row icons' size: the web's
+            // wallet tile in the price glyph's place.
+            fact.leading = AnyView(ProductMiniCard(kind: tile, issuer: nil, size: .mark))
+        }
+        return fact
     }
 
     /// What a booked buyer paid, in the price's row: "Paid $54.62", with what

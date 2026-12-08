@@ -49,14 +49,9 @@ public struct BookingStatusCard: View {
     private let cancelDetail: String?
     /// The check-in's place, for its address and map in the timeline.
     var checkInPlace: SessionPlace? = nil
-    /// What paid ("Paid $54.62", "Paid with Drop-In Class"): a step of its
-    /// own after the booked check, with what is owed or came back under it.
-    var paidLine: String? = nil
-    var paidDetail: String? = nil
-    /// The order's receipt, opened from the menu's "View receipt" — the web
-    /// booked page keeps its receipt under the hero's ⋯ too.
-    var receiptLink: String? = nil
-    @State private var receipt = ReceiptOpener()
+    /// What paid, as the booked step's payment card with the confirmation
+    /// code, its receipt under the card's ⋯ (``BookedPaymentChip``).
+    var payment: BookingPaymentLine? = nil
 
     public init(
         status: Status,
@@ -93,7 +88,7 @@ public struct BookingStatusCard: View {
     @Environment(\.brandTheme) private var brand
 
     public var body: some View {
-        card.receiptPreview(receipt)
+        card
     }
 
     private var card: some View {
@@ -133,31 +128,20 @@ public struct BookingStatusCard: View {
         }
     }
 
-    private func paidTitle(_ paid: String) -> some View {
-        Text(paid).font(SessionsTypography.rowTitleStrong)
+    /// Whether the timeline under the booked step has a check-in step to
+    /// carry the check-in code, as a ticket stub.
+    private var checkInStepCarriesCode: Bool {
+        status == .confirmed && !isPreview
+            && management?.doorAction == .checkIn
+            && timeline.contains { $0.kind == .checkIn }
     }
 
-    /// The Paid step's View receipt, or its spinner while the receipt opens.
-    @ViewBuilder private var receiptButton: some View {
-        if let receiptLink {
-            Button { receipt.open(receiptLink) } label: {
-                if receipt.isOpening {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text(L10n.string("orders.viewReceipt", table: .account))
-                }
-            }
-            .buttonStyle(.plain)
-            .font(SessionsTypography.rowSubtitle)
-            .foregroundStyle(brand.accentTextColor)
-            .disabled(receipt.isOpening)
-            .fixedSize()
-        }
-    }
-
-    /// The door button and the ⋯ menu, at the card's top trailing edge.
+    /// The door button and the ⋯ menu, at the card's top trailing edge. The
+    /// check-in code is the check-in step's own when the timeline has one;
+    /// the button stays for a ticket order's tickets, and for a code with no
+    /// such step to carry it.
     @ViewBuilder private var trailingActions: some View {
-        if let management, status != .cancelled {
+        if let management, status != .cancelled, !checkInStepCarriesCode {
             BookingDoorButton(model: management)
         }
         if status != .cancelled {
@@ -166,18 +150,17 @@ public struct BookingStatusCard: View {
     }
 
     /// A held place as one timeline, the web booked page's: the filled check
-    /// leads ("You're booked", when, and the code read out at the door),
-    /// then what paid, then what is still to come — free cancellation
-    /// closing, the door with its map and address — every step's icon in
-    /// one column, joined by the rail.
+    /// leads ("You're booked", when, and the payment card — what paid and the
+    /// code read out at the door), then what is still to come — free
+    /// cancellation closing, the door with its code, map and address — every
+    /// step's icon in one column, joined by the rail.
     private var bookedTimeline: some View {
         let shown = isPreview ? [] : timeline
-        let paid = isPreview ? nil : paidLine
         return VStack(alignment: .leading, spacing: 0) {
             BookingTimelineStep(
                 systemImage: "checkmark",
                 emphasized: true,
-                continues: paid != nil || !shown.isEmpty
+                continues: !shown.isEmpty
             ) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .top, spacing: SessionsSpacing.xs) {
@@ -203,47 +186,21 @@ public struct BookingStatusCard: View {
                             // The 44pt targets centred on the medallion.
                             .padding(.top, -6)
                     }
-                    // The whole width under the title: the code never wraps
-                    // beside the buttons.
-                    if !isPreview, let confirmationCode {
-                        ConfirmationCodeLine(code: confirmationCode)
-                            // The copy button's 44pt target, without
-                            // pushing the next step down by it.
-                            .padding(.vertical, -SessionsSpacing.sm)
-                            .transition(.sessionsCollapse)
+                    // The whole width under the title, past the buttons:
+                    // what paid and the code, on one card with its own ⋯.
+                    if !isPreview, (payment?.lines.isEmpty == false || confirmationCode != nil) {
+                        BookedPaymentChip(
+                            lines: payment?.lines ?? [],
+                            code: confirmationCode,
+                            receiptLink: payment?.receiptLink
+                        )
+                        .padding(.top, SessionsSpacing.sm)
+                        .transition(.sessionsCollapse)
                     }
                 }
-            }
-            if let paid {
-                BookingTimelineStep(systemImage: "creditcard", continues: !shown.isEmpty) {
-                    // View receipt sits on the amount's line when both fit whole, and
-                    // under it when not; what was paid with runs the full width, so
-                    // "Drop-In Class" never breaks at its hyphen.
-                    VStack(alignment: .leading, spacing: 2) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
-                                paidTitle(paid).fixedSize(horizontal: true, vertical: false)
-                                Spacer(minLength: 0)
-                                receiptButton
-                            }
-                            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                                paidTitle(paid)
-                                receiptButton
-                            }
-                        }
-                        if let paidDetail {
-                            Text(paidDetail)
-                                .font(SessionsTypography.caption)
-                                .foregroundStyle(Color.sessionsSubduedText)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.top, SessionsSpacing.xs)
-                }
-                .transition(.sessionsCollapse)
             }
             if !shown.isEmpty {
-                BookingTimelineView(rows: shown, place: checkInPlace, ringsCheckIn: true)
+                BookingTimelineView(rows: shown, place: checkInPlace, ringsCheckIn: true, checkInCode: management)
                     .transition(.sessionsCollapse)
             }
         }
@@ -362,18 +319,10 @@ extension BookingStatusCard {
 }
 
 extension BookingStatusCard {
-    /// What paid, as the timeline's step after the booked check.
-    func paidLine(_ line: String?, detail: String? = nil) -> BookingStatusCard {
+    /// What paid, as the booked step's payment card.
+    func payment(_ line: BookingPaymentLine?) -> BookingStatusCard {
         var card = self
-        card.paidLine = line
-        card.paidDetail = detail
-        return card
-    }
-
-    /// The order's receipt, for the menu's "View receipt".
-    func receiptLink(_ link: String?) -> BookingStatusCard {
-        var card = self
-        card.receiptLink = link
+        card.payment = line
         return card
     }
 }

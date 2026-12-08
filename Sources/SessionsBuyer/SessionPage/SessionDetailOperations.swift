@@ -46,6 +46,9 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
           id
           name
           type
+          # With the type, what one admission is called: the price row's
+          # "Per person" / "Per player".
+          structure
           isRecurring
           url { go }
           showtimeCount
@@ -152,6 +155,9 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
         paymentResolution {
           covered
           cost: price
+          # The price row's "Passes available", when no option of the
+          # viewer's can say it (signed out).
+          passesForSale
           options {
             __typename
             ... on MembershipPaymentOption {
@@ -227,6 +233,8 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 /// Optional so an answer without them still decodes: what
                 /// the links group offers.
                 let type: String?
+                /// Optional so an older answer still decodes.
+                var structure: String? = nil
                 let isRecurring: Bool?
                 let url: ActivityURL?
                 let showtimeCount: Int?
@@ -355,7 +363,31 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             struct PaymentResolution: Decodable, Sendable {
                 let covered: Bool
                 let cost: Int
+                /// Whether a pass is for sale here (absent from older caches).
+                var passesForSale: Bool? = nil
                 let options: [PaymentOptionData]
+
+                /// The viewer's own pass or membership that pays, first in
+                /// the server's order, for the price row's "Use your …".
+                var credit: SessionPaymentCredit? {
+                    options.lazy.compactMap { option -> SessionPaymentCredit? in
+                        switch option.typename {
+                        case .pass, .membership:
+                            return SessionPaymentCredit(
+                                name: option.pass?.name ?? option.membership?.name,
+                                remaining: option.entitlement?.creditsRemaining,
+                                isMembership: option.typename == .membership
+                            )
+                        default:
+                            return nil
+                        }
+                    }.first
+                }
+
+                /// A pass to buy here: said by the server, or offered to buy.
+                var sellsPasses: Bool {
+                    (passesForSale ?? false) || options.contains { $0.typename == .buyPass }
+                }
             }
             let id: ID
             let name: String?

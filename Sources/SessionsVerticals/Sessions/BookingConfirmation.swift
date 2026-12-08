@@ -266,6 +266,9 @@ public struct BookingTimelineView: View {
     /// and "Paid"): the check-in rings in the accent rather than filling,
     /// so the filled check at the head stays the one piece of news.
     var ringsCheckIn = false
+    /// The booking whose check-in code the check-in step carries, as a ticket
+    /// stub under its time (``CheckInStub``).
+    var checkInCode: BookingManagementModel? = nil
 
     @Environment(\.openURL) private var openURL
 
@@ -273,10 +276,11 @@ public struct BookingTimelineView: View {
         self.rows = rows
     }
 
-    init(rows: [BookingTimelineRow], place: SessionPlace?, ringsCheckIn: Bool = false) {
+    init(rows: [BookingTimelineRow], place: SessionPlace?, ringsCheckIn: Bool = false, checkInCode: BookingManagementModel? = nil) {
         self.rows = rows
         self.place = place
         self.ringsCheckIn = ringsCheckIn
+        self.checkInCode = checkInCode
     }
 
     public var body: some View {
@@ -316,6 +320,10 @@ public struct BookingTimelineView: View {
                     // Level with the round icon's middle.
                     .padding(.top, SessionsSpacing.xs)
                     .accessibilityElement(children: .combine)
+                    if row.kind == .checkIn, let checkInCode, checkInCode.doorAction == .checkIn {
+                        CheckInStub(model: checkInCode)
+                            .padding(.top, SessionsSpacing.sm)
+                    }
                     if row.kind == .checkIn, let place {
                         CheckInPlaceCard(place: place)
                             .padding(.top, SessionsSpacing.sm)
