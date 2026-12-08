@@ -50,7 +50,7 @@ extension SpotMapSpot {
         return SpotMapSpot(
             id: id, label: label, number: number, x: at.x, y: at.y, rotation: rotation + SpotMapTurn.degrees,
             icon: icon, cellWidth: cellWidth, cellDepth: cellDepth, wheelchair: wheelchair,
-            accessible: accessible, state: state
+            accessible: accessible, companion: companion, state: state
         )
     }
 }

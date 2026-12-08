@@ -24,6 +24,7 @@ extension Seat {
             cellDepth: cell?.depth ?? fallbackCell,
             wheelchair: wheelchair,
             accessible: accessible,
+            companion: kind == "companion",
             state: .unavailable
         )
     }

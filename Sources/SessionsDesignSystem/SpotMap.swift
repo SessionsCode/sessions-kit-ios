@@ -143,15 +143,21 @@ public struct SpotMapSpot: Identifiable, Sendable, Hashable {
     /// The room its block gives each spot: spot spacing across, row spacing deep.
     public let cellWidth: Double
     public let cellDepth: Double
+    /// A wheelchair space: a square-ish space with the wheelchair drawn
+    /// inside it, in place of a number.
     public let wheelchair: Bool
-    /// An accessible seat (not itself a wheelchair space): drawn with the
-    /// access mark in place of its number, so it can be found by sight.
+    /// A step-free seat (not itself a wheelchair space): its number, with
+    /// the solid access badge on its corner.
     public var accessible: Bool = false
+    /// A companion seat beside a wheelchair space: its number, with the
+    /// outlined person badge on its corner.
+    public var companion: Bool = false
     public var state: State
 
     public init(
         id: String, label: String, number: String, x: Double, y: Double, rotation: Double, icon: String?,
-        cellWidth: Double, cellDepth: Double, wheelchair: Bool, accessible: Bool = false, state: State
+        cellWidth: Double, cellDepth: Double, wheelchair: Bool, accessible: Bool = false, companion: Bool = false,
+        state: State
     ) {
         self.id = id
         self.label = label
@@ -164,6 +170,7 @@ public struct SpotMapSpot: Identifiable, Sendable, Hashable {
         self.cellDepth = cellDepth
         self.wheelchair = wheelchair
         self.accessible = accessible
+        self.companion = companion
         self.state = state
     }
 }
@@ -583,35 +590,87 @@ public enum SpotMapDrawing {
             labelRoom = max(drawing.width * scale, min(spot.cellWidth, spot.cellDepth) * SpotIconDrawing.fill * mapScale)
         } else {
             let radius = min(spot.cellWidth, spot.cellDepth) * SpotIconDrawing.fill / 2 * mapScale
-            let disc = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2))
+            let box = CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)
+            // A wheelchair space is a space, not a seat: square-ish corners at
+            // every zoom, as the web draws it, with the wheelchair inside.
+            let disc = spot.wheelchair
+                ? Path(roundedRect: box, cornerRadius: radius * 2 * wheelchairCornerShare)
+                : Path(ellipseIn: box)
             local.fill(disc, with: .color(body))
             if let stripe { stripes(disc, pitch: stripePitch, tone: stripe, in: local) }
             labelPoint = .zero
             labelRoom = radius * 2
         }
-        // Upright whichever way its row turns, like the number it replaces.
+        // Upright whichever way its row turns, like the number.
         local.rotate(by: .degrees(-spot.rotation))
         let upright = labelPoint.applying(CGAffineTransform(rotationAngle: spot.rotation * .pi / 180))
-        // A wheelchair space, or an accessible seat, carries the access mark
-        // instead of a number, in the number's own ink so it reads on every
-        // state's fill.
-        if spot.wheelchair || spot.accessible, spot.state != .unavailable, spot.state != .withheld {
+        // A wheelchair space carries the wheelchair, big, in place of its
+        // number, in the number's own ink so it reads on every state's fill.
+        if spot.wheelchair {
             var mark = local.resolve(Image(systemName: "figure.roll"))
             mark.shading = .color(ink)
-            let side = max(8, labelRoom * 0.55)
+            let side = labelRoom * wheelchairGlyphShare
             local.draw(mark, in: CGRect(x: upright.x - side / 2, y: upright.y - side / 2, width: side, height: side))
             return
         }
         // A number squeezed under 8pt reads as noise; the map's own
         // accessibility children still name every spot.
-        guard !spot.wheelchair, !spot.number.isEmpty, labelRoom * 0.42 >= 8 else { return }
-        local.draw(
-            Text(spot.number)
-                .font(.system(size: min(13, labelRoom * 0.42), weight: .semibold))
-                .foregroundStyle(ink),
-            at: upright
-        )
+        if !spot.number.isEmpty, labelRoom * 0.42 >= 8 {
+            local.draw(
+                Text(spot.number)
+                    .font(.system(size: min(13, labelRoom * 0.42), weight: .semibold))
+                    .foregroundStyle(ink),
+                at: upright
+            )
+        }
+        // A step-free or companion seat keeps its number and wears its badge
+        // on the top-right corner, as the web does.
+        if spot.accessible || spot.companion {
+            let radius = labelRoom * badgeShare
+            let inset = radius * 0.4
+            drawAccessBadge(
+                companion: spot.companion,
+                at: CGPoint(x: upright.x + labelRoom / 2 - inset, y: upright.y - labelRoom / 2 + inset),
+                radius: radius,
+                faded: spot.state == .unavailable || spot.state == .withheld,
+                in: &local,
+                brand: brand
+            )
+        }
     }
+
+    /// The step-free badge (a solid disc in the text colour, the wheelchair
+    /// and a ring in the surface colour) or, for a companion seat, the same
+    /// badge turned inside out (a surface disc, an ink ring, a person in ink).
+    /// A solid disc and a hollow one tell apart at any size, where the two
+    /// glyphs alone don't. On a seat that can't be had it recedes with it.
+    public static func drawAccessBadge(
+        companion: Bool, at center: CGPoint, radius: Double, faded: Bool,
+        in context: inout GraphicsContext, brand: BrandTheme
+    ) {
+        var badge = context
+        if faded { badge.opacity = 0.45 }
+        let text = brand.surfacePrimaryText
+        let surface = brand.surfacePrimaryBackground
+        let disc = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        badge.fill(disc, with: .color(companion ? surface : text))
+        badge.stroke(disc, with: .color(companion ? text : surface), lineWidth: max(1, radius * (companion ? 0.22 : 0.18)))
+        var glyph = badge.resolve(Image(systemName: companion ? "person.fill" : "figure.roll"))
+        glyph.shading = .color(companion ? text : surface)
+        let side = radius * 1.3
+        badge.draw(glyph, in: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side))
+    }
+
+    /// The badge's radius as a share of the seat's width: the web's 0.27 on
+    /// a 0.86 seat.
+    public static let badgeShare = 0.27 / 0.86
+
+    /// How much of a wheelchair space's side the wheelchair in it fills.
+    public static let wheelchairGlyphShare = 0.78
+
+    /// A wheelchair space's corner radius, as a share of its side: the web's
+    /// `WHEELCHAIR_CORNER_SHARE`.
+    public static let wheelchairCornerShare = 0.22
 
     /// A stage mark's two inks: the stage label's (the map ink at 62%) for
     /// its body and a step lighter for detail, as the web's `.StageIconBody`

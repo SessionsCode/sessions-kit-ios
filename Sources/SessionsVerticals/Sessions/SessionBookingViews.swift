@@ -922,7 +922,13 @@ struct SeatPicker: View {
             .sessionsAnimation(value: model.seatsLoad)
             VStack(alignment: .leading, spacing: SessionsSpacing.md) {
                 if model.seatsLoad == .loaded {
-                    SeatLegend(showsWithheld: model.layout.contains { $0.state == .withheld }, stage: model.seatStage)
+                    SeatLegend(
+                        showsWithheld: model.layout.contains { $0.state == .withheld },
+                        showsAccessible: model.layout.contains { $0.accessible && !$0.wheelchair && $0.kind != "companion" },
+                        showsWheelchair: model.layout.contains { $0.wheelchair },
+                        showsCompanion: model.layout.contains { $0.kind == "companion" },
+                        stage: model.seatStage
+                    )
                 }
                 // No "tap the seats" over a map that failed to load.
                 if model.picksMany, model.seatsLoad != .failed {
@@ -1178,6 +1184,7 @@ struct SeatMapView: View {
                 cellDepth: seat.cell?.depth ?? fallback,
                 wheelchair: seat.wheelchair,
                 accessible: seat.accessible,
+                companion: seat.kind == "companion",
                 state: Self.spotState(seat.state)
             )
             SpotMapDrawing.draw(spot, at: point(seat.x, seat.y, geometry), scale: geometry.scale, in: &context, brand: brand)
@@ -1282,10 +1289,17 @@ struct SeatPalette {
     var withheldRing: Color { ink.opacity(0.3) }
 }
 
-/// What the seat colours mean, drawn with the map's own fills. "Not for sale"
-/// joins only when the map has such a seat, as on the web.
+/// What the seat colours mean, drawn with the map's own fills. "Not for sale",
+/// "Accessible" and "Wheelchair space" join only when the map has such a
+/// place, as on the web.
 private struct SeatLegend: View {
     var showsWithheld = false
+    /// A step-free seat: a seat with the solid access badge on its corner.
+    var showsAccessible = false
+    /// A wheelchair space: a square-ish space with the wheelchair inside.
+    var showsWheelchair = false
+    /// A companion seat: a seat with the outlined person badge.
+    var showsCompanion = false
     /// A stage drawn as a mark is keyed first, with its name.
     var stage: SeatMapStage?
 
@@ -1298,10 +1312,19 @@ private struct SeatLegend: View {
             HStack(spacing: SessionsSpacing.lg) {
                 common
                 withheld
+                access
+            }
+            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                HStack(spacing: SessionsSpacing.lg) { common }
+                HStack(spacing: SessionsSpacing.lg) {
+                    withheld
+                    access
+                }
             }
             VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
                 HStack(spacing: SessionsSpacing.lg) { common }
                 withheld
+                HStack(spacing: SessionsSpacing.lg) { access }
             }
         }
         .font(SessionsTypography.caption)
@@ -1335,11 +1358,67 @@ private struct SeatLegend: View {
         }
     }
 
-    private func item(_ label: String, @ViewBuilder swatch: () -> some View) -> some View {
+    /// The access keys, on a line of their own when the row runs out, as
+    /// "Not for sale" does. Each is the place as the map draws it — drawn by
+    /// the map's own `SpotMapDrawing` — a size up from the colour keys so its
+    /// mark reads.
+    @ViewBuilder
+    private var access: some View {
+        if showsAccessible {
+            item(L10n.string("showtimes.legend.accessible"), size: Self.accessSwatch) { AccessSwatch(kind: .accessible) }
+        }
+        if showsWheelchair {
+            item(L10n.string("showtimes.legend.wheelchair"), size: Self.accessSwatch) { AccessSwatch(kind: .wheelchair) }
+        }
+        if showsCompanion {
+            item(L10n.string("showtimes.legend.companion"), size: Self.accessSwatch) { AccessSwatch(kind: .companion) }
+        }
+    }
+
+    private static let accessSwatch: CGFloat = 18
+
+    private func item(_ label: String, size: CGFloat = 12, @ViewBuilder swatch: () -> some View) -> some View {
         HStack(spacing: SessionsSpacing.xs) {
-            swatch().frame(width: 12, height: 12)
+            swatch().frame(width: size, height: size)
             Text(label)
         }
+    }
+}
+
+/// One access key: a free place drawn by the map's own renderer, so the
+/// legend can't drift from the map. A seat sits low and left in the box so
+/// the badge on its corner fits inside it; a space fills it.
+private struct AccessSwatch: View {
+    enum Kind { case accessible, wheelchair, companion }
+    let kind: Kind
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        Canvas { context, size in
+            let side = min(size.width, size.height)
+            // A seat's badge reaches 0.6 of its radius past the seat's
+            // corner, so the seat takes the box less that overhang.
+            let overhang = kind == .wheelchair ? 0 : SpotMapDrawing.badgeShare * 0.6
+            let seat = side / (1 + overhang)
+            let center = CGPoint(x: seat / 2, y: side - seat / 2)
+            let spot = SpotMapSpot(
+                id: "", label: "", number: "", x: 0, y: 0, rotation: 0, icon: nil,
+                cellWidth: 1, cellDepth: 1, wheelchair: kind == .wheelchair,
+                accessible: kind == .accessible, companion: kind == .companion, state: .available
+            )
+            // The Available key's faint ring, under the badge, so the place
+            // holds its edge on a dark card.
+            let box = CGRect(x: center.x - seat / 2, y: center.y - seat / 2, width: seat, height: seat).insetBy(dx: 0.5, dy: 0.5)
+            let outline = kind == .wheelchair
+                ? Path(roundedRect: box, cornerRadius: seat * SpotMapDrawing.wheelchairCornerShare)
+                : Path(ellipseIn: box)
+            var ringed = context
+            ringed.fill(outline, with: .color(SpotMapDrawing.colors(.available, brand: brand).body))
+            ringed.stroke(outline, with: .color(SpotMapDrawing.ink(brand).opacity(0.4)), lineWidth: 1)
+            SpotMapDrawing.draw(spot, at: center, scale: seat / SpotIconDrawing.fill, in: &context, brand: brand)
+        }
+        .accessibilityHidden(true)
     }
 }
 
