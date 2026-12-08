@@ -167,7 +167,7 @@ public enum BookingLiveActivity {
         NextBookingStore.write(merged)
         WidgetCenter.shared.reloadAllTimelines()
         let live = Set(bookings.map(\.sessionId))
-        end(dismissal: .default) { !live.contains($0.sessionId) || $0.over <= now }
+        end(dismissal: .default) { !live.contains($0.sessionId) || $0.over.isAtOrBefore(now) }
     }
 
     /// The app opened: any activity whose class is already over comes off
@@ -175,7 +175,7 @@ public enum BookingLiveActivity {
     /// class until iOS's own eight-hour limit — its view shows it as over
     /// meanwhile (``BookingActivityAttributes/over`` is its stale date).
     public static func endFinished(now: Date = .now) {
-        end(dismissal: .immediate) { $0.over <= now }
+        end(dismissal: .immediate) { $0.over.isAtOrBefore(now) }
     }
 
     /// Ends every activity whose booking matches, each fetched and ended in

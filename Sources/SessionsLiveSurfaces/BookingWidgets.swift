@@ -626,7 +626,7 @@ enum BookingPhase {
     case upcoming, started, over
 
     init(_ attributes: BookingActivityAttributes, isStale: Bool, now: Date = .now) {
-        if isStale || attributes.over <= now {
+        if isStale || attributes.over.isAtOrBefore(now) {
             self = .over
         } else if attributes.startAt > now {
             self = .upcoming
@@ -647,7 +647,7 @@ private struct StartsIn: View {
         Group {
             switch BookingPhase(attributes, isStale: isStale) {
             case .upcoming:
-                Text(timerInterval: Date.now...attributes.startAt, countsDown: true)
+                Text(timerInterval: Date.now.through(attributes.startAt), countsDown: true)
                     .foregroundStyle(colors.emphasis)
             case .started:
                 Text(LiveSurfacesL10n.string("liveSurfaces.now"))
@@ -684,7 +684,7 @@ struct CountdownBar: View {
                         .frame(width: max(Self.height, proxy.size.width * staticFraction))
                 }
             } else {
-                ProgressView(timerInterval: attributes.bookedAt...max(attributes.startAt, attributes.bookedAt.addingTimeInterval(1)), countsDown: false) {
+                ProgressView(timerInterval: attributes.bookedAt.through(attributes.startAt.later(attributes.bookedAt.addingTimeInterval(1))), countsDown: false) {
                     EmptyView()
                 } currentValueLabel: {
                     EmptyView()
