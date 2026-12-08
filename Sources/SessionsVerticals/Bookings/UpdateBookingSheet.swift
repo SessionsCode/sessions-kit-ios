@@ -1125,10 +1125,12 @@ struct UpdateBookingSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// A refund's picture: the card it goes back to, or the gift card.
+    /// A refund's picture: the card it goes back to, the gift card, or the
+    /// money the business hands back itself.
     private func refundArt(_ share: SeatReleasePreview.Refund) -> SessionsSummaryArt {
         if share.card != nil { return .card(brand: share.card?.brand) }
         if share.source == "giftCard" { return .giftCard }
+        if share.source == "external" { return .cash }
         return .card(brand: nil)
     }
 

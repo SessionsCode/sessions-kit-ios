@@ -15,6 +15,9 @@ public enum SessionsSummaryArt: Hashable, Sendable {
     case product(name: String, url: URL? = nil)
     /// A gift card paying or taking a refund.
     case giftCard
+    /// Money handed over outside Sessions (cash, a terminal of the
+    /// business's own): a refund staff give back in person.
+    case cash
 }
 
 /// One person under a line — a guest a place is for — drawn as a small avatar
@@ -169,6 +172,14 @@ public struct SessionsSummaryArtView: View {
                     Image(systemName: "gift.fill")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(brand.accentOnColor)
+                }
+                .frame(width: 40, height: 40)
+            case .cash:
+                tile {
+                    LinearGradient(colors: [brand.positiveColor, brand.positiveColor.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: "banknote.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
                 }
                 .frame(width: 40, height: 40)
             }
