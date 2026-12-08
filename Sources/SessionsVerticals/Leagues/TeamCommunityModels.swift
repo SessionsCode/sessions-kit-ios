@@ -495,9 +495,13 @@ extension TeamModel {
     }
 
     /// Marks `member` out or available. Returns whether it saved.
+    ///
+    /// The sheet closes and the row shows the absence as soon as the mutation
+    /// answers. Save used to wait on a read of the whole team as well, so a
+    /// slow read left it spinning (#5436); that read now runs behind.
     public func setAvailability(_ member: TeamDetail.Member, draft: AvailabilityDraft) async -> Bool {
         let out = draft.isOut
-        let ok = await save {
+        let ok = await save(refetch: .afterward) {
             try await self.host.client.run(SetTeamMemberAvailabilityMutation(variables: .init(
                 team: EntityRef(id: self.teamId),
                 participant: EntityRef(id: member.participantId),
@@ -508,6 +512,18 @@ extension TeamModel {
             ))).setTeamMemberAvailability.errors
         }
         if ok {
+            showAbsence(
+                out
+                    ? TeamAbsence(
+                        reason: draft.reason,
+                        note: draft.note.nilIfBlank,
+                        expectedReturn: draft.expectedReturn,
+                        // An absence that was already running keeps the day it began.
+                        since: member.absence?.since ?? Date()
+                    )
+                    : nil,
+                for: member.participantId
+            )
             let message: String = switch (member.isViewer, out) {
             case (true, true): L10n.string("leagues.availability.savedOwnOut", table: .leagues)
             case (true, false): L10n.string("leagues.availability.savedOwnAvailable", table: .leagues)
@@ -585,8 +601,14 @@ extension TeamModel {
         }
     }
 
+    /// When a save reads the team again: before its sheet closes, or behind it.
+    enum Refetch { case first, afterward }
+
     /// Runs a roster mutation, then refetches so every row reflects it.
-    private func save(_ operation: @escaping () async throws -> [OperationErrorData]) async -> Bool {
+    private func save(
+        refetch: Refetch = .first,
+        _ operation: @escaping () async throws -> [OperationErrorData]
+    ) async -> Bool {
         isSaving = true
         actionError = nil
         defer { isSaving = false }
@@ -595,7 +617,10 @@ extension TeamModel {
                 actionError = message
                 return false
             }
-            await load()
+            switch refetch {
+            case .first: await load()
+            case .afterward: Task { await self.load() }
+            }
             return true
         } catch {
             actionError = error.userFacingMessage

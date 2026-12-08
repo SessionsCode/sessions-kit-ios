@@ -33,13 +33,22 @@ struct TeamAvailabilitySheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker(L10n.string("leagues.availability.status", table: .leagues), selection: $draft.isOut) {
-                        Text(L10n.string("leagues.availability.available", table: .leagues)).tag(false)
-                        Text(L10n.string("leagues.availability.out", table: .leagues)).tag(true)
+                    // An inline menu row (label leading, value trailing), not
+                    // a segmented control: each status carries its icon, as on
+                    // web's inline select row.
+                    Picker(selection: $draft.isOut) {
+                        ForEach([false, true], id: \.self) { isOut in
+                            Label(Self.statusLabel(isOut: isOut), systemImage: Self.statusIcon(isOut: isOut))
+                                .tag(isOut)
+                        }
+                    } label: {
+                        Label {
+                            Text(L10n.string("leagues.availability.status", table: .leagues))
+                        } icon: {
+                            Image(systemName: Self.statusIcon(isOut: draft.isOut))
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                    .pickerStyle(.menu)
                 }
 
                 if draft.isOut {
@@ -50,6 +59,8 @@ struct TeamAvailabilitySheet: View {
                                 Text(Self.reasonLabel(reason)).tag(String?.some(reason))
                             }
                         }
+                        // An inline menu row like the status, as on web.
+                        .pickerStyle(.menu)
                         Toggle(L10n.string("leagues.availability.expectedBack", table: .leagues), isOn: $hasReturn.animation())
                         if hasReturn {
                             DatePicker(
@@ -84,14 +95,32 @@ struct TeamAvailabilitySheet: View {
             .animation(.default, value: draft.isOut)
             .brandedSheetSurface(brand)
             // Headed by the button that opened it; whose, beneath.
-            .navigationTitle(member.isViewer
-                ? L10n.string("leagues.availability.ownAction", table: .leagues)
-                : L10n.string("leagues.availability.action", table: .leagues))
+            .navigationTitle(title)
             #if os(iOS)
-            .navigationSubtitle(member.isViewer ? "" : member.name)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                // The player's photo beside the heading, as web's sheet
+                // header draws it, so whose availability it is reads at a
+                // glance.
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 8) {
+                        Avatar(name: member.name, url: member.photoURL, thumbHash: member.thumbHash, size: 32)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(title)
+                                .font(.headline)
+                            if !member.isViewer {
+                                Text(member.name)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.string("common.cancel")) { dismiss() }
                 }
@@ -110,6 +139,23 @@ struct TeamAvailabilitySheet: View {
                 }
             }
         }
+    }
+
+    private var title: String {
+        member.isViewer
+            ? L10n.string("leagues.availability.ownAction", table: .leagues)
+            : L10n.string("leagues.availability.action", table: .leagues)
+    }
+
+    static func statusLabel(isOut: Bool) -> String {
+        isOut
+            ? L10n.string("leagues.availability.out", table: .leagues)
+            : L10n.string("leagues.availability.available", table: .leagues)
+    }
+
+    /// The status's glyph — web's `UserCheckIcon` / `UserRemoveIcon`.
+    static func statusIcon(isOut: Bool) -> String {
+        isOut ? "person.crop.circle.badge.minus" : "person.crop.circle.badge.checkmark"
     }
 
     static func reasonLabel(_ reason: String) -> String {

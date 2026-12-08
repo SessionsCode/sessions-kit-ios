@@ -1426,7 +1426,7 @@ public struct TeamDetail: Sendable {
     public let playerCount: Int
     public let isMember: Bool
     public let isCaptain: Bool
-    public let members: [Member]
+    public internal(set) var members: [Member]
     public let divisions: [Division]
     public var captainedLeagues: [CaptainedLeague] = []
     public var branding = TeamBranding()
@@ -1470,6 +1470,19 @@ public final class TeamModel {
            let detail = Self.detail(from: cached, origin: host.webOrigin) {
             status = .loaded(detail)
         }
+    }
+
+    /// Shows a saved absence on `participantId`'s row without waiting for
+    /// the team to be read again.
+    func showAbsence(_ absence: TeamAbsence?, for participantId: ID) {
+        guard case .loaded(var detail) = status else { return }
+        detail.members = detail.members.map { member in
+            guard member.participantId == participantId else { return member }
+            var member = member
+            member.absence = absence
+            return member
+        }
+        status = .loaded(detail)
     }
 
     public func load() async {
