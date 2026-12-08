@@ -2,7 +2,7 @@
 
 Sessions Kit puts the embeds inside your business's own iPhone app as SwiftUI views: the same schedule, booking, products, checkout and account, drawn with iOS's own navigation, sheets, controls and type, and themed to match your app.
 
-> This repository is generated from the Sessions monorepo on every release, so pull requests can't be merged here; issues are welcome. The full guide is at [go.sessions.website/build/embeds/ios](https://go.sessions.website/build/embeds/ios). This is version 0.1.0; what changed is in the [changelog](CHANGELOG.md).
+> This repository is generated from the Sessions monorepo on every release, so pull requests can't be merged here; issues are welcome. The full guide is at [go.sessions.website/build/embeds/ios](https://go.sessions.website/build/embeds/ios). This is version 0.1.1; what changed is in the [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -11,7 +11,7 @@ Add the Swift package with Xcode or in Package.swift, then depend on the Session
 ```swift
 // Xcode › File › Add Package Dependencies…
 // https://github.com/SessionsCode/sessions-kit-ios — or in Package.swift:
-.package(url: "https://github.com/SessionsCode/sessions-kit-ios", from: "0.1.0")
+.package(url: "https://github.com/SessionsCode/sessions-kit-ios", from: "0.1.1")
 // then depend on the "SessionsKit" product
 ```
 
