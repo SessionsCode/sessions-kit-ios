@@ -4,7 +4,7 @@
 
 ### Patch Changes
 
-- 145287e: Each repository now includes the full guide: a README covering install, setup, theming, accounts and events, and a page for every element with its example, parameters, and how the web element's attributes and events carry over.
+- Each repository now includes the full guide: a README covering install, setup, theming, accounts and events, and a page for every element with its example, parameters, and how the web element's attributes and events carry over.
 
 ## 0.1.0
 
