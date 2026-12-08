@@ -52,11 +52,15 @@ public struct ScheduleTimeColumn: View {
     private let start: Date
     private let end: Date?
     private let tint: Color?
+    private let endColor: Color
 
-    public init(start: Date, end: Date?, tint: Color? = nil) {
+    /// `endColor` is the end time's ink: subdued, or the primary text on a
+    /// tinted row (a booked row's wash), where subdued grey drops under 4.5:1.
+    public init(start: Date, end: Date?, tint: Color? = nil, endColor: Color = .sessionsSubduedText) {
         self.start = start
         self.end = end
         self.tint = tint
+        self.endColor = endColor
     }
 
     public var body: some View {
@@ -69,7 +73,7 @@ public struct ScheduleTimeColumn: View {
             if let end {
                 Text(end, format: .dateTime.hour().minute())
                     .font(SessionsTypography.caption)
-                    .foregroundStyle(Color.sessionsSubduedText)
+                    .foregroundStyle(endColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }

@@ -8,8 +8,8 @@ import SessionsVerticals
 /// The Schedule tab: the business's whole schedule, the shared
 /// `BusinessScheduleScreen` Sessions Go pushes over a business too. This tab
 /// wires it to the app: the place switcher in the bar, the session carousel,
-/// the account's own sessions behind "My sessions", and the router's links
-/// (a staff card's "See all", a notification's class or session).
+/// and the router's links (a staff card's "See all", a notification's class
+/// or session, a search carried over from Account › Schedule).
 public struct BuyerScheduleView: View {
     @Environment(BuyerHost.self) private var session
     @Environment(BuyerRouter.self) private var router
@@ -18,10 +18,6 @@ public struct BuyerScheduleView: View {
     @Environment(CarouselPresenter.self) private var carousel
     @State private var path = NavigationPath()
     @State private var request: ScheduleRequest?
-    /// Only the viewer's own sessions: the account holder's schedule, on the
-    /// same page as the business's.
-    @State private var mine = false
-    @State private var mySchedule: AccountScheduleModel?
     /// Inside a stack of its own (the white label's tab), or inside the
     /// host's (a Sessions Kit element).
     private let ownsNavigationStack: Bool
@@ -70,7 +66,6 @@ public struct BuyerScheduleView: View {
                 request: $request,
                 modeStorageKey: modeStorageKey,
                 initialMode: initialMode,
-                mine: mineFilter,
                 onOpenSession: { row, ordered in present(row, in: ordered) }
             )
             .toolbar {
@@ -88,11 +83,11 @@ public struct BuyerScheduleView: View {
                 }
             }
             .verticalsDestinations()
-            .onChange(of: router.pendingMySchedule, initial: true) { _, pending in
-                guard pending else { return }
-                router.pendingMySchedule = false
+            .onChange(of: router.pendingScheduleSearch, initial: true) { _, text in
+                guard let text else { return }
+                router.pendingScheduleSearch = nil
                 path = NavigationPath()
-                request = .mine
+                request = .search(text)
             }
             .onChange(of: router.pendingStaffFilter, initial: true) { _, name in
                 guard let name else { return }
@@ -137,37 +132,6 @@ public struct BuyerScheduleView: View {
             )
         }
         carousel.present(items: refs, selection: row.id)
-    }
-
-    private var mineFilter: ScheduleMine {
-        ScheduleMine(
-            isOn: mine,
-            isSignedIn: session.isSignedIn,
-            setOn: { setMine($0) },
-            signIn: { session.requestSignIn(.mySessions) { setMine(true) } },
-            reload: { await mySchedule?.reload() },
-            content: { mode in
-                AnyView(Group {
-                    if let mySchedule {
-                        MyScheduleContent(schedule: mySchedule, mode: mode)
-                    }
-                })
-            }
-        )
-    }
-
-    /// Turns My sessions on or off. Signed out, the screen shows its sign-in
-    /// page in the list's place.
-    private func setMine(_ on: Bool) {
-        mine = on
-        guard on, session.isSignedIn else { return }
-        if mySchedule == nil || mySchedule?.handle != session.handle {
-            let schedule = AccountScheduleModel(client: session.client, handle: session.handle)
-            mySchedule = schedule
-            Task { await schedule.reload() }
-        } else {
-            Task { await mySchedule?.reload() }
-        }
     }
 }
 #endif

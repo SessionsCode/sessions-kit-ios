@@ -24,29 +24,6 @@
         }
       }
     },
-    "account.previous": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previous"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anteriores"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Précédentes"
-          }
-        }
-      }
-    },
     "account.products": {
       "extractionState": "manual",
       "localizations": {
@@ -163,25 +140,48 @@
         }
       }
     },
-    "account.schedule": {
+    "account.schedule.clear": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "My schedule"
+            "value": "Clear"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mi horario"
+            "value": "Borrar"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mon horaire"
+            "value": "Effacer"
+          }
+        }
+      }
+    },
+    "account.scheduleLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schedule"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horario"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horaire"
           }
         }
       }

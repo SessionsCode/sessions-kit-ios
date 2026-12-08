@@ -202,11 +202,11 @@ struct KitLinkSheet: View {
 }
 
 private extension AccountLink {
-    /// The account page a link names; nil for the account itself (and its
-    /// schedule, which it lists).
+    /// The account page a link names; nil for the account itself.
     var route: AccountRoute? {
         switch self {
-        case .home, .schedule: nil
+        case .home: nil
+        case .schedule: .schedule
         case .purchases: .purchases
         case .settings: .settings
         case .reviews: .reviews

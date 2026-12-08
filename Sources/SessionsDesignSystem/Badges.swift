@@ -75,19 +75,23 @@ public struct StatusBadge: View {
     private let text: String
     private let tone: Tone
     private let systemImage: String?
+    private let filled: Bool
 
     /// `systemImage` replaces the dot, as a web `Tag`'s `icon` does.
-    public init(_ text: String, tone: Tone = .neutral, systemImage: String? = nil) {
+    /// `filled` draws an accent badge in the accent itself with its on-accent
+    /// label — a schedule row the viewer has booked.
+    public init(_ text: String, tone: Tone = .neutral, systemImage: String? = nil, filled: Bool = false) {
         self.text = text
         self.tone = tone
         self.systemImage = systemImage
+        self.filled = filled && tone == .accent
     }
 
     public var body: some View {
         let color = tone == .accent ? brand.accentColor : tone.color
         // The accent tone's label is the accent as ink, the same as the web
         // `Tag`'s, so a pale brand's badge still clears AA.
-        let ink = tone == .accent ? brand.accentTextColor : tone.color
+        let ink = filled ? brand.accentOnColor : tone == .accent ? brand.accentTextColor : tone.color
         HStack(spacing: SessionsSpacing.xs) {
             if let systemImage {
                 Image(systemName: systemImage)
@@ -96,7 +100,7 @@ public struct StatusBadge: View {
                     .accessibilityHidden(true)
             } else {
                 brand.radii.roundShape
-                    .fill(color)
+                    .fill(filled ? ink : color)
                     .frame(width: 6, height: 6)
             }
             Text(text)
@@ -105,6 +109,6 @@ public struct StatusBadge: View {
         }
         .padding(.horizontal, SessionsSpacing.sm)
         .padding(.vertical, SessionsSpacing.xs)
-        .background(color.opacity(0.12), in: brand.radii.roundShape)
+        .background(filled ? color : color.opacity(0.12), in: brand.radii.roundShape)
     }
 }

@@ -14,50 +14,21 @@ public enum ScheduleRequest: Equatable, Sendable {
     case activity(ID)
     /// Today, with nothing filtered out (a home "scheduleToday" CTA).
     case today
-    /// Only the viewer's own sessions (the account's Upcoming).
-    case mine
-    /// Only the viewer's own sessions, in the list for this visit (the
-    /// account's Past, whose list a week or month calendar doesn't draw).
-    /// The device's kept list/week/month choice stays as it was.
-    case minePast
+    /// The whole schedule searched for this (the viewer's own schedule's
+    /// Booked switch turned off, carrying its search over).
+    case search(String)
     /// The rows again, in place — a place booked or cancelled elsewhere shows
     /// on its row — then `focus` brought into view if it's off screen.
     case refresh(focus: ID?)
 }
 
-/// The viewer's own sessions at this business, which a host can offer as the
-/// screen's "My sessions" filter. The host draws them, since each app reads
-/// its own account; signed out, the screen draws the sign-in page instead.
-public struct ScheduleMine {
-    public var isOn: Bool
-    public var isSignedIn: Bool
-    public var setOn: @MainActor (Bool) -> Void
-    public var signIn: @MainActor () -> Void
-    public var reload: @MainActor () async -> Void
-    public var content: @MainActor (ScheduleViewMode) -> AnyView
-
-    public init(
-        isOn: Bool,
-        isSignedIn: Bool,
-        setOn: @escaping @MainActor (Bool) -> Void,
-        signIn: @escaping @MainActor () -> Void,
-        reload: @escaping @MainActor () async -> Void,
-        content: @escaping @MainActor (ScheduleViewMode) -> AnyView
-    ) {
-        self.isOn = isOn
-        self.isSignedIn = isSignedIn
-        self.setOn = setOn
-        self.signIn = signIn
-        self.reload = reload
-        self.content = content
-    }
-}
-
 /// A business's whole schedule — the business's Schedule in both buyer apps:
 /// Blueprint's tab, and the page Sessions Go pushes over a business. A list
 /// by day (or a week or a month) with the business's bookable times and
-/// leagues above it, filters for activity, location and staff, and the
-/// viewer's own sessions when the host offers them.
+/// leagues above it, the search box in the bar, and one filter button whose
+/// sheet holds the layout and every facet. The viewer's own places stand
+/// out on their rows; their own schedule is the account's (Account ›
+/// Schedule), never a mode of this one.
 ///
 /// It relies on the host's `NavigationStack`, `brandTheme`, vocabulary and
 /// `VerticalsHost`; the host opens a session (`onOpenSession`) its own way.
@@ -68,7 +39,6 @@ public struct BusinessScheduleScreen: View {
     private let locations: PublicLocationPages
     private let selectedLocation: ID?
     @Binding private var request: ScheduleRequest?
-    private let mine: ScheduleMine?
     private let onOpenSession: @MainActor (ScheduleSession, [ScheduleSession]) -> Void
 
     @Environment(VerticalsHost.self) private var host
@@ -80,15 +50,13 @@ public struct BusinessScheduleScreen: View {
     @State private var booking: BookingSectionModel?
     @State private var filters = ScheduleFilters()
     @State private var showingFilters = false
+    @State private var search = ""
     /// An activity asked for before the rows that name it had loaded.
     @State private var pendingActivity: ID?
     /// Rows at least half on screen, so a refresh's focus only scrolls when
     /// it would otherwise be out of sight.
     @State private var visibleSessionIDs: Set<ID> = []
     @State private var focus: ID?
-    /// A mode for this visit only (a `minePast` request's list), over the
-    /// kept one until the viewer picks another.
-    @State private var modeOverride: ScheduleViewMode?
 
     /// `modeStorageKey` keeps list, week or month on this device;
     /// `initialMode` is the layout until the viewer picks one.
@@ -101,7 +69,6 @@ public struct BusinessScheduleScreen: View {
         request: Binding<ScheduleRequest?> = .constant(nil),
         modeStorageKey: String = "scheduleViewMode",
         initialMode: ScheduleViewMode = .list,
-        mine: ScheduleMine? = nil,
         onOpenSession: @escaping @MainActor (ScheduleSession, [ScheduleSession]) -> Void
     ) {
         self.handle = handle
@@ -110,21 +77,17 @@ public struct BusinessScheduleScreen: View {
         self.locations = locations
         self.selectedLocation = selectedLocation
         self._request = request
-        self.mine = mine
         self.onOpenSession = onOpenSession
         self._modeRaw = AppStorage(wrappedValue: initialMode.rawValue, modeStorageKey)
     }
 
     /// The screen's title, for the button or tab that opens it.
-    public static var title: String { L10n.string("schedule.title") }
+    public static var title: String { ScheduleCopy.title }
 
     private var mode: Binding<ScheduleViewMode> {
         Binding(
-            get: { modeOverride ?? ScheduleViewMode(rawValue: modeRaw) ?? .list },
-            set: {
-                modeOverride = nil
-                modeRaw = $0.rawValue
-            }
+            get: { ScheduleViewMode(rawValue: modeRaw) ?? .list },
+            set: { modeRaw = $0.rawValue }
         )
     }
 
@@ -138,10 +101,27 @@ public struct BusinessScheduleScreen: View {
         }
         .navigationTitle(Self.title)
         .background(brand.surfaceSecondaryBackground)
+        .searchable(
+            text: $search,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: ScheduleCopy.searchPrompt
+        )
+        .toolbar {
+            // Search and every filter in one place: the box above, this
+            // button's sheet for the layout and the facets.
+            ToolbarItem(placement: .primaryAction) {
+                ScheduleFilterButton(isFiltering: activeFilters.isActive) { showingFilters = true }
+            }
+        }
         .sheet(isPresented: $showingFilters) {
-            ScheduleFilterSheet(options: filterOptions, filters: $filters)
-                .brandTheme(brand)
-                .tint(brand.accentTextColor)
+            ScheduleFilterSheet(
+                options: filterOptions,
+                filters: $filters,
+                mode: mode,
+                showsBooking: offersBookingFacet
+            )
+            .brandTheme(brand)
+            .tint(brand.accentTextColor)
         }
         // Made on appear, not in the task, so a kept schedule draws on the
         // first frame rather than after a skeleton.
@@ -178,28 +158,24 @@ public struct BusinessScheduleScreen: View {
         self.request = nil
         switch request {
         case .staff(let name):
-            mine?.setOn(false)
+            search = ""
             var next = ScheduleFilters()
             next.staff = [name]
             filters = next
         case .activity(let id):
-            mine?.setOn(false)
+            search = ""
             pendingActivity = id
             applyPendingActivity()
         case .today:
             // The list already starts today: drop whatever would hide it.
-            mine?.setOn(false)
+            search = ""
             filters = ScheduleFilters()
-        case .mine:
-            mine?.setOn(true)
-        case .minePast:
-            modeOverride = .list
-            mine?.setOn(true)
+        case .search(let text):
+            filters = ScheduleFilters()
+            search = text
         case .refresh(let focus):
             self.focus = focus
-            Task {
-                if mine?.isOn == true { await mine?.reload() } else { await model?.load() }
-            }
+            Task { await model?.load() }
         }
     }
 
@@ -231,27 +207,14 @@ public struct BusinessScheduleScreen: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: SessionsSpacing.xl) {
-                        filterBar
-                        if let mine, mine.isOn {
-                            if mine.isSignedIn {
-                                mine.content(mode.wrappedValue)
-                            } else {
-                                BusinessSignInPrompt(
-                                    businessName: businessName,
-                                    iconURL: businessIconURL,
-                                    title: L10n.string("schedule.signIn.title"),
-                                    message: businessName.map { String(format: L10n.string("schedule.signIn.message %@"), $0) },
-                                    onSignIn: mine.signIn
-                                )
-                                .padding(.horizontal, -SessionsSpacing.lg)
-                            }
-                        } else if mode.wrappedValue != .list {
+                        if mode.wrappedValue != .list {
                             if filtered.isEmpty {
                                 rows.isEmpty ? AnyView(scheduleEmpty) : AnyView(filteredEmpty)
                             } else {
                                 ScheduleCalendar(mode: mode.wrappedValue, items: filtered, date: { $0.startAt.date }) { row in
                                     ScheduleDayList(
                                         rows: [row],
+                                        marksBooked: true,
                                         locations: locations,
                                         selectedLocation: selectedLocation,
                                         onSelect: { onOpenSession($0, ordered) }
@@ -264,9 +227,7 @@ public struct BusinessScheduleScreen: View {
                     }
                     .padding(SessionsSpacing.lg)
                 }
-                .refreshable {
-                    if mine?.isOn == true { await mine?.reload() } else { await model.load() }
-                }
+                .refreshable { await model.load() }
                 // A place swap folds rows in and out rather than popping them.
                 .sessionsAnimation(value: selectedLocation)
                 .onChange(of: focus) { _, target in
@@ -292,11 +253,13 @@ public struct BusinessScheduleScreen: View {
         repeating: Set<ID>
     ) -> some View {
         // Only when they have something to show: an empty section still takes
-        // the stack's spacing, an empty band above the first day.
-        if let booking, !booking.activities.isEmpty {
+        // the stack's spacing, an empty band above the first day. A search
+        // is for sessions, so it sets them aside.
+        let searching = !search.trimmingCharacters(in: .whitespaces).isEmpty
+        if !searching, let booking, !booking.activities.isEmpty {
             BookingSection(model: booking)
         }
-        if let leagues, !leagues.leagues.isEmpty {
+        if !searching, let leagues, !leagues.leagues.isEmpty {
             LeaguesSection(model: leagues)
         }
         if rows.isEmpty {
@@ -313,6 +276,7 @@ public struct BusinessScheduleScreen: View {
                     ScheduleDayHeading(day.date)
                     ScheduleDayList(
                         rows: day.rows,
+                        marksBooked: true,
                         locations: locations,
                         selectedLocation: selectedLocation,
                         onSelect: { onOpenSession($0, ordered) },
@@ -330,31 +294,6 @@ public struct BusinessScheduleScreen: View {
         }
     }
 
-    /// The page's controls in one row: how it's laid out, My sessions, and
-    /// the filters (which the viewer's own sessions don't take).
-    private var filterBar: some View {
-        ScheduleFilterBar(mode: mode) {
-            if let mine {
-                ScheduleFilterChip(
-                    // A performance's buyer holds tickets: "My tickets".
-                    vocabulary.saysTickets ? L10n.string("schedule.filter.mineTickets") : L10n.string("schedule.filter.mine"),
-                    systemImage: "person.crop.circle",
-                    isOn: mine.isOn
-                ) { mine.setOn(!mine.isOn) }
-            }
-            if mine?.isOn != true {
-                ScheduleFilterChip(
-                    activeFilters.isActive
-                        ? String(format: L10n.string("schedule.filter.count %lld"), activeFilters.count)
-                        : L10n.string("schedule.filter.title"),
-                    systemImage: "line.3.horizontal.decrease",
-                    isOn: activeFilters.isActive,
-                    showsChevron: true
-                ) { showingFilters = true }
-            }
-        }
-    }
-
     private var scheduleEmpty: some View {
         SessionsEmptyState(vocabulary.scheduleNoneUpcoming, message: vocabulary.scheduleEmptyHint, systemImage: "calendar")
             .frame(maxWidth: .infinity)
@@ -363,7 +302,10 @@ public struct BusinessScheduleScreen: View {
 
     private var filteredEmpty: some View {
         SessionsEmptyState(vocabulary.scheduleNoMatching, systemImage: "line.3.horizontal.decrease.circle") {
-            Button(L10n.string("schedule.filter.clear")) { filters = ScheduleFilters() }
+            Button(L10n.string("schedule.filter.clear")) {
+                filters = ScheduleFilters()
+                search = ""
+            }
                 .buttonStyle(.sessions(.secondary, fullWidth: false))
                 .padding(.top, SessionsSpacing.sm)
         }
@@ -384,10 +326,17 @@ public struct BusinessScheduleScreen: View {
     }
 
     /// Whether `row` is on the schedule: at the switcher's location (or with
-    /// none), and passing the sheet's filters.
+    /// none), passing the sheet's filters and naming what's searched for.
     private func shows(_ row: ScheduleSession) -> Bool {
         locations.scheduleShows(sessionAt: row.locationId, selected: selectedLocation)
             && activeFilters.matches(row)
+            && ScheduleFilters.searchMatches(search, row)
+    }
+
+    /// Booked / Not booked, once the viewer holds a place on any loaded row:
+    /// signed out, or with nothing booked, it would only empty the list.
+    private var offersBookingFacet: Bool {
+        filters.booking != .any || (model?.rows.contains { $0.booking != nil } ?? false)
     }
 
     private var filterOptions: ScheduleFilters.Options {
@@ -403,6 +352,9 @@ public struct BusinessScheduleScreen: View {
 /// which the home page's schedule slot previews too.
 struct ScheduleDayList: View {
     let rows: [ScheduleSession]
+    /// The viewer's booked rows stand out (the Schedule's own list; the
+    /// home page's preview keeps them quiet).
+    var marksBooked = false
     var locations: PublicLocationPages = .none
     var selectedLocation: ID? = nil
     let onSelect: @MainActor (ScheduleSession) -> Void
@@ -427,7 +379,8 @@ struct ScheduleDayList: View {
                             cover: row.cover,
                             booking: row.booking,
                             checkedIn: row.checkedIn,
-                            room: row.room
+                            room: row.room,
+                            marksBooked: marksBooked
                         )
                     }
                     .buttonStyle(.plain)
@@ -455,8 +408,6 @@ public struct ScheduleSkeleton: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: SessionsSpacing.xl) {
-                SkeletonView(cornerRadius: \.full)
-                    .frame(width: 180, height: 34)
                 ForEach(0..<2, id: \.self) { day in
                     VStack(alignment: .leading, spacing: SessionsSpacing.md) {
                         SkeletonText(characters: 16, font: SessionsTypography.sectionTitle)

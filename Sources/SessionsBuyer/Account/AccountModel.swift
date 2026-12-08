@@ -51,6 +51,9 @@ final class AccountModel {
         var cover: BookingRowCard.Cover? = nil
         /// The business's mark, on the corner of the row's staff photos.
         var business: BookingRowCard.Business? = nil
+        /// The class it's a session of, for Account › Schedule's Activity
+        /// filter and search.
+        var activityName: String? = nil
 
         static func business(of business: BlueprintAccountQuery.Data.Me.Booking.Session.Activity.Business) -> BookingRowCard.Business? {
             guard let name = business.name?.nilIfBlank else { return nil }

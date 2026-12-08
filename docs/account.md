@@ -1,6 +1,6 @@
 # `SessionsAccountView`
 
-The viewer’s account with the business: “You at <business>”, their upcoming bookings, passes, challenges and settings. Signed out, the business’s sign-in page.
+The viewer’s account with the business: “You at <business>”, their upcoming bookings, passes, challenges and settings, with their own Schedule (upcoming and past, searchable, with Add to calendar) and Purchases. Signed out, the business’s sign-in page.
 
 The web element: [`<sessions-account>`](https://go.sessions.website/build/embeds/account). [Install and set up Sessions Kit for iOS](../README.md) · [This page on the web](https://go.sessions.website/build/embeds/account/ios)
 

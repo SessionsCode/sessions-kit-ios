@@ -66,10 +66,14 @@ public struct PlaceDot: View {
 public struct PublicPlaceLabel: View {
     private let name: String
     private let marker: PlaceMarker?
+    private let color: Color
 
-    public init(name: String, marker: PlaceMarker?) {
+    /// `color` is the name's ink: subdued, or the primary text on a tinted
+    /// row (a booked row's wash), where subdued grey drops under 4.5:1.
+    public init(name: String, marker: PlaceMarker?, color: Color = .sessionsSubduedText) {
         self.name = name
         self.marker = marker
+        self.color = color
     }
 
     public var body: some View {
@@ -79,6 +83,6 @@ public struct PublicPlaceLabel: View {
                 .lineLimit(1)
         }
         .font(SessionsTypography.caption)
-        .foregroundStyle(Color.sessionsSubduedText)
+        .foregroundStyle(color)
     }
 }

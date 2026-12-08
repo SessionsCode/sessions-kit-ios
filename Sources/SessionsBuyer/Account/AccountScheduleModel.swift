@@ -6,7 +6,7 @@ import SessionsGraphQL
 import SessionsModels
 import SessionsVerticals
 
-/// Cursor-paginated bookings for the account "My schedule" page, filtered to
+/// Cursor-paginated bookings for Account › Schedule, filtered to
 /// the selected business and a time window (upcoming / past).
 struct AccountScheduleQuery: CachedGraphQLOperation {
     static let operationName = "AccountSchedule"
@@ -187,7 +187,8 @@ final class AccountScheduleModel {
             cover: session.activity?.coverImage.flatMap { image in
                 URL(string: image.url).map { BookingRowCard.Cover(url: $0, thumbHash: image.thumbhash) }
             },
-            business: session.activity?.business.flatMap(AccountModel.BookingRow.business(of:))
+            business: session.activity?.business.flatMap(AccountModel.BookingRow.business(of:)),
+            activityName: session.activity?.name
         )
     }
 }

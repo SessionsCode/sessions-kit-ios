@@ -29,8 +29,9 @@ public final class BuyerRouter {
     public var pendingActivityFilter: ID?
     /// When set, the Schedule tab pushes this session's detail and clears it.
     public var pendingSession: ID?
-    /// When set, the Schedule tab turns its My sessions filter on and clears it.
-    public var pendingMySchedule = false
+    /// When set, the Schedule tab searches for this and clears it: the
+    /// viewer's own schedule's Booked switch turned off, its search kept.
+    public var pendingScheduleSearch: String?
     /// When set, Home pushes the products page and clears it: products live
     /// under Home, which the business's own tabs (Home, Schedule, Account)
     /// leave room for.
@@ -69,10 +70,18 @@ public final class BuyerRouter {
         selection = .home
     }
 
-    /// The Schedule tab, showing only the viewer's own sessions.
+    /// The viewer's own schedule here: Account › Schedule, pushed over the
+    /// Account tab.
     public func showMySchedule() {
+        guard offers(.account) else { return }
+        pendingAccountRoute = .schedule
+        selection = .account
+    }
+
+    /// The business's whole Schedule, searched for `text`.
+    public func showSchedule(searching text: String) {
         guard offers(.schedule) else { return }
-        pendingMySchedule = true
+        pendingScheduleSearch = text
         selection = .schedule
     }
 

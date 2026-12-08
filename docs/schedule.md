@@ -1,6 +1,6 @@
 # `SessionsScheduleView`
 
-The business’s upcoming classes and events as a list, a week or a month, with its filters and the viewer’s bookings. Tapping a session opens its sheet over your screen; your navigation never moves.
+The business’s upcoming classes and events as a list, a week or a month, searchable, with every filter behind one Filter button and the sessions the viewer has booked marked in the brand colour. Tapping a session opens its sheet over your screen; your navigation never moves.
 
 The web element: [`<sessions-schedule>`](https://go.sessions.website/build/embeds/schedule). [Install and set up Sessions Kit for iOS](../README.md) · [This page on the web](https://go.sessions.website/build/embeds/schedule/ios)
 

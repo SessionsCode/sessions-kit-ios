@@ -8,6 +8,8 @@ import SessionsModels
 
 /// Destinations reachable from the account hub.
 public enum AccountRoute: Hashable, Identifiable {
+    /// The viewer's own schedule here (Account › Schedule).
+    case schedule
     case purchases
     case purchase(OwnedProduct)
     case challenges
@@ -302,10 +304,9 @@ public struct BuyerAccountView: View {
                 currencyCode: verticals.currencyCode,
                 actions: HomeAccountCardActions(
                     onOpenSession: { id, title in openSession(id, title: title) },
-                    // The bookings themselves live on the Schedule tab, its
-                    // My sessions filter on — or, with no tab to switch to,
-                    // the business's page on Sessions, as the web embed's
-                    // card links without a `schedule-url`.
+                    // "Book more": the business's Schedule tab — or, with no
+                    // tab to switch to, the business's page on Sessions, as
+                    // the web embed's card links without a `schedule-url`.
                     onOpenSchedule: { showSchedule() },
                     // This is their account: no way "back" to it.
                     onOpenAccount: nil,
@@ -320,8 +321,8 @@ public struct BuyerAccountView: View {
                             open(.challengeID(id))
                         }
                     },
-                    // Listed on this page already when it shows them.
-                    onOpenBookings: showsUpcoming ? nil : { showSchedule() },
+                    // Everything booked here: Account › Schedule.
+                    onOpenBookings: { open(.schedule) },
                     onOpenHolding: { id in openHolding(id) },
                     onOpenSettings: { open(.settings) },
                     onSignOut: { Task { await session.signOut() } }
@@ -350,8 +351,9 @@ public struct BuyerAccountView: View {
         }
     }
 
+    /// The business's Schedule: its tab, else its page on Sessions.
     private func showSchedule() {
-        if router.offers(.schedule) { router.showMySchedule() } else { openOnSessions(nil) }
+        if router.offers(.schedule) { router.selection = .schedule } else { openOnSessions(nil) }
     }
 
     /// The business's own page on Sessions (`/@handle/<page>`).
@@ -408,6 +410,13 @@ public struct BuyerAccountView: View {
 
     private var linksSection: some View {
         VStack(spacing: 0) {
+            // Their own schedule here, above what they bought, as the web's
+            // account links list it.
+            routeLink(AccountRoute.schedule) {
+                AccountLinkRow(title: L10n.string("account.scheduleLink"), systemImage: "calendar.badge.checkmark")
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 52)
             // Everything bought here, live or spent, as the web's account
             // Purchases page lists it.
             routeLink(AccountRoute.purchases) {

@@ -33,6 +33,8 @@ public struct AccountRouteDestination: View {
 
     public var body: some View {
         switch route {
+        case .schedule:
+            AccountScheduleScreen()
         case .purchases:
             // Go's purchases list, this business's alone: the rows carry no
             // business name, and a tap opens the same purchase page.
@@ -176,7 +178,7 @@ public struct BuyerMemberCard: View {
             onOpenPurchases: { route = .purchases },
             onOpenProducts: { openOnSessions("products") },
             onOpenChallenge: { route = .challengeID($0) },
-            onOpenBookings: { openOnSessions(nil) },
+            onOpenBookings: { route = .schedule },
             onOpenHolding: { _ in route = .purchases },
             onOpenSettings: { route = .settings },
             onSignOut: { Task { await session.signOut() } }

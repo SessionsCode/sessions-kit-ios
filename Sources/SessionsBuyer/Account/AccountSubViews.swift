@@ -7,10 +7,10 @@ import SessionsVerticals
 
 // MARK: - My schedule
 
-/// The viewer's own bookings with this business, drawn inside the Schedule
-/// tab when its My sessions filter is on: one page for the business's
-/// schedule and the account holder's. List pages through Upcoming or
-/// Previous; Week and Month lay out the upcoming ones.
+/// The viewer's own bookings with this business: Account › Schedule's list
+/// (Upcoming or Past, as its filter sheet picks), and the account's Upcoming
+/// where a host lists them on the account itself. Drawn in the schedule's
+/// own day cards and rows; Week and Month lay out the upcoming ones.
 struct MyScheduleContent: View {
     @Environment(BuyerHost.self) private var session
     @Environment(\.brandTheme) private var brand
@@ -19,34 +19,20 @@ struct MyScheduleContent: View {
     @Environment(CarouselPresenter.self) private var carousel
     let schedule: AccountScheduleModel
     let mode: ScheduleViewMode
-    /// Upcoming only, under its own heading (the account's list), rather
-    /// than the Upcoming / Previous menu.
+    /// Upcoming only, under its own heading (the account's list).
     var fixedWindow = false
+    /// The rows the screen's search and filters keep.
+    var matches: (AccountModel.BookingRow) -> Bool = { _ in true }
+    /// Clears the search and filters, from the "nothing matches" state.
+    var onClearFilters: (() -> Void)?
+    /// The business's Schedule, from the empty Upcoming list.
+    var onBrowse: (() -> Void)?
 
     var body: some View {
-        @Bindable var schedule = schedule
+        let rows = schedule.rows.filter(matches)
         VStack(alignment: .leading, spacing: SessionsSpacing.md) {
             if fixedWindow {
                 SectionHeader(L10n.string("account.upcoming"))
-            } else if mode == .list {
-                // Upcoming or Previous is the list's heading, switched from a
-                // menu: the bar above holds the page's one set of controls.
-                Menu {
-                    Picker(L10n.string("account.schedule"), selection: $schedule.window) {
-                        Text(L10n.string("account.upcoming")).tag(AccountScheduleModel.Window.upcoming)
-                        Text(L10n.string("account.previous")).tag(AccountScheduleModel.Window.past)
-                    }
-                } label: {
-                    HStack(spacing: SessionsSpacing.xs) {
-                        Text(schedule.window == .upcoming ? L10n.string("account.upcoming") : L10n.string("account.previous"))
-                            .font(SessionsTypography.sectionTitle)
-                            .foregroundStyle(brand.surfacePrimaryText)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(SessionsTypography.caption.weight(.semibold))
-                            .foregroundStyle(brand.accentTextColor)
-                    }
-                }
-                .accessibilityLabel(L10n.string("account.schedule"))
             }
 
             if schedule.loading {
@@ -59,20 +45,38 @@ struct MyScheduleContent: View {
                     schedule.window == .upcoming ? vocabulary.accountEmptyHeading : vocabulary.accountEmptyPastHeading,
                     message: schedule.window == .upcoming ? vocabulary.accountEmptySubheading : nil,
                     systemImage: "calendar"
-                )
+                ) {
+                    if schedule.window == .upcoming, let onBrowse {
+                        Button(vocabulary.accountEmptyAction, action: onBrowse)
+                            .buttonStyle(.sessions(.secondary, fullWidth: false))
+                            .padding(.top, SessionsSpacing.sm)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, SessionsSpacing.xl)
+                .transition(.opacity)
+            } else if rows.isEmpty {
+                SessionsEmptyState(vocabulary.scheduleNoMatching, systemImage: "line.3.horizontal.decrease.circle") {
+                    if let onClearFilters {
+                        Button(L10n.string("account.schedule.clear"), action: onClearFilters)
+                            .buttonStyle(.sessions(.secondary, fullWidth: false))
+                            .padding(.top, SessionsSpacing.sm)
+                    }
+                }
+                .frame(maxWidth: .infinity)
                 .padding(.top, SessionsSpacing.xl)
                 .transition(.opacity)
             } else if mode != .list {
                 ScheduleCalendar(
                     mode: mode,
-                    items: schedule.rows,
+                    items: rows,
                     date: { $0.startAt?.date }
                 ) { row in link(row) }
             } else {
                 // The schedule's own layout, as the Schedule's list draws a
                 // session: each day's heading over its rows in one card.
                 VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
-                    ForEach(days, id: \.date) { day in
+                    ForEach(days(rows), id: \.date) { day in
                         VStack(alignment: .leading, spacing: SessionsSpacing.md) {
                             ScheduleDayHeading(day.date)
                             SessionsCard(padding: 0) {
@@ -103,10 +107,10 @@ struct MyScheduleContent: View {
     }
 
     /// The rows by the day they start on, in the list's own order.
-    private var days: [(date: Date, rows: [AccountModel.BookingRow])] {
+    private func days(_ rows: [AccountModel.BookingRow]) -> [(date: Date, rows: [AccountModel.BookingRow])] {
         let calendar = Calendar.current
         var days: [(date: Date, rows: [AccountModel.BookingRow])] = []
-        for row in schedule.rows {
+        for row in rows {
             let day = calendar.startOfDay(for: row.startAt?.date ?? .distantPast)
             if let last = days.indices.last, days[last].date == day {
                 days[last].rows.append(row)

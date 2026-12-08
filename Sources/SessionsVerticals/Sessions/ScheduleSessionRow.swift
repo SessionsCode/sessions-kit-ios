@@ -25,6 +25,7 @@ public struct ScheduleSessionRow: View {
     private let booking: BookingStatusCard.Status?
     private let checkedIn: Bool
     private let room: ScheduleRoomState?
+    private let marksBooked: Bool
 
     /// - Parameter place: where the session is ("● Downtown"), for a
     ///   business with more than one location on a view that isn't scoped to
@@ -35,6 +36,11 @@ public struct ScheduleSessionRow: View {
     /// - Parameter checkedIn: the viewer's confirmed place has been checked
     ///   in at the door (`Booking.checkedInAt`).
     /// - Parameter room: how full the session is, for a viewer with no place.
+    /// - Parameter marksBooked: a confirmed place stands out down the day —
+    ///   a faint wash of the accent, an accent bar on the leading edge and the
+    ///   tag filled in the accent — on a schedule where the viewer's own
+    ///   places are among everyone's sessions (never their own list, where
+    ///   every row is theirs).
     public init(
         title: String,
         start: Date,
@@ -44,7 +50,8 @@ public struct ScheduleSessionRow: View {
         cover: BookingRowCard.Cover? = nil,
         booking: BookingStatusCard.Status? = nil,
         checkedIn: Bool = false,
-        room: ScheduleRoomState? = nil
+        room: ScheduleRoomState? = nil,
+        marksBooked: Bool = false
     ) {
         self.title = title
         self.start = start
@@ -55,7 +62,11 @@ public struct ScheduleSessionRow: View {
         self.booking = booking
         self.checkedIn = checkedIn
         self.room = room
+        self.marksBooked = marksBooked
     }
+
+    /// The viewer holds a confirmed place, and the row says so loudly.
+    private var showsBooked: Bool { marksBooked && booking == .confirmed }
 
     /// The row's one tag, in the web schedule's words and tones: the viewer's
     /// own place first (the accent, as the web's registered tag), else how
@@ -86,7 +97,9 @@ public struct ScheduleSessionRow: View {
     public var body: some View {
         HStack(alignment: .top, spacing: SessionsSpacing.md) {
             ScheduleTimeLayout(alignment: .top) {
-                ScheduleTimeColumn(start: start, end: end, tint: brand.accentColor)
+                // On a booked row's wash the quiet lines take the primary
+                // ink: subdued grey on the accent tint falls under 4.5:1.
+                ScheduleTimeColumn(start: start, end: end, tint: brand.accentColor, endColor: showsBooked ? .primary : .sessionsSubduedText)
             } details: {
                 VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
                     Text(title)
@@ -94,7 +107,7 @@ public struct ScheduleSessionRow: View {
                         .foregroundStyle(.primary)
 
                     if let tag = Self.stateTag(booking: booking, checkedIn: checkedIn, room: room) {
-                        StatusBadge(tag.label, tone: tag.tone, systemImage: tag.systemImage)
+                        StatusBadge(tag.label, tone: tag.tone, systemImage: tag.systemImage, filled: showsBooked)
                             .transition(.sessionsCollapse)
                     }
 
@@ -126,7 +139,7 @@ public struct ScheduleSessionRow: View {
                     // Only across several locations: a single-location
                     // business's rows are all at the same place.
                     if let place {
-                        PublicPlaceLabel(name: place.name, marker: place.marker)
+                        PublicPlaceLabel(name: place.name, marker: place.marker, color: showsBooked ? .primary : .sessionsSubduedText)
                     }
                 }
             }
@@ -149,8 +162,38 @@ public struct ScheduleSessionRow: View {
         }
         .padding(.horizontal, SessionsSpacing.lg)
         .padding(.vertical, SessionsSpacing.md)
+        .background {
+            if showsBooked { BookedRowMark().transition(.opacity) }
+        }
         .contentShape(Rectangle())
         .sessionsAnimation(value: booking)
+    }
+}
+
+/// A booked row's mark, behind it: the faintest wash of the business's
+/// accent, and a short accent bar on the leading edge, rounded on its
+/// trailing corners — the web schedule's booked row (#6700, option A).
+private struct BookedRowMark: View {
+    @Environment(\.brandTheme) private var brand
+
+    /// The brand's smallest radius, held to the bar's width: zero for a
+    /// square brand.
+    private var barRadius: CGFloat { min(brand.radii.xs, 3) }
+
+    var body: some View {
+        brand.accentColor.opacity(0.08)
+            .overlay(alignment: .leading) {
+                // Rounded as the brand rounds its smallest things, so a
+                // square brand gets a square bar.
+                UnevenRoundedRectangle(
+                    cornerRadii: .init(bottomTrailing: barRadius, topTrailing: barRadius),
+                    style: .continuous
+                )
+                .fill(brand.accentColor)
+                .frame(width: 3)
+                .padding(.vertical, 10)
+            }
+            .accessibilityHidden(true)
     }
 }
 
