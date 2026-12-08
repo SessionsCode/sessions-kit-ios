@@ -9501,13 +9501,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "They’ll get a link to this ticket, with your first name and photo. If they have a Sessions account, it’s saved there too."
+            "value": "They’ll get a link to this ticket, with your first name and photo. It’s also saved to the Sessions account for that email, or will be when they sign up with it."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La personne recevra un lien vers ce billet, avec votre prénom et votre photo. Si elle a un compte Sessions, il y est aussi enregistré."
+            "value": "La personne recevra un lien vers ce billet, avec votre prénom et votre photo. Il est aussi enregistré dans le compte Sessions de ce courriel, ou le sera quand elle s’inscrira avec celui-ci."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recibirá un enlace a esta entrada, con tu nombre y tu foto. También se guarda en la cuenta de Sessions de ese correo, o se guardará cuando se registre con él."
           }
         }
       }
