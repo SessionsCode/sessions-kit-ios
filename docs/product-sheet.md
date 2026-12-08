@@ -22,8 +22,7 @@ Button("Buy a 10-class pass") { product = passID }
 
 - `business`: Set once for the app on `.sessions(business:)`, or as `SessionsBusiness` in `Info.plist`.
 - `auth`: Not needed: the Kit signs people in with a code sent to their email and keeps them signed in on the device. An app with its own login hands in a token with `setAuthToken(_:)`.
-
-Not on iOS yet: `step`
+- `step`: Always `product`: the sheet opens on the product, and Buy leads into checkout. Opening straight on checkout isn’t in the Kit yet.
 
 ## Events
 
