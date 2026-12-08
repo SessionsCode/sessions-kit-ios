@@ -5096,13 +5096,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucune réservation ouverte pour le moment"
+            "value" : "Aucune réservation ouverte"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay reservas abiertas por el momento"
+            "value" : "No hay reservas abiertas"
           }
         }
       }
