@@ -213,7 +213,7 @@ extension SessionFact {
         if let tile = price.tile {
             // The pass's own small card, at the row icons' size: the web's
             // wallet tile in the price glyph's place.
-            fact.leading = AnyView(ProductMiniCard(kind: tile, issuer: nil, size: .mark))
+            fact.leading = AnyView(AppIssuerMiniCard(kind: tile))
         }
         return fact
     }

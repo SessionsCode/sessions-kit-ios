@@ -285,6 +285,7 @@ public struct PurchaseRow: View {
                 issuer: row.cardIssuer(fallback: appIssuer),
                 artURL: row.artURL,
                 remaining: row.remainingShare,
+                total: row.remainingShare == nil ? nil : row.totalSessions,
                 size: .list
             )
             VStack(alignment: .leading, spacing: 2) {
@@ -748,5 +749,19 @@ public struct PurchaseDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(SessionsSpacing.md)
             .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: brand.radii.md, style: .continuous))
+    }
+}
+
+/// A pass or membership's small card issued by the business on screen
+/// (`\.productCardIssuer`): its icon, else its initials — for a place that
+/// knows the kind but not the business, so no card ever goes without the
+/// business's mark.
+struct AppIssuerMiniCard: View {
+    let kind: ProductCardKind
+    var size: ProductMiniCard.Size = .mark
+    @Environment(\.productCardIssuer) private var issuer
+
+    var body: some View {
+        ProductMiniCard(kind: kind, issuer: issuer, size: size)
     }
 }

@@ -1417,6 +1417,9 @@ struct HomeAccountCardContent: View {
                                 .blur(radius: 0.6)
                         }
                     }
+                    // The whole small card, scaled to the chip — never cropped,
+                    // so its mark and meter stay as every other card has them.
+                    .scaleEffect(36.0 / ProductMiniCard.Size.row.width)
                     .frame(width: 36, height: 23)
                     .clipShape(RoundedRectangle(cornerRadius: chipRadius, style: .continuous))
                     .overlay(
@@ -1528,7 +1531,8 @@ struct HomeAccountCardContent: View {
             kind: kind,
             issuer: ProductCardIssuer(name: businessName, iconURL: businessIconURL ?? appIssuer?.iconURL),
             artURL: HomeAssetURL.resolve(holding.imageURL, base: assetBaseURL),
-            remaining: holding.counted.map { Double($0.left) / Double(max(1, $0.total)) }
+            remaining: holding.counted.map { Double($0.left) / Double(max(1, $0.total)) },
+            total: holding.counted.map(\.total)
         )
     }
 

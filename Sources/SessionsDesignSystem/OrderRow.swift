@@ -395,7 +395,7 @@ public struct OrderRow: View {
                     .lineLimit(1)
                 let payments = order.payments
                 if !payments.isEmpty {
-                    OrderPaymentMarks(payments: payments)
+                    OrderPaymentMarks(payments: payments, issuer: business?.issuer)
                 }
                 let tags = order.tags
                 if !tags.isEmpty {
@@ -460,13 +460,17 @@ public struct OrderRow: View {
 }
 
 /// How an order was paid, as one line of monochrome marks in the subdued
-/// text colour: "[VISA] •••• 4242", "[gift card] •••• 1234", "[ticket] 10
-/// Class Package", "In person". Each glyph sits centred on its words.
+/// text colour: "[VISA] •••• 4242", "[gift card] •••• 1234", "In person";
+/// a pass or membership as the business's small card (`ProductMiniCard`, as
+/// everywhere) beside its name. Each mark sits centred on its words.
 public struct OrderPaymentMarks: View {
     let payments: [OrderPayment]
+    /// The order's business, for a pass whose product doesn't name its own.
+    let issuer: ProductCardIssuer?
 
-    public init(payments: [OrderPayment]) {
+    public init(payments: [OrderPayment], issuer: ProductCardIssuer? = nil) {
         self.payments = payments
+        self.issuer = issuer
     }
 
     public var body: some View {
@@ -490,7 +494,10 @@ public struct OrderPaymentMarks: View {
             glyph("giftcard", last4.map { "•••• \($0)" } ?? L10n.string("orders.payment.giftCard", table: .orders))
                 .monospacedDigit()
         case .product(let product):
-            glyph(product.cardKind == .membership ? "person.crop.rectangle.stack" : "ticket", product.name ?? "")
+            HStack(alignment: .center, spacing: 4) {
+                ProductMiniCard(kind: product.cardKind ?? .pass, issuer: product.business?.issuer ?? issuer, size: .mark)
+                Text(product.name ?? "")
+            }
         case .inPerson:
             Text(L10n.string("orders.payment.inPerson", table: .orders))
         }

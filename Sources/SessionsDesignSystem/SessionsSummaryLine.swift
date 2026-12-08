@@ -10,9 +10,10 @@ public enum SessionsSummaryArt: Hashable, Sendable {
     /// A card payment or refund, as its brand's own little card ("visa",
     /// "mastercard", "amex"); a plain card when the brand isn't known.
     case card(brand: String?)
-    /// A pass or membership, bought or spent, as a mini copy of its wallet
-    /// card: its artwork, else the brand's colour with the business's mark.
-    case product(name: String, url: URL? = nil)
+    /// A pass or membership, bought or spent, as the business's small card
+    /// (`ProductMiniCard`, as everywhere): `name` and `url` are the issuing
+    /// business's name and icon.
+    case product(name: String, url: URL? = nil, membership: Bool = false)
     /// A gift card paying or taking a refund.
     case giftCard
     /// Money handed over outside Sessions (cash, a terminal of the
@@ -163,9 +164,13 @@ public struct SessionsSummaryArtView: View {
             case .card(let cardBrand):
                 SessionsCardBrandTile(brand: cardBrand)
                     .frame(width: 40, height: 40)
-            case .product(let name, let url):
-                productTile(name: name, url: url)
-                    .frame(width: 40, height: 40)
+            case .product(let name, let url, let membership):
+                ProductMiniCard(
+                    kind: membership ? .membership : .pass,
+                    issuer: ProductCardIssuer(name: name, iconURL: url),
+                    size: .row
+                )
+                .frame(width: 40, height: 40)
             case .giftCard:
                 tile {
                     LinearGradient(colors: [brand.accentColor, brand.accentColor.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -185,30 +190,6 @@ public struct SessionsSummaryArtView: View {
             }
         }
         .accessibilityHidden(true)
-    }
-
-    private func productTile(name: String, url: URL?) -> some View {
-        tile {
-            LinearGradient(colors: [brand.accentColor, brand.accentColor.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            if let url {
-                Avatar(name: name, url: url, size: 40, rounded: true)
-                    .frame(width: 40, height: 26)
-                    .clipped()
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(Avatar.initials(for: name))
-                        .font(.system(size: 8, weight: .bold, design: .rounded))
-                        .foregroundStyle(brand.accentOnColor)
-                    Spacer(minLength: 0)
-                    Capsule()
-                        .fill(brand.accentOnColor.opacity(0.85))
-                        .frame(width: 17, height: 2)
-                }
-                .padding(.leading, 5)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-        }
     }
 
     /// A wallet card's shape, 40 × 26, as the web's payment tiles.

@@ -62,9 +62,13 @@ extension URL {
 enum ProductCardPaint {
     /// Black or white, whichever reads on `color` — the web's `inkOnColor`.
     static func ink(on color: Color) -> Color {
-        #if canImport(UIKit)
+        #if canImport(UIKit) || canImport(AppKit)
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        #if canImport(UIKit)
         UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        #else
+        (NSColor(color).usingColorSpace(.sRGB) ?? .white).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        #endif
         func linear(_ value: CGFloat) -> CGFloat {
             value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
         }
@@ -134,19 +138,66 @@ struct ProductCardSatin: View {
     }
 }
 
-/// The quiet vertical meter every card carries for what is left: a thin
-/// track in the card's ink, filled from the foot.
-struct ProductCardMeter: View {
-    let share: Double
+/// How a small card's meter splits and fills — the web's `meterLayout`
+/// (`packages/payment-tile/source/meter.ts`), restated so one pass reads the
+/// same in every client:
+///
+/// - a counted pass or membership splits into 4 or 5 segments, whichever
+///   divides its count (10 → 5, 8 → 4; otherwise 5 from 7 up, 4 below), and
+///   one per credit for 1–3;
+/// - it fills from the foot with the share **used**, segments in order and a
+///   partly used one partly: a fresh pass is an empty track;
+/// - an unlimited one (or one whose count isn't known where it's drawn) has
+///   nothing to count down: no meter at all.
+public enum ProductCardMeterLayout {
+    public static func segmentCount(total: Int?) -> Int {
+        guard let total, total > 0 else { return 0 }
+        if total < 4 { return total }
+        if total % 5 == 0 { return 5 }
+        if total % 4 == 0 { return 4 }
+        return total >= 7 ? 5 : 4
+    }
+
+    /// Each segment's fill (0–1), the foot first; empty for no meter.
+    /// `remaining` is the share left (nil: nothing used yet); `total` the
+    /// credit count (nil: unlimited).
+    public static func fills(total: Int?, remaining: Double?) -> [Double] {
+        let segments = segmentCount(total: total)
+        let used = 1 - clamp(remaining ?? 1)
+        return (0..<segments).map { clamp(used * Double(segments) - Double($0)) }
+    }
+
+    private static func clamp(_ value: Double) -> Double {
+        value.isFinite ? min(1, max(0, value)) : 0
+    }
+}
+
+/// The meter every card carries: segments stacked up the trailing edge in the
+/// card's ink, thin gaps between them reading as lines, each filled from its
+/// foot (`ProductCardMeterLayout`).
+struct ProductCardSegmentedMeter: View {
+    let fills: [Double]
     let ink: Color
 
     var body: some View {
         GeometryReader { proxy in
-            ZStack(alignment: .bottom) {
-                Capsule().fill(ink.opacity(0.18))
-                Capsule()
-                    .fill(ink.opacity(0.66))
-                    .frame(height: proxy.size.height * min(1, max(0, share)))
+            let count = max(1, fills.count)
+            let gap = count > 1 ? max(0.75, proxy.size.height * 0.05) : 0
+            let height = (proxy.size.height - gap * CGFloat(count - 1)) / CGFloat(count)
+            let radius = count > 1 ? min(1.5, proxy.size.width * 0.3) : proxy.size.width / 2
+            VStack(spacing: gap) {
+                // The foot is the first segment: draw top-down from the last.
+                ForEach(Array(fills.enumerated().reversed()), id: \.offset) { _, fill in
+                    let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    ZStack(alignment: .bottom) {
+                        shape.fill(ink.opacity(0.22))
+                        Rectangle()
+                            .fill(ink.opacity(0.78))
+                            .frame(height: height * min(1, max(0, fill)))
+                    }
+                    .frame(height: height)
+                    .clipShape(shape)
+                }
             }
         }
         .allowsHitTesting(false)
@@ -179,7 +230,8 @@ struct ProductCardMark: View {
                 #endif
             } else if let name = issuer?.name, !name.isEmpty {
                 Text(Self.initials(name))
-                    .font(.system(size: size * 0.5, weight: .heavy, design: .rounded))
+                    // 46% of the mark, heavy — the web's and Android's initials.
+                    .font(.system(size: size * 0.46, weight: .black))
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(ink)
             } else {
@@ -440,9 +492,12 @@ public struct ProductCardFace<StubHead: View>: View {
         .padding(.trailing, trailingRoom)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .overlay(alignment: .bottomTrailing) {
-            if ticket == nil, let meterShare {
-                ProductCardMeter(share: meterShare, ink: ink)
-                    .frame(width: max(3, unit * 1.1), height: size.height * 0.36)
+            // The same segmented meter as the small card, at card scale: the
+            // credit count from `remaining`, filled with the share used.
+            if ticket == nil, let meterShare, let total = remaining?.total,
+               case let fills = ProductCardMeterLayout.fills(total: total, remaining: meterShare), !fills.isEmpty {
+                ProductCardSegmentedMeter(fills: fills, ink: ink)
+                    .frame(width: max(3, unit * 1.6), height: size.height * 0.36)
                     .padding(.trailing, unit * 6.5)
                     .padding(.bottom, size.height * 0.14)
             }
@@ -646,8 +701,9 @@ public struct ProductCardStage<Card: View>: View {
 /// list, a wallet row. Credit-card proportions; the accent face (or the
 /// product's art); the business's mark always at the leading edge, centred
 /// top to bottom (white over art, seated by a soft shade from that edge); a
-/// quiet vertical meter near the trailing edge filled to the share left
-/// (full when unknown), and a membership's satin sheen. No name hairline:
+/// meter near the trailing edge — segmented for a counted pass or
+/// membership and filled with the share used, none when unlimited
+/// (`ProductCardMeterLayout`) — and a membership's satin sheen. No name hairline:
 /// the row beside it carries the words.
 public struct ProductMiniCard: View {
     public enum Size: Sendable {
@@ -674,15 +730,21 @@ public struct ProductMiniCard: View {
     let issuer: ProductCardIssuer?
     let artURL: URL?
     let remaining: Double?
+    let total: Int?
     let size: Size
 
     @Environment(\.brandTheme) private var brand
 
-    public init(kind: ProductCardKind, issuer: ProductCardIssuer?, artURL: URL? = nil, remaining: Double? = nil, size: Size = .row) {
+    /// - Parameters:
+    ///   - remaining: The share left (0–1); nil when nothing is used yet.
+    ///   - total: The credit count — a 10-class pass's 10 — splitting the
+    ///     meter into segments; nil for an unlimited membership (no meter).
+    public init(kind: ProductCardKind, issuer: ProductCardIssuer?, artURL: URL? = nil, remaining: Double? = nil, total: Int? = nil, size: Size = .row) {
         self.kind = kind
         self.issuer = issuer
         self.artURL = artURL
         self.remaining = remaining
+        self.total = total
         self.size = size
     }
 
@@ -715,14 +777,17 @@ public struct ProductMiniCard: View {
             if kind == .membership { ProductCardSatin(accent: accent) }
             ProductCardMark(
                 issuer: issuer,
-                size: height * 0.52,
+                // The smallest card's mark is larger (66%, not 52%) so the
+                // business's icon still reads at 24pt.
+                size: height * (size == .mark ? 0.66 : 0.52),
                 ink: ink,
                 fallbackSymbol: kind == .giftCard ? "gift" : kind == .membership ? "person.crop.rectangle.stack" : "ticket"
             )
-            .padding(.leading, width * 0.11)
-            if kind == .pass || kind == .membership {
-                ProductCardMeter(share: remaining ?? 1, ink: ink)
-                    .frame(width: max(2, min(3.5, width * 0.06)), height: height * 0.64)
+            .padding(.leading, width * (size == .mark ? 0.09 : 0.11))
+            let fills = ProductCardMeterLayout.fills(total: total, remaining: remaining)
+            if (kind == .pass || kind == .membership), !fills.isEmpty {
+                ProductCardSegmentedMeter(fills: fills, ink: ink)
+                    .frame(width: max(2.5, min(5.5, width * 0.11)), height: height * 0.68)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, width * 0.09)
             }

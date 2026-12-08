@@ -96,9 +96,9 @@ struct BookedPaymentChip: View {
     @ViewBuilder private func tile(_ method: BookedPaymentChipLine.Method?) -> some View {
         switch method {
         case .pass:
-            ProductMiniCard(kind: .pass, issuer: nil, size: .mark)
+            AppIssuerMiniCard(kind: .pass)
         case .membership:
-            ProductMiniCard(kind: .membership, issuer: nil, size: .mark)
+            AppIssuerMiniCard(kind: .membership)
         case .later:
             // Nothing is paying yet: a blank card, drawn flat.
             RoundedRectangle(cornerRadius: 3, style: .continuous)

@@ -1026,7 +1026,7 @@ struct UpdateBookingSheet: View {
                         L10n.string("booking.creditCount \(release.restoredCredits)"),
                         value: nil,
                         detail: L10n.string("manage.update.credits \(release.restoredCredits)"),
-                        art: .product(name: booking.businessName ?? "")
+                        art: .product(name: booking.businessName ?? "", url: booking.businessIconURL)
                     )
                 }
                 note(L10n.string(booking.status == "waitlisted" ? "manage.update.keepsQueued" : "manage.update.keeps"))

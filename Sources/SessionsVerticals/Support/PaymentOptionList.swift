@@ -169,29 +169,32 @@ struct PaymentMethodTile: View {
     @Environment(\.brandTheme) private var brand
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        Group {
             switch method {
             case .card:
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: "creditcard.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(5)
+                ZStack(alignment: .bottomLeading) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: "creditcard.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(5)
+                }
+                .frame(width: 44, height: 28)
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
             case .pass(let name, let iconURL, let membership, let artURL, let remaining):
-                // The business's small card: its accent (or the product's
-                // art), its mark at the leading edge, a meter of what's left.
+                // The business's small card, exactly as it is drawn everywhere
+                // else — its own edge and shadow, nothing layered on top.
                 ProductMiniCard(
                     kind: membership ? .membership : .pass,
                     issuer: ProductCardIssuer(name: name, iconURL: iconURL),
                     artURL: artURL,
                     remaining: remaining
                 )
+                .frame(width: 44, height: 28)
             }
         }
-        .frame(width: 44, height: 28)
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
         .accessibilityHidden(true)
     }
 }
