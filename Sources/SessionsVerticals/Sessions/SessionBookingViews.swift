@@ -267,17 +267,14 @@ public struct SessionBookingView: View {
                     }
 
                     // Nothing to choose: how to pay sits on this sheet too.
+                    // With choices, what they come to rises from the bar's
+                    // total as a tray, as on the web: never a second summary
+                    // in the body.
                     if paysInline(model, detail) {
                         CheckoutPaymentFields(model: model)
                         if !model.joinsWaitlist, model.spendingCreditId == nil, model.amountDue > 0 || model.buyingPass != nil {
                             BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
                         }
-                    } else if showsCheckout(model, detail), model.hasBookingChoices,
-                              !model.joinsWaitlist, model.amountDue > 0 {
-                        // Choices first, then what they come to: the same
-                        // summary Pay will show, so Continue never leads to
-                        // a surprise.
-                        BookingPaymentSummary(model: model, detail: detail)
                     }
                 }
 
@@ -341,36 +338,66 @@ public struct SessionBookingView: View {
         } bar: {
             CheckoutPayBar(model: model, step: (steps: 1, current: 0), close: { dismiss() }, changeOrder: { model.changeOrder() })
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // With choices: Continue's bar, whose total raises the order summary
+        // out of it the same way.
+        .sessionsSummaryTray(
+            isPresented: Binding(get: { model.showsOrderSummary }, set: { model.showsOrderSummary = $0 }),
+            isBarShown: !paysInline(model, detail) && showsCheckout(model, detail),
+            // An empty ticket basket has nothing to itemize.
+            isEnabled: !model.joinsWaitlist && (detail.ticketTypes.isEmpty || model.tickets.partySize > 0),
+            trayLabel: L10n.string("booking.orderSummary")
+        ) {
+            BookingPaymentSummary(model: model, detail: detail)
+        } bar: {
             if !paysInline(model, detail), showsCheckout(model, detail) {
                 let showsMeter = model.hasBookingChoices || model.placeHold.holding
-                SessionsActionBar(showsHairline: !showsMeter) {
-                    // A class's summary, right above, already ends in the
-                    // total; saying it again under it reads as a second sum.
-                    if !detail.ticketTypes.isEmpty || !model.hasBookingChoices || model.joinsWaitlist || model.amountDue <= 0 {
-                        SessionsSummaryRow(
-                            // "2 spots" when a pass counts them; "Total" over a money amount.
-                            detail.ticketTypes.isEmpty
-                                ? (model.creditTotal(money: host.money) != nil ? detail.placeCountLabel(model.placesCount) : L10n.string("booking.total"))
-                                : detail.placeCountLabel(model.tickets.partySize),
-                            // A class: the amount due the summary above
-                            // totals, so the two never disagree. Tickets: the
-                            // picker's own list-price total, never the
-                            // checkout's taxed quote, which outlives it.
-                            // Nothing picked yet isn't "Free".
-                            // Places a pass pays for are credits, never a dollar figure.
-                            value: detail.ticketTypes.isEmpty
-                                ? model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)
-                                : host.money(model.tickets.partySize == 0 ? 0 : model.pickerTotal),
-                            emphasis: .total
-                        )
+                let opensSummary = !model.joinsWaitlist && (detail.ticketTypes.isEmpty || model.tickets.partySize > 0)
+                // No hairline while the order summary stands on the bar: the
+                // two are one surface.
+                SessionsActionBar(showsHairline: !showsMeter && !model.showsOrderSummary) {
+                    Button { model.showsOrderSummary.toggle() } label: {
+                        HStack(spacing: SessionsSpacing.xs) {
+                            SessionsSummaryRow(
+                                // "2 spots" when a pass counts them; "Total"
+                                // over a money amount. A show's basket names
+                                // its bands: "2× Adult, 1× Senior".
+                                detail.ticketTypes.isEmpty
+                                    ? (model.creditTotal(money: host.money) != nil ? detail.placeCountLabel(model.placesCount) : L10n.string("booking.total"))
+                                    : ticketBandSummary(model.tickets) ?? detail.placeCountLabel(0),
+                                // A class: the amount due the order summary
+                                // totals, so the two never disagree. Tickets:
+                                // the picker's own list-price total, never
+                                // the checkout's taxed quote, which outlives
+                                // it. Nothing picked yet isn't "Free".
+                                // Places a pass pays for are credits, never a dollar figure.
+                                value: detail.ticketTypes.isEmpty
+                                    ? model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)
+                                    : host.money(model.tickets.partySize == 0 ? 0 : model.pickerTotal),
+                                emphasis: .total
+                            )
+                            if opensSummary {
+                                Image(systemName: "chevron.up")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.sessionsSubduedText)
+                                    .rotationEffect(.degrees(model.showsOrderSummary ? 180 : 0))
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(!opensSummary)
+                    .accessibilityHint(opensSummary ? Text(L10n.string("booking.orderSummary.hint")) : Text(""))
                 } action: {
                     // Signed out, Continue signs the viewer in first, reloads
                     // the session as them (their own place, attendee options,
                     // passes) and then opens the checkout — picks and held
                     // seats survive the reload.
                     Button {
+                        // Continue puts the order summary away: Checkout,
+                        // stacked over this, opens with its own put away.
+                        model.showsOrderSummary = false
                         // A guest at a business that takes them checks out
                         // with their details instead of signing in.
                         if host.isSignedIn || model.guest != nil {
@@ -613,6 +640,29 @@ func ticketsLabel(_ count: Int) -> String {
     L10n.string("showtimes.tickets \(count)")
 }
 
+/// The most bands the bar names before the rest become "+N more", as on the
+/// web and Android.
+let ticketBandSummaryLimit = 2
+
+/// A ticket basket in one short line for the bar over its total: each band
+/// picked, in the picker's order — "2× Adult, 1× Student & senior" — the rest
+/// counted past two bands ("+1 more"), as the web's `ticketBandSummary`. Nil
+/// with nothing picked.
+func ticketBandSummary(_ tickets: TicketSelection) -> String? {
+    let picked = tickets.types.filter { tickets.quantity($0) > 0 }
+    guard !picked.isEmpty else { return nil }
+    let named = picked.prefix(ticketBandSummaryLimit).map { type in
+        // A rate sold in sets has a number in its own name: "4 × Group of
+        // 4" reads as sixteen.
+        type.soldInSets
+            ? L10n.format("booking.ticketSetLine %lld %@", tickets.quantity(type), type.name)
+            : L10n.format("booking.ticketLine %lld %@", tickets.quantity(type), type.name)
+    }
+    .joined(separator: ", ")
+    let rest = picked.count - ticketBandSummaryLimit
+    return rest > 0 ? L10n.string("booking.ticketBandsMore \(named) \(rest)") : named
+}
+
 /// A seat as VoiceOver reads it: a wheelchair space and a companion seat
 /// sold with one say so, as the web map's labels do.
 func seatAccessibilityLabel(_ seat: Seat) -> String {
@@ -674,6 +724,13 @@ private struct TicketPicker: View {
                 }
             }
             .sessionsCardSurface(padding: SessionsSpacing.md)
+            // A hand-off's quote, until its seats are picked: the types read
+            // 0 until then, and this says what the first seats will be.
+            if let note = model.ticketQuoteNote {
+                Text(note)
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(Color.sessionsSubduedText)
+            }
         }
     }
 

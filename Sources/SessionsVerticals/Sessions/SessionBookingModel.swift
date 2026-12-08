@@ -666,6 +666,14 @@ public final class SessionBookingModel {
     /// Tickets the pick added per type — a companion seat's space brings a
     /// ticket — so they can be taken back when the pick shrinks.
     private var ticketsAddedForPick: [ID: Int] = [:]
+    /// The bands a session link quoted (``TicketHandOff``), waiting for the
+    /// session's own types to load.
+    @ObservationIgnored private var pendingTickets: [TicketQuantity]?
+    /// A seated show's quoted bands, one per seat, for the first seats
+    /// picked: "2 Adult, 1 Student & senior" makes the first two seats
+    /// Adult and the third Student & senior, as on the web. Dropped the
+    /// moment the buyer changes a type themselves.
+    public private(set) var ticketQuote: [ID]?
     private var fittingTickets = false
     public private(set) var layout: [Seat] = [] {
         didSet { for seat in layout { seatsSeen[seat.bareId] = seat } }
@@ -885,6 +893,7 @@ public final class SessionBookingModel {
             defaults.set(holderKey, forKey: key)
         }
         self.holderKey = holderKey
+        pendingTickets = TicketHandOff.shared.take(for: sessionId)
         let client = host.client, session = EntityRef(id: sessionId)
         let admission = AdmissionTokenBox()
         placeHold = PlaceHoldModel(
@@ -1072,6 +1081,19 @@ public final class SessionBookingModel {
             )
             for type in detail.ticketTypes where tickets.quantity(type) > 0 {
                 next.setQuantity(tickets.quantity(type), for: type)
+            }
+            // A hand-off's bands, once the session's own have loaded. On a
+            // seated show the seats are the order, so they wait for the
+            // first seats picked; otherwise they are the party.
+            if let quoted = pendingTickets, next.sellsTicketTypes {
+                pendingTickets = nil
+                if detail.requiresSeat, picksPairs, !picksMany {
+                    let quote = next.seatQuote(quoted, limit: Self.maxSeatsPerOrder)
+                    ticketQuote = quote.isEmpty ? nil : quote
+                    next = next.quotedForSeats(heldSeatIds.count, quote: quote)
+                } else {
+                    next = next.applying(quoted)
+                }
             }
             fittingTickets = true
             tickets = next
@@ -1399,7 +1421,11 @@ public final class SessionBookingModel {
     private func fitTicketsToPick() {
         guard !picksMany else { return }
         var next = tickets
-        if seatDriven {
+        if seatDriven, let ticketQuote {
+            // A hand-off's quote: the first seats take its bands in turn.
+            next = next.quotedForSeats(heldSeatIds.count, quote: ticketQuote)
+            ticketsAddedForPick = [:]
+        } else if seatDriven {
             // Every seat is a ticket and every ticket a seat.
             next.matchParty(toSeats: heldSeatIds.count, added: &ticketsAddedForPick)
         } else {
@@ -1528,6 +1554,17 @@ public final class SessionBookingModel {
         return BestAvailable.beside(layout, party: heldSeatIds + owned, stage: stage, isFree: freeForBuyer)
     }
 
+    /// While a hand-off's quote waits for its seats, what they will be:
+    /// "Your first 3 seats: 2× Adult, 1× Student & senior", said under the
+    /// ticket types, which read 0 until seats are picked. Nil once every
+    /// quoted seat is picked, or without a quote.
+    public var ticketQuoteNote: String? {
+        guard seatDriven, let ticketQuote, heldSeatIds.count < ticketQuote.count,
+              let bands = ticketBandSummary(tickets.quotedForSeats(ticketQuote.count, quote: ticketQuote))
+        else { return nil }
+        return L10n.string("showtimes.seatQuote \(ticketQuote.count) \(bands)")
+    }
+
     /// Whether a ticket type's + has a seat to pick.
     public var canAddSeatTicket: Bool {
         seatDriven && !isHolding && nextSeatForParty != nil
@@ -1562,6 +1599,9 @@ public final class SessionBookingModel {
     /// `type` ticket for it — see `nextSeatForParty`.
     public func addSeatTicket(_ type: TicketType) async {
         guard seatDriven, !isHolding, phase == .choosing else { return }
+        // The buyer's own + ends a hand-off's quote; the tickets it came
+        // to stay as they are.
+        ticketQuote = nil
         guard heldSeatIds.count < maxSeats else {
             seatMessage = String(format: L10n.string("showtimes.maxPerOrder %lld"), maxSeats)
             return
@@ -1611,6 +1651,7 @@ public final class SessionBookingModel {
     /// the seats they have (`keptSeats`).
     public func removeSeatTicket(_ type: TicketType) async {
         guard seatDriven, !isHolding, phase == .choosing, tickets.quantity(type) > 0 else { return }
+        ticketQuote = nil
         seatMessage = nil
         let target = min(heldSeatIds.count, tickets.partySize - 1)
         let kept = target < heldSeatIds.count ? keptSeats(target) : heldSeatIds

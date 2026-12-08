@@ -250,6 +250,9 @@ final class KitAccount {
         // Campaign labels ride every checkout's `attribution`.
         AttributionStore.shared.capture(url)
         guard let link = KitLink.resolve(url, host: environment.host, business: business) else { return false }
+        // The bands a hand-off quoted (`?tickets=`), for the booking the
+        // session's sheet opens, as the web's sheet reads them.
+        if case .session(let id) = link { TicketHandOff.shared.offer(from: url, for: id) }
         let resolved = resolvedTheme(theme)
         // An account page is the person's own: signed out, the sign-in comes first.
         if case .account = link, user == nil {
