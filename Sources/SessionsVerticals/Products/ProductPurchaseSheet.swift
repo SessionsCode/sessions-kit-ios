@@ -1,0 +1,1108 @@
+import SwiftUI
+import SessionsDesignSystem
+import SessionsModels
+
+/// A product's sheet: the product first, then its checkout pushed over it.
+///
+/// - **The product** — its card, large, on a stage lit in the business's
+///   accent (goods lead with their photo instead); the price, big, with a
+///   quiet line under it; what it includes as the session sheet's icon rows;
+///   the description and photos. Buy (Subscribe for a membership) carries
+///   no amount: the price is said once, above it.
+/// - **Checkout** — pushed onto the sheet's stack, titled "Checkout": a
+///   summary card, For me / As a gift as an inline chip, the order's fields,
+///   payment, and a bar holding the item's name and Pay with the amount.
+///   The bar's name raises the itemized order summary as a tray.
+/// - **Bought** — the checkout closes back onto the product, which now says
+///   so: a Purchased tag, the booked row's check with what paid and the
+///   confirmation code, "What's next" on its rail, and an "About this pass"
+///   row folding the details into a sheet of their own.
+///
+/// The app decides who may open it (a signed-in viewer, or a guest where
+/// `ProductSeller.guestCheckout(for:)` allows) and presents it as a sheet.
+/// `startsAtCheckout` opens it with the checkout already pushed, for a
+/// caller that has already shown the product. (A price list row opens the
+/// product, where Buy lives.)
+public struct ProductPurchaseSheet: View {
+    enum Route: Hashable { case checkout }
+
+    @State private var model: ProductPurchaseModel?
+    @State private var isSigningIn = false
+    @State private var path: [Route]
+    let product: ProductOffer
+    let seller: ProductSeller
+    let startsAtCheckout: Bool
+    let signIn: ((SignInPurpose) -> AnyView)?
+    let onBook: (() -> Void)?
+    let onPurchased: () -> Void
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+
+    /// `signIn` is the app's sign-in screen, stacked over this sheet when a
+    /// signed-out viewer who needs an account taps Buy: the app's own sign-in
+    /// sheet hangs off its root and can't present while this one is up.
+    /// `onBook` takes a buyer from the bought view to the schedule.
+    public init(
+        product: ProductOffer,
+        seller: ProductSeller,
+        startsAtCheckout: Bool = false,
+        signIn: ((SignInPurpose) -> AnyView)? = nil,
+        onBook: (() -> Void)? = nil,
+        onPurchased: @escaping () -> Void = {}
+    ) {
+        self.product = product
+        self.seller = seller
+        self.startsAtCheckout = startsAtCheckout
+        // A storefront Buy opens straight onto the checkout, stacked over the
+        // product's details: Back is the way to them.
+        self._path = State(initialValue: startsAtCheckout && !product.isUnavailable ? [.checkout] : [])
+        self.signIn = signIn
+        self.onBook = onBook
+        self.onPurchased = onPurchased
+    }
+
+    public var body: some View {
+        NavigationStack(path: $path) {
+            Group {
+                if let model {
+                    ProductDetailPage(model: model, onBuy: beginCheckout, onBook: onBook)
+                } else {
+                    Color.clear
+                }
+            }
+            .brandedSheetSurface(brand)
+            .navigationDestination(for: Route.self) { _ in
+                if let model {
+                    ProductCheckoutPage(model: model, requestSignIn: requestSignIn)
+                        .brandedSheetSurface(brand)
+                }
+            }
+        }
+        // The business's accent on every control, whichever app presents
+        // it: Go's own tint is Sessions purple, Blueprint's the brand.
+        .tint(brand.accentTextColor)
+        .interactiveDismissDisabled(model?.phase == .submitting)
+        .sheet(isPresented: $isSigningIn) {
+            // Signing in dismisses this onto the product sheet, now with the
+            // checkout for the account.
+            signIn?(.buy(product.name, from: seller.name))
+        }
+        .onChange(of: host.isSignedIn) { _, signedIn in
+            if signedIn {
+                model?.viewerSignedIn()
+                Task { await model?.refreshPreview() }
+            }
+        }
+        // Bought: the checkout closes onto the product, which now shows the
+        // purchase.
+        .onChange(of: model?.phase == .completed) { _, done in
+            if done {
+                path = []
+                onPurchased()
+            }
+        }
+        // The gift is part of the basket the preview prices, so choosing it,
+        // or finishing its recipient, re-prices.
+        .onChange(of: model?.isGift) { Task { await model?.refreshPreview() } }
+        .onChange(of: model?.giftComplete) { Task { await model?.refreshPreview() } }
+        .onChange(of: model?.giftSendTiming) { Task { await model?.refreshPreview() } }
+        .task(id: model == nil) { await model?.refreshPreview() }
+        .onAppear {
+            if model == nil {
+                model = ProductPurchaseModel(host: host, product: product, seller: seller)
+            }
+        }
+    }
+
+    private func beginCheckout() {
+        guard let model, !product.isUnavailable else { return }
+        if model.gate == .signIn {
+            requestSignIn()
+        } else {
+            path = [.checkout]
+        }
+    }
+
+    private func requestSignIn() {
+        if signIn != nil {
+            isSigningIn = true
+        } else {
+            host.requestSignIn(for: .buy(product.name, from: seller.name)) { beginCheckout() }
+        }
+    }
+}
+
+/// A product's sheet to open, and whether straight onto its checkout — one
+/// value, so the sheet never reads a flag
+/// set a moment after the product.
+public struct ProductSheetRequest: Identifiable, Hashable, Sendable {
+    public let product: ProductOffer
+    public let atCheckout: Bool
+    public var id: ProductOffer.ID { product.id }
+
+    public init(_ product: ProductOffer, atCheckout: Bool = false) {
+        self.product = product
+        self.atCheckout = atCheckout
+    }
+}
+
+// MARK: - The product
+
+struct ProductDetailPage: View {
+    let model: ProductPurchaseModel
+    let onBuy: () -> Void
+    let onBook: (() -> Void)?
+    @Environment(VerticalsHost.self) private var host
+
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.businessVocabulary) private var vocabulary
+    @Environment(\.dismiss) private var dismiss
+    @State private var showsMore = false
+
+    private var product: ProductOffer { model.product }
+    private var bought: Bool { model.phase == .completed }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if product.kind == .physical, let url = host.absolute(product.imageURL) {
+                    SheetHero(url: url, height: 200) { EmptyView() }
+                }
+                VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                    header
+                    if product.kind != .physical {
+                        ProductCardStage { ProductOfferCard(product: product, seller: model.seller) }
+                    }
+                    if bought {
+                        ProductPurchasedArea(model: model, onBook: onBook.map { book in { dismiss(); book() } })
+                            .transition(.sessionsCollapse)
+                        aboutSection
+                            .transition(.opacity)
+                    } else {
+                        ProductDetailPrice(model: model)
+                        ProductIncludes(product: product, seller: model.seller)
+                        description
+                        ProductGallery(urls: product.galleryURLs)
+                    }
+                }
+                .padding(.horizontal, SessionsSpacing.lg)
+                .padding(.top, product.kind == .physical && product.imageURL != nil ? SessionsSpacing.lg : SessionsSpacing.xs)
+                .padding(.bottom, SessionsSpacing.xl)
+            }
+        }
+        .ignoresSafeArea(.container, edges: product.kind == .physical && product.imageURL != nil ? .top : [])
+        .sessionsAnimation(value: bought)
+        // The name heads the page, so the bar draws no title; it still
+        // carries it for VoiceOver.
+        .navigationTitle(product.name)
+        #if os(iOS)
+        .toolbar(removing: .title)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar { SessionsCloseToolbarItem() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+        .sheet(isPresented: $showsMore) {
+            ProductMoreSheet(model: model)
+        }
+    }
+
+    /// Its name, whose it is ("Pass for Harbour Yoga Downtown"), and once bought,
+    /// the Purchased tag; sold out or an intro offer before then.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            Text(product.name)
+                .font(SessionsTypography.heroTitle)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: SessionsSpacing.sm) {
+                Text(ProductOverview.subheading(product, sellerName: model.seller.name))
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                if bought, let completed = model.completed {
+                    StatusBadge(Self.boughtTag(product, completed: completed), tone: .positive)
+                        .transition(.opacity)
+                } else if product.soldOut {
+                    StatusBadge(L10n.string("products.soldOut"))
+                } else if product.introOffer {
+                    StatusBadge(L10n.string("products.introOffer"), tone: .positive)
+                }
+            }
+        }
+    }
+
+    static func boughtTag(_ product: ProductOffer, completed: CompletedProductPurchase) -> String {
+        if completed.wasGift { return L10n.string("tag.giftSent", table: .products) }
+        return product.isRecurring
+            ? L10n.string("tag.subscribed", table: .products)
+            : L10n.string("tag.purchased", table: .products)
+    }
+
+    @ViewBuilder private var description: some View {
+        // A product's description is Markdown, as the web renders it.
+        if let text = product.description?.nilIfBlank {
+            MarkdownBlocksView(markdown: text, scale: .document)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Bought, the details step back behind one row, as a booked class's do
+    /// (`BookingAboutRow`): "About this pass", the start of its description,
+    /// and a chevron into the sheet holding the card, what it includes, the
+    /// whole description and the photos. One VoiceOver stop.
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.1))
+                .frame(height: 1 / 3)
+                .accessibilityHidden(true)
+            BookingAboutRow(
+                title: product.kind.aboutHeading,
+                instructor: nil,
+                line: product.description?.nilIfBlank.map(Self.plain),
+                lineLimit: 2
+            ) { showsMore = true }
+        }
+    }
+
+    /// Markdown as one plain run, for the About row's two-line preview.
+    /// Inline-only parsing leaves a list's markers as text, so they go first
+    /// ("- Mats" reads "Mats"), as Android's `plainMarkdown` does.
+    static func plain(_ markdown: String) -> String {
+        let unlisted = markdown.replacing(#/^[ \t]*[-*+][ \t]+/#.anchorsMatchLineEndings(), with: "")
+        let attributed = (try? AttributedString(markdown: unlisted, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(unlisted)
+        return String(attributed.characters)
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "#", with: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private var actionBar: some View {
+        SessionsActionBar {
+            if bought {
+                if onBook != nil, product.kind == .pass || product.kind == .membership, model.completed?.wasGift != true {
+                    Button(ProductPurchasedArea.bookLabel(vocabulary)) {
+                        dismiss()
+                        onBook?()
+                    }
+                    .buttonStyle(.sessions(.primary))
+                } else {
+                    Button(L10n.string("common.done")) { dismiss() }
+                        .buttonStyle(.sessions(.primary))
+                }
+            } else if product.soldOut {
+                Button(L10n.string("products.soldOut")) {}
+                    .buttonStyle(.sessions(.primary))
+                    .disabled(true)
+            } else if product.isFirstTimeOnly {
+                // Why there's no Buy: intro offers are first-purchase-only.
+                Text(ShopWording.firstTimeOnlyReason(businessName: model.seller.name))
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // Just the verb: the price is set large above, and Pay says
+                // the amount at checkout.
+                Button(product.isRecurring && !model.isGiftedMembership
+                    ? L10n.string("products.subscribe")
+                    : L10n.string("products.overview.buy"), action: onBuy)
+                    .buttonStyle(.sessions(.primary))
+            }
+        }
+        .sessionsAnimation(value: bought)
+    }
+}
+
+/// The price, large, under the product: the effective price with its
+/// cadence and, when checkout adds tax, "+ tax" — "$149.00/month + tax" on
+/// one line, the unit a step under the amount and the tax note a step under
+/// the unit, muted (the list price struck before it when an offer lowered
+/// it). Then quietly what it means — "$39.50/class", "Minimum 4 months",
+/// the intro-offer tag.
+struct ProductDetailPrice: View {
+    let model: ProductPurchaseModel
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.businessVocabulary) private var vocabulary
+
+    var body: some View {
+        let product = model.product
+        let facts = ProductSheetFacts(product, seller: model.seller, vocabulary: vocabulary)
+        let tax = model.seller.taxNote(for: product)
+        let cadence = product.isRecurring ? product.billingCycle.map { "/" + ProductFormat.period($0) } : nil
+        let notes = facts.priceNotes.filter { $0 != tax }
+            + (product.minimumTerm.map { [L10n.string("shop.minimumTerm \($0)", table: .commerce)] } ?? [])
+        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
+                if product.isOnSale {
+                    Text(model.seller.listPrice(product.price))
+                        .font(SessionsTypography.sectionTitle)
+                        .strikethrough()
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                Self.priceLine(
+                    amount: model.seller.listPriceOrFree(product.effectivePrice),
+                    cadence: cadence,
+                    tax: tax
+                )
+                .monospacedDigit()
+                // One line, always: a long amount shrinks rather than leave
+                // "+ tax" on a line of its own.
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            }
+            if product.introOffer || !notes.isEmpty {
+                HStack(spacing: SessionsSpacing.sm) {
+                    if product.introOffer {
+                        StatusBadge(L10n.string("products.introOffer"), tone: .positive)
+                    }
+                    if !notes.isEmpty {
+                        FactsLineView(notes)
+                            .font(SessionsTypography.rowSubtitle)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "$149.00" large, "/month" at the section title's size, then "+ tax"
+    /// at the subtitle's, held to the unit by a no-break space.
+    static func priceLine(amount: String, cadence: String?, tax: String?) -> Text {
+        let price = Text(amount).font(SessionsTypography.numberLarge)
+        let unit = Text(cadence ?? "")
+            .font(SessionsTypography.sectionTitle)
+            .foregroundStyle(Color.sessionsSubduedText)
+        guard let tax else { return Text("\(price)\(unit)") }
+        let note = Text("\u{00A0}" + FactLine.whole(tax))
+            .font(SessionsTypography.rowSubtitle)
+            .foregroundStyle(Color.sessionsSubduedText)
+        return Text("\(price)\(unit)\(note)")
+    }
+}
+
+/// What the product includes beyond what its card and name already say, in
+/// the session sheet's icon rows: the allowance when the name doesn't carry
+/// it, guests, the activities it covers, challenges, member prices, a fixed
+/// end, when the sale closes. A pass's count and expiry are on its stub.
+struct ProductIncludes: View {
+    let product: ProductOffer
+    let seller: ProductSeller
+    @Environment(\.businessVocabulary) private var vocabulary
+
+    var body: some View {
+        let facts = Self.facts(product, seller: seller, vocabulary: vocabulary)
+        if !facts.isEmpty {
+            SessionFactList(facts: facts)
+        }
+    }
+
+    static func facts(_ product: ProductOffer, seller: ProductSeller, vocabulary: BusinessVocabulary, now: Date = .now) -> [SessionFact] {
+        let card = ProductSheetFacts(product, seller: seller, vocabulary: vocabulary, now: now)
+        var facts: [SessionFact] = []
+        if product.kind == .membership, !card.nameCarriesCount,
+           let sessions = ProductOverview.sessionsValue(product, vocabulary: vocabulary) {
+            facts.append(SessionFact(id: "sessions", systemImage: "ticket", title: Text(sessions)))
+        }
+        if product.kind == .pass, let count = product.sessionCount, count > 1 {
+            facts.append(SessionFact(
+                id: "guests", systemImage: "person.2",
+                title: Text(L10n.string("products.terms.guestsValue")),
+                subtitle: L10n.string("products.terms.guests")
+            ))
+        }
+        if let activities = product.coveredActivities, !activities.isEmpty {
+            facts.append(SessionFact(
+                id: "activities", systemImage: "square.grid.2x2",
+                title: Text(activities.formatted(.list(type: .and))),
+                subtitle: L10n.string("products.terms.goodFor")
+            ))
+        }
+        for challenge in product.challenges {
+            facts.append(SessionFact(
+                id: "challenge:\(challenge.name)", systemImage: "trophy",
+                title: Text(challenge.name),
+                subtitle: L10n.string("products.terms.challengeDetail \(challenge.sessionCount) \(ProductTerms.date(challenge.endsAt, timeZone: seller.timeZone, now: now))")
+            ))
+        }
+        if product.kind == .membership, let at = product.expiresAt {
+            facts.append(SessionFact(
+                id: "expiry", systemImage: "calendar",
+                title: Text(ProductTerms.date(at, timeZone: seller.timeZone, now: now)),
+                subtitle: L10n.string("products.terms.expiry")
+            ))
+        }
+        if let endsAt = product.saleEndsAt, endsAt > now {
+            facts.append(SessionFact(
+                id: "saleEnds", systemImage: "calendar",
+                title: Text(ProductTerms.date(endsAt, timeZone: seller.timeZone, now: now)),
+                subtitle: L10n.string("products.terms.saleEnds")
+            ))
+        }
+        let fixed = product.memberPrices.filter { $0.mode == .fixed }.sorted { $0.amount > $1.amount }
+        for price in fixed + product.memberPrices.filter({ $0.mode != .fixed }) {
+            let value: String = switch price.mode {
+            case .fixed: seller.listPrice(price.amount)
+            case .amountOff: String(format: L10n.string("products.terms.amountOff %@"), seller.listPrice(price.amount))
+            case .percentOff: String(format: L10n.string("products.terms.percentOff %lld"), price.amount)
+            }
+            // A member price needs its name: the icon can't tell two apart.
+            facts.append(SessionFact(id: "memberPrice:\(price.name)", systemImage: "tag", title: Text(FactLine.join([price.name, value], keepingPartsWhole: false))))
+        }
+        return facts
+    }
+}
+
+/// The product's photos beyond its card, after the description.
+struct ProductGallery: View {
+    let urls: [URL]
+    @Environment(\.brandTheme) private var brand
+    @Environment(VerticalsHost.self) private var host
+
+    var body: some View {
+        if !urls.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: SessionsSpacing.sm) {
+                    ForEach(urls, id: \.self) { url in
+                        AsyncImage(url: host.absolute(url)) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFill()
+                            } else {
+                                brand.placeholderFill
+                            }
+                        }
+                        .frame(width: 240, height: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: brand.radii.md, style: .continuous))
+                    }
+                }
+            }
+            .scrollClipDisabled()
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// See more, bought: the card again, what it includes, the whole
+/// description and its photos.
+struct ProductMoreSheet: View {
+    let model: ProductPurchaseModel
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                        Text(model.product.name).font(SessionsTypography.heroTitle)
+                        Text(ProductOverview.subheading(model.product, sellerName: model.seller.name))
+                            .font(SessionsTypography.rowSubtitle)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                    if model.product.kind != .physical {
+                        ProductCardStage { ProductOfferCard(product: model.product, seller: model.seller) }
+                    }
+                    ProductIncludes(product: model.product, seller: model.seller)
+                    if let text = model.product.description?.nilIfBlank {
+                        MarkdownBlocksView(markdown: text, scale: .document)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    ProductGallery(urls: model.product.galleryURLs)
+                }
+                .padding(SessionsSpacing.lg)
+            }
+            .brandedSheetSurface(brand)
+            .navigationTitle(model.product.name)
+            #if os(iOS)
+            .toolbar(removing: .title)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { SessionsCloseToolbarItem() }
+        }
+        .tint(brand.accentTextColor)
+    }
+}
+
+/// The purchase, where the buyer came from — as a booked session shows its
+/// booking: the check ("Purchase confirmed"), what paid ("$446.35 on VISA
+/// 4242") and the confirmation code as a quiet line, then "What's next" on
+/// the same rail: the confirmation sent, and the one thing to do — book with
+/// it — emphasized, with its own button.
+struct ProductPurchasedArea: View {
+    let model: ProductPurchaseModel
+    let onBook: (() -> Void)?
+    @Environment(\.businessVocabulary) private var vocabulary
+    @Environment(\.brandTheme) private var brand
+
+    private var books: Bool {
+        (model.product.kind == .pass || model.product.kind == .membership) && model.completed?.wasGift != true
+    }
+
+    var body: some View {
+        let completed = model.completed
+        VStack(alignment: .leading, spacing: 0) {
+            BookingTimelineStep(systemImage: "checkmark", emphasized: true, continues: true) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.string("purchased.title", table: .products))
+                        .font(SessionsTypography.sectionTitle)
+                        .padding(.top, SessionsSpacing.xs)
+                    if let completed {
+                        paidLine(completed)
+                            .font(SessionsTypography.rowSubtitle)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                    if let code = completed?.confirmationCode {
+                        ConfirmationCodeLine(code: code)
+                            .padding(.vertical, -SessionsSpacing.sm)
+                            .transition(.opacity)
+                    }
+                }
+                .sessionsAnimation(value: completed?.confirmationCode)
+            }
+            BookingTimelineStep(systemImage: "envelope", continues: books) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.string(completed?.wasGift == true ? "purchased.giftSent" : "purchased.confirmationSent", table: .products))
+                        .font(SessionsTypography.rowTitleStrong)
+                    Text(L10n.string(completed?.wasGift == true ? "purchased.giftSentDetail" : "purchased.confirmationSentDetail", table: .products))
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                .padding(.top, SessionsSpacing.xs)
+            }
+            if books {
+                BookingTimelineStep(systemImage: "calendar", continues: false, ringed: true) {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                        Text(Self.bookWithLabel(vocabulary, membership: model.product.isRecurring))
+                            .font(SessionsTypography.rowTitleStrong)
+                        Text(L10n.string(model.product.isRecurring ? "purchased.bookDetailMembership" : "purchased.bookDetailPass", table: .products))
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let onBook {
+                            Button(Self.bookLabel(vocabulary), action: onBook)
+                                .buttonStyle(.sessions(.secondary, fullWidth: false))
+                                .padding(.top, SessionsSpacing.xs)
+                        }
+                    }
+                    .padding(.top, SessionsSpacing.xs)
+                }
+            }
+        }
+    }
+
+    /// "$446.35 on [VISA] •••• 4242", the card's mark in the text's own
+    /// colour, or the amount alone when the card isn't
+    /// known here.
+    @ViewBuilder
+    private func paidLine(_ completed: CompletedProductPurchase) -> some View {
+        let amount = model.seller.moneyOrFree(completed.amount)
+        if let brand = completed.cardBrand, let last4 = completed.cardLast4 {
+            HStack(alignment: .center, spacing: 4) {
+                Text(L10n.string("purchased.paidOn \(amount)", table: .products))
+                PaymentCardLabel(brand: brand, last4: last4)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text(amount)
+        }
+    }
+
+    /// "Book a class", in the business's own word ("Get tickets" for shows).
+    static func bookLabel(_ vocabulary: BusinessVocabulary) -> String {
+        L10n.string(forKey: "book.\(vocabulary.session.rawValue)", table: .products)
+    }
+
+    /// "Book a class with your pass" / "… with your membership".
+    static func bookWithLabel(_ vocabulary: BusinessVocabulary, membership: Bool) -> String {
+        L10n.string(forKey: "bookWith\(membership ? "Membership" : "Pass").\(vocabulary.session.rawValue)", table: .products)
+    }
+}
+
+// MARK: - Checkout
+
+struct ProductCheckoutPage: View {
+    @Bindable var model: ProductPurchaseModel
+    /// Pay, for a viewer who has to sign in first.
+    let requestSignIn: () -> Void
+    @Environment(\.brandTheme) private var brand
+    @State private var showsSummary = false
+
+    private var product: ProductOffer { model.product }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                ProductCheckoutSummaryCard(product: product, seller: model.seller)
+                if model.showsGiftChoice {
+                    giftChoice
+                }
+                checkoutFields
+                if let error = model.error {
+                    SessionsInlineError(error)
+                }
+            }
+            .padding(SessionsSpacing.lg)
+            .sessionsAnimation(value: model.isGift)
+            .sessionsAnimation(value: model.error)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        // The bar's summary raises the itemized order as a tray out of the
+        // bar, as the session checkout and add-places do.
+        .sessionsSummaryTray(
+            isPresented: $showsSummary,
+            title: product.name,
+            accessibilityHint: L10n.string("checkout.showSummary", table: .products),
+            trayLabel: L10n.string("checkout.orderSummary", table: .products)
+        ) {
+            ProductOrderSummary(model: model)
+        } action: {
+            payButton
+        }
+        .navigationTitle(L10n.string("checkout.title", table: .products))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar { SessionsCloseToolbarItem() }
+    }
+
+    /// For me / As a gift: the inline mode chip the session checkout uses
+    /// for You / Guest.
+    private var giftChoice: some View {
+        Menu {
+            Picker(selection: $model.isGift) {
+                if model.giftChoiceFirst {
+                    Text(L10n.string("products.gift.asGift")).tag(true)
+                    Text(L10n.string("products.gift.forMe")).tag(false)
+                } else {
+                    Text(L10n.string("products.gift.forMe")).tag(false)
+                    Text(L10n.string("products.gift.asGift")).tag(true)
+                }
+            } label: {
+                EmptyView()
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: SessionsSpacing.xs) {
+                Text(L10n.string(model.isGift ? "products.gift.asGift" : "products.gift.forMe"))
+                    .font(SessionsTypography.caption.weight(.bold))
+                    .textCase(.uppercase)
+                    .kerning(0.6)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(brand.surfacePrimaryText)
+            .padding(.horizontal, SessionsSpacing.sm)
+            .padding(.vertical, SessionsSpacing.xs)
+            .background(brand.surfaceTertiaryBackground, in: Capsule())
+            .overlay(Capsule().strokeBorder(brand.surfacePrimaryBorder, lineWidth: 1))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(L10n.string("checkout.giftMode", table: .products))
+        .accessibilityValue(L10n.string(model.isGift ? "products.gift.asGift" : "products.gift.forMe"))
+    }
+
+    /// The gift's recipient, purchase-page blocks, codes, payment, the
+    /// renewal consent and a guest's details.
+    @ViewBuilder
+    private var checkoutFields: some View {
+        if model.isGift {
+            giftFields.transition(.sessionsCollapse)
+        }
+        if model.showsLeaderboardAlias {
+            SessionsFormSection(
+                L10n.string("products.leaderboard.heading"),
+                footer: model.aliasChallengeName.map {
+                    L10n.format("products.leaderboard.helpNamed", $0)
+                } ?? L10n.string("products.leaderboard.help")
+            ) {
+                SessionsFieldGroup([
+                    SessionsField(id: "leaderboard.alias", label: L10n.string("products.leaderboard.label"), kind: .name, text: $model.leaderboardAlias),
+                ])
+            }
+            .transition(.sessionsCollapse)
+        }
+        if !model.blocks.isEmpty {
+            PurchaseBlocksView(responses: model.blocks, businessName: model.seller.name)
+        }
+        if model.showsCodes, model.gate != .signIn {
+            ProductCodesView(model: model)
+        }
+        if model.isGiftedMembership {
+            Text(L10n.string("products.gift.membershipNote"))
+                .font(SessionsTypography.caption)
+                .foregroundStyle(Color.sessionsSubduedText)
+        }
+        if model.paysByCard {
+            CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard, tagsCardRow: true)
+                .disabled(model.phase == .submitting)
+                .transition(.sessionsCollapse)
+        }
+        if model.showsRecurringToggle {
+            Toggle(isOn: $model.recurringConsent) {
+                Text(PurchaseBlock.billingConsentDefault(minimumTerm: product.minimumTerm))
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(Color.sessionsSubduedText)
+            }
+            .tint(brand.accentTextColor)
+        }
+        if model.checksOutAsGuest, let guest = model.guest {
+            GuestBuyerForm(guest: guest)
+        }
+    }
+
+    private var giftFields: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+            SessionsFormSection(L10n.string("products.gift.heading")) {
+                SessionsFieldGroup([
+                    SessionsField(id: "gift.name", label: L10n.string("products.gift.recipientName"), kind: .name, text: $model.recipientName),
+                    SessionsField(id: "gift.email", label: L10n.string("products.gift.recipientEmail"), kind: .email, text: $model.recipientEmail),
+                    SessionsField(id: "gift.message", label: L10n.string("products.gift.message"), text: $model.giftMessage),
+                ])
+            }
+            VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                Picker(L10n.string("gift.sendAt", table: .commerce), selection: $model.giftSendTiming) {
+                    Text(L10n.string("gift.sendNow", table: .commerce)).tag(GiftSendTiming.now)
+                    Text(L10n.string("gift.schedule", table: .commerce)).tag(GiftSendTiming.scheduled)
+                }
+                .pickerStyle(.segmented)
+                if model.giftSendTiming == .scheduled {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                        Text(L10n.string("gift.sendAt", table: .commerce))
+                            .font(SessionsTypography.rowTitle)
+                        DatePicker(
+                            L10n.string("gift.sendAt", table: .commerce),
+                            selection: $model.giftSendAt,
+                            in: model.giftSendRange,
+                            displayedComponents: [.date, .hourAndMinute]
+                        )
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(SessionsSpacing.md)
+                        .sessionsCardSurface(padding: 0, cornerRadius: \.field)
+                        Text(L10n.string("gift.timeZone \(Self.zoneName)", table: .commerce))
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                    .transition(.sessionsCollapse)
+                }
+            }
+            .sessionsAnimation(value: model.giftSendTiming)
+        }
+    }
+
+    /// "Eastern Time" — the device zone's generic name, or its identifier.
+    static var zoneName: String {
+        let zone = TimeZone.current
+        return zone.localizedName(for: .generic, locale: .current) ?? zone.identifier
+    }
+
+    // MARK: Pay
+
+    private var payButton: some View {
+        Button {
+            showsSummary = false
+            if model.gate == .signIn {
+                requestSignIn()
+            } else {
+                Task { await model.submit() }
+            }
+        } label: {
+            // The risen tray ends on the amount due, so Pay steps its own
+            // amount out while the tray is up, holding its width.
+            SessionsAmountButtonLabel(verb: payVerb, amount: payAmount, note: payTaxNote, showsAmount: !showsSummary, spokenLabel: paySpokenLabel)
+                .contentTransition(.opacity)
+        }
+        .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting, fullWidth: false))
+        .disabled(!model.canSubmit)
+        .sessionsAnimation(value: model.preview)
+    }
+
+    /// Subscribe for a membership the buyer takes themselves (the web's
+    /// checkout says it, and the product page's button before it); Pay for
+    /// anything else, and for a membership bought as a gift, which is paid
+    /// once.
+    private var payVerb: String {
+        if model.preview != nil, model.amountDue == 0 { return L10n.string("checkout.confirm") }
+        if product.isRecurring && !model.isGiftedMembership { return L10n.string("products.subscribe") }
+        return L10n.string("checkout.pay", table: .products)
+    }
+
+    /// "+ tax" after the list price until the server has priced the basket;
+    /// its amount due already holds the tax.
+    private var payTaxNote: String? {
+        guard model.preview == nil, payAmount != nil else { return nil }
+        return model.seller.taxNote(for: product)
+    }
+
+    /// The server's amount due once it has priced the basket, with its
+    /// cents; the list price before that, as the product says it ("$45").
+    /// Nil when nothing is due.
+    private var payAmount: String? {
+        let due = model.preview == nil ? product.effectivePrice : model.amountDue
+        guard due > 0 else { return nil }
+        let money = model.preview == nil ? model.seller.listPrice(due) : model.seller.money(due)
+        return product.isRecurring && !model.isGiftedMembership ? ProductFormat.priceWithCadence(money, product) : money
+    }
+
+    private var paySpokenLabel: String {
+        guard let amount = payAmount else { return payVerb }
+        let shown = payTaxNote.map { "\(amount) \($0)" } ?? amount
+        return L10n.format("products.overview.actionSpoken %@ %@", payVerb, shown)
+    }
+}
+
+/// The checkout's head: the product as its small card, its name, and
+/// "Pass · Harbour Yoga Downtown".
+struct ProductCheckoutSummaryCard: View {
+    let product: ProductOffer
+    let seller: ProductSeller
+    @Environment(\.brandTheme) private var brand
+    @Environment(VerticalsHost.self) private var host
+
+    var body: some View {
+        HStack(spacing: SessionsSpacing.md) {
+            if product.kind == .physical {
+                AsyncImage(url: host.absolute(product.imageURL)) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() } else { brand.placeholderFill }
+                }
+                .frame(width: 64, height: 64 / 1.586)
+                .clipShape(RoundedRectangle(cornerRadius: brand.radii.sm, style: .continuous))
+            } else {
+                ProductMiniCard(
+                    kind: product.kind.cardKind,
+                    issuer: ProductCardIssuer(name: seller.name, iconURL: host.absolute(seller.iconURL)),
+                    artURL: host.absolute(product.imageURL),
+                    size: .large
+                )
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(product.name)
+                    .font(SessionsTypography.rowTitleStrong)
+                Text(FactLine.join([product.kind.cardLabel, seller.name], keepingPartsWhole: false))
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(Color.sessionsSubduedText)
+            }
+            Spacer(minLength: 0)
+        }
+        .sessionsCardSurface(padding: SessionsSpacing.md, cornerRadius: \.md)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The order itemized: the product's line with its small card, then what
+/// the server priced the basket at.
+struct ProductOrderSummary: View {
+    let model: ProductPurchaseModel
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.businessVocabulary) private var vocabulary
+
+    var body: some View {
+        let product = model.product
+        VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+            HStack(spacing: SessionsSpacing.md) {
+                ProductMiniCard(
+                    kind: product.kind.cardKind,
+                    issuer: ProductCardIssuer(name: model.seller.name, iconURL: host.absolute(model.seller.iconURL)),
+                    artURL: host.absolute(product.imageURL)
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(product.name).font(SessionsTypography.rowTitleStrong)
+                    if let detail = ProductFormat.detail(product, vocabulary: vocabulary) {
+                        Text(detail)
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                }
+                Spacer(minLength: 0)
+                Text(model.seller.moneyOrFree(model.preview?.subtotal ?? product.effectivePrice))
+                    .font(SessionsTypography.rowTitleStrong)
+                    .monospacedDigit()
+            }
+            Divider()
+            if let preview = model.preview {
+                // A subtotal only when something adjusts it; alone it just
+                // restates the amount due (the web's PaymentSummary). With
+                // nothing adjusting it the block isn't drawn at all: an empty
+                // stack still takes a slot, and the amount due sat two gaps
+                // under the rule instead of one.
+                if preview.discount > 0 || preview.tax > 0 || preview.giftCard > 0 {
+                    VStack(spacing: SessionsSpacing.xs) {
+                        row(L10n.string("checkout.subtotal"), preview.subtotal)
+                        if preview.discount > 0 { row(L10n.string("checkout.discount"), -preview.discount) }
+                        ForEach(checkoutTaxRows(lines: preview.taxLines, taxCents: preview.tax, fallbackLabel: L10n.string("checkout.tax"))) { line in
+                            row(line.label, line.cents)
+                        }
+                        if preview.giftCard > 0 { row(L10n.string("checkout.giftCard"), -min(preview.giftCard, preview.total)) }
+                    }
+                }
+                row(L10n.string("checkout.amountDue"), preview.amountDue, isTotal: true)
+            } else {
+                row(L10n.string("checkout.amountDue"), product.effectivePrice, isTotal: true)
+                    .skeleton()
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func row(_ label: String, _ amount: Int, isTotal: Bool = false) -> some View {
+        SessionsSummaryRow(
+            label,
+            value: amount < 0 ? "−\(model.seller.money(-amount))" : model.seller.moneyOrFree(amount),
+            emphasis: isTotal ? .total : .adjustment
+        )
+    }
+}
+
+/// Label/value term rows in one card, the label column fixed so values align.
+/// The value is what the buyer reads, so it takes the row's body type and
+/// the label steps back; each row is one VoiceOver element ("Price,
+/// $149.00/month, was $169.00").
+struct ProductTermsCard: View {
+    let rows: [ProductTerms.Row]
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 { Divider() }
+                HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.md) {
+                    Text(row.label)
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                        .frame(maxWidth: 120, alignment: .leading)
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                        HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
+                            if let struck = row.struckValue {
+                                Text(struck)
+                                    .font(SessionsTypography.rowSubtitle)
+                                    .strikethrough()
+                                    .foregroundStyle(Color.sessionsSubduedText)
+                            }
+                            // "+ tax" rides the value's line, muted and at the
+                            // struck price's size, held to "/month" by a
+                            // no-break space so it never wraps alone.
+                            if let note = row.note {
+                                Text("\(Text(row.value).font(SessionsTypography.rowTitle).foregroundStyle(brand.surfacePrimaryText))\(Text("\u{00A0}" + FactLine.whole(note)).font(SessionsTypography.rowSubtitle).foregroundStyle(Color.sessionsSubduedText))")
+                            } else {
+                                Text(row.value)
+                                    .font(SessionsTypography.rowTitle)
+                                    .foregroundStyle(brand.surfacePrimaryText)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        if let detail = row.detail {
+                            Text(detail)
+                                .font(SessionsTypography.caption)
+                                .foregroundStyle(Color.sessionsSubduedText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, SessionsSpacing.sm)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.spokenLabel(row))
+            }
+        }
+        .padding(.horizontal, SessionsSpacing.md)
+        .background(
+            RoundedRectangle(cornerRadius: brand.radii.md, style: .continuous)
+                .fill(brand.surfacePrimaryBackground)
+        )
+    }
+
+    /// "Price, $149.00/month, was $169.00": the label, then the value with
+    /// the struck price after it as words (VoiceOver doesn't read a
+    /// strikethrough), then the detail.
+    nonisolated static func spokenLabel(_ row: ProductTerms.Row) -> String {
+        let shown = row.note.map { "\(row.value) \($0)" } ?? row.value
+        let value = row.struckValue.map { L10n.format("products.overview.wasPrice %@ %@", shown, $0) } ?? shown
+        return [row.label, value, row.detail].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// Optional discount and gift-card codes, folded behind a disclosure so they
+/// don't crowd checkout for the common case. Each applies through the
+/// preview: one the server doesn't credit is refused here, with its message,
+/// before Stripe ever opens.
+struct ProductCodesView: View {
+    @Bindable var model: ProductPurchaseModel
+    @State private var expanded = false
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            if let code = model.appliedDiscountCode {
+                appliedRow(L10n.string("checkout.discountCode"), code) { await model.removeDiscountCode() }
+            }
+            if let code = model.appliedGiftCardCode {
+                appliedRow(L10n.string("checkout.giftCardCode"), code) { await model.removeGiftCardCode() }
+            }
+            if model.appliedDiscountCode == nil || model.appliedGiftCardCode == nil {
+                Button {
+                    withAnimation { expanded.toggle() }
+                } label: {
+                    Label(L10n.string("checkout.addCode"), systemImage: expanded ? "chevron.down" : "chevron.right")
+                        .font(SessionsTypography.caption.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+            }
+            if expanded {
+                if model.appliedDiscountCode == nil {
+                    codeField(
+                        id: "code.discount",
+                        label: L10n.string("checkout.discountCode"),
+                        text: $model.discountCode,
+                        error: model.discountCodeError
+                    ) { await model.applyDiscountCode() }
+                }
+                if model.appliedGiftCardCode == nil {
+                    codeField(
+                        id: "code.giftCard",
+                        label: L10n.string("checkout.giftCardCode"),
+                        text: $model.giftCardCode,
+                        error: model.giftCardCodeError
+                    ) { await model.applyGiftCardCode() }
+                }
+            }
+        }
+        .sessionsAnimation(value: model.appliedDiscountCode)
+        .sessionsAnimation(value: model.appliedGiftCardCode)
+        .sessionsAnimation(value: model.discountCodeError)
+        .sessionsAnimation(value: model.giftCardCodeError)
+    }
+
+    private func codeField(
+        id: String,
+        label: String,
+        text: Binding<String>,
+        error: String?,
+        apply: @escaping () async -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            HStack(spacing: SessionsSpacing.sm) {
+                SessionsFieldGroup([SessionsField(id: id, label: label, kind: .code, text: text)])
+                Button(L10n.string("checkout.applyCode")) { Task { await apply() } }
+                    .buttonStyle(.sessions(.secondary, isLoading: model.isApplyingCode, fullWidth: false))
+                    .disabled(text.wrappedValue.nilIfBlank == nil || model.isApplyingCode)
+            }
+            if let error { SessionsInlineError(error) }
+        }
+        .transition(.opacity)
+    }
+
+    private func appliedRow(_ label: String, _ code: String, remove: @escaping () async -> Void) -> some View {
+        HStack {
+            Label {
+                Text(FactLine.join([label, code], keepingPartsWhole: false)).font(SessionsTypography.rowSubtitle)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sessionsPositiveText)
+            }
+            Spacer()
+            Button(L10n.string("checkout.removeCode")) { Task { await remove() } }
+                .font(SessionsTypography.caption.weight(.semibold))
+                .tint(brand.accentTextColor)
+        }
+        .transition(.sessionsCollapse)
+    }
+}
+

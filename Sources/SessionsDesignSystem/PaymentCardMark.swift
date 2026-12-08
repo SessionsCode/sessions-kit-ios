@@ -1,0 +1,141 @@
+import SwiftUI
+
+/// A card network's mark at text size, in one colour: the foreground style
+/// it sits in, so beside "•••• 4242" in subdued text it is subdued too. The
+/// web's `PaymentCardIcon tone="monochrome"`, from the same art (the `mono`
+/// format of the web's payment-card art,
+/// kept as template vectors in `PaymentCards.xcassets`; Amex, which has no
+/// mono art there, is its rounded card with the wordmark cut out). A brand
+/// without art draws the generic card symbol. Its accessibility label is the
+/// brand's name.
+public struct PaymentCardMark: View {
+    let brand: String?
+
+    /// The glyph's height; its width follows the card's 39:25.
+    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 10
+
+    public init(brand: String?) {
+        self.brand = brand
+    }
+
+    public var body: some View {
+        Group {
+            if let asset = Self.asset(brand) {
+                Image(asset, bundle: .module)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: height * 39 / 25, height: height)
+            } else {
+                Image(systemName: "creditcard")
+                    .imageScale(.small)
+            }
+        }
+        .accessibilityLabel(Self.name(brand) ?? L10n.string("orders.payment.card", table: .orders))
+    }
+
+    /// The asset for a Stripe `card.brand` (`visa`, `american_express`, …);
+    /// nil when there's no art for it.
+    nonisolated static func asset(_ brand: String?) -> String? {
+        switch normalized(brand) {
+        case "visa": "card-visa"
+        case "mastercard": "card-mastercard"
+        case "amex", "americanexpress": "card-amex"
+        case "discover": "card-discover"
+        case "jcb": "card-jcb"
+        case "diners", "dinersclub": "card-diners"
+        case "unionpay": "card-unionpay"
+        case "maestro": "card-maestro"
+        default: nil
+        }
+    }
+
+    /// The network's own name, as VoiceOver reads it: "Visa", "American
+    /// Express". Nil for no brand. A name, so never translated.
+    public nonisolated static func name(_ brand: String?) -> String? {
+        guard let brand, !brand.isEmpty else { return nil }
+        switch normalized(brand) {
+        case "visa": return "Visa"
+        case "mastercard": return "Mastercard"
+        case "amex", "americanexpress": return "American Express"
+        case "discover": return "Discover"
+        case "jcb": return "JCB"
+        case "diners", "dinersclub": return "Diners Club"
+        case "unionpay": return "UnionPay"
+        case "maestro": return "Maestro"
+        case "interac": return "Interac"
+        default: return brand.prefix(1).uppercased() + brand.dropFirst()
+        }
+    }
+
+    private nonisolated static func normalized(_ brand: String?) -> String {
+        (brand ?? "").lowercased().replacingOccurrences(of: "_", with: "").replacingOccurrences(of: "-", with: "")
+    }
+}
+
+/// "[VISA] •••• 4242": a saved or paying card as one quiet line — the mark
+/// and the last four in the same colour. VoiceOver reads "Visa ending in
+/// 4242".
+public struct PaymentCardLabel: View {
+    let brand: String?
+    let last4: String?
+
+    public init(brand: String?, last4: String?) {
+        self.brand = brand
+        self.last4 = last4
+    }
+
+    public var body: some View {
+        HStack(alignment: .center, spacing: 4) {
+            PaymentCardMark(brand: brand)
+            if let last4, !last4.isEmpty {
+                Text("•••• \(last4)").monospacedDigit()
+            } else {
+                Text(PaymentCardMark.name(brand) ?? L10n.string("orders.payment.card", table: .orders))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.spoken(brand: brand, last4: last4))
+    }
+
+    /// "Visa ending in 4242".
+    public nonisolated static func spoken(brand: String?, last4: String?) -> String {
+        let name = PaymentCardMark.name(brand) ?? L10n.string("orders.payment.card", table: .orders)
+        guard let last4, !last4.isEmpty else { return name }
+        return L10n.format("orders.payment.endingIn %@ %@", table: .orders, name, last4)
+    }
+}
+
+/// A gift card's last four beside its name, "•••• ABCD", in the row's own
+/// subdued caption (never monospaced, whose dots run wide), so it reads as a
+/// fact about the card rather than a state. Put it after the name in a
+/// baseline `HStack`; the name keeps layout priority, so this only shrinks
+/// or truncates once the name is whole. Nil code draws nothing.
+public struct GiftCardCodeLabel: View {
+    let code: String?
+
+    public init(code: String?) {
+        self.code = code
+    }
+
+    /// The code's last four, or nil for no code.
+    public nonisolated static func last4(_ code: String?) -> String? {
+        guard let code = code?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty else { return nil }
+        return String(code.suffix(4))
+    }
+
+    public var body: some View {
+        if let last4 = Self.last4(code) {
+            Text("•••• \(last4)")
+                .font(SessionsTypography.caption)
+                .foregroundStyle(Color.sessionsSubduedText)
+                .lineLimit(1)
+                .accessibilityLabel(L10n.format(
+                    "orders.payment.endingIn %@ %@",
+                    table: .orders,
+                    L10n.string("orders.payment.giftCard", table: .orders),
+                    last4
+                ))
+        }
+    }
+}

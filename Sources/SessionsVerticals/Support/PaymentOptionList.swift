@@ -1,0 +1,197 @@
+import SwiftUI
+import SessionsDesignSystem
+import SessionsModels
+
+/// One way to pay, as a row of ``PaymentOptionList``.
+enum PaymentMethodKind: Hashable {
+    /// The buyer's own card, drawn in ink.
+    case card
+    /// A pass or membership the business issued, drawn in its colour with
+    /// its mark: the business's brand icon, or its monogram without one.
+    case pass(businessName: String, iconURL: URL? = nil, membership: Bool = false, artURL: URL? = nil, remaining: Double? = nil)
+}
+
+struct PaymentOptionRow<Value: Hashable>: Identifiable {
+    let value: Value
+    let method: PaymentMethodKind
+    /// "Drop-In Class".
+    let primary: String
+    /// "Uses 2 of 10 left".
+    var secondary: String? = nil
+    /// The caution Test mode tag after the name: the card's row, on a
+    /// business in test mode.
+    var tagsTestMode = false
+    var id: Value { value }
+}
+
+/// The web checkout's `PaymentOptionList`, natively: one hairline-framed
+/// list, each row a radio, the method drawn as the card it is, and its name
+/// over what it holds; the chosen row carries the accent its radio uses, so
+/// the choice reads from across the sheet rather than from the dot alone.
+///
+/// The radio shows on every row, even when there is only one way to pay, so
+/// "Pay with card" always reads as the choice it is. The chosen row holds
+/// that method's form (`details`): the test card chooser, or the line that
+/// says the card comes next.
+struct PaymentOptionList<Value: Hashable, Details: View>: View {
+    let rows: [PaymentOptionRow<Value>]
+    @Binding var selection: Value
+    @ViewBuilder var details: (Value) -> Details
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.1))
+                        .frame(height: 1 / 3)
+                        .padding(.leading, 14 + 22 + 12)
+                }
+                rowView(row)
+            }
+        }
+        .background(Color.primary.opacity(0.02))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+        .sensoryFeedback(.selection, trigger: selection)
+        .sessionsAnimation(value: selection)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func rowView(_ row: PaymentOptionRow<Value>) -> some View {
+        let selected = row.value == selection
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                selection = row.value
+            } label: {
+                HStack(spacing: 12) {
+                    PaymentRadio(selected: selected, accent: brand.accentColor)
+                    PaymentMethodTile(method: row.method)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: SessionsSpacing.sm) {
+                            Text(row.primary)
+                                .font(SessionsTypography.rowTitleStrong)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                            if row.tagsTestMode {
+                                TestModeTag()
+                            }
+                        }
+                        if let secondary = row.secondary {
+                            Text(secondary)
+                                .font(SessionsTypography.rowSubtitle)
+                                .foregroundStyle(Color.sessionsSubduedText)
+                                .lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 60)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            if selected, Details.self != EmptyView.self {
+                // The chosen method's form, inside its row, lined up under
+                // its name.
+                details(row.value)
+                    .padding(.leading, 14 + 22 + 12)
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 14)
+                    .transition(.sessionsCollapse)
+            }
+        }
+        .background(selected ? brand.accentColor.opacity(0.08) : .clear)
+    }
+}
+
+extension PaymentOptionList where Details == EmptyView {
+    init(rows: [PaymentOptionRow<Value>], selection: Binding<Value>) {
+        self.rows = rows
+        self._selection = selection
+        self.details = { _ in EmptyView() }
+    }
+}
+
+/// What the card's row holds once chosen: in test mode the test card
+/// chooser, which stands in for the card form; live, the line that says the
+/// card is entered next, on Stripe's sheet.
+struct CardPaymentDetails: View {
+    let testMode: Bool
+    @Binding var testCard: TestCard
+
+    var body: some View {
+        if testMode {
+            TestCardChooser(selection: $testCard)
+        } else {
+            Text(L10n.string("payment.cardNext"))
+                .font(SessionsTypography.rowSubtitle)
+                .foregroundStyle(Color.sessionsSubduedText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The radio: a ring that takes the accent, with the accent's dot once chosen.
+struct PaymentRadio: View {
+    let selected: Bool
+    let accent: Color
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(selected ? accent.opacity(0.12) : .clear)
+            Circle()
+                .strokeBorder(selected ? accent : Color.primary.opacity(0.3), lineWidth: 2)
+            Circle()
+                .fill(accent)
+                .frame(width: 11, height: 11)
+                .scaleEffect(selected ? 1 : 0.6)
+                .opacity(selected ? 1 : 0)
+        }
+        .frame(width: 22, height: 22)
+        .animation(.snappy(duration: 0.15), value: selected)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A payment method as a small wallet card, every method the same size and
+/// shape: the buyer's card in ink, a pass or membership as the business's
+/// small card (``ProductMiniCard``) — the web's `PaymentMethodArt`.
+struct PaymentMethodTile: View {
+    let method: PaymentMethodKind
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            switch method {
+            case .card:
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: "creditcard.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(5)
+            case .pass(let name, let iconURL, let membership, let artURL, let remaining):
+                // The business's small card: its accent (or the product's
+                // art), its mark at the leading edge, a meter of what's left.
+                ProductMiniCard(
+                    kind: membership ? .membership : .pass,
+                    issuer: ProductCardIssuer(name: name, iconURL: iconURL),
+                    artURL: artURL,
+                    remaining: remaining
+                )
+            }
+        }
+        .frame(width: 44, height: 28)
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
+        .accessibilityHidden(true)
+    }
+}

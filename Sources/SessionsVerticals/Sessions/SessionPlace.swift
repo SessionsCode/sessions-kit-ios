@@ -1,0 +1,172 @@
+import SwiftUI
+import MapKit
+import SessionsDesignSystem
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Where a session happens, as its fact row: the place's name, its address
+/// under it, and a tap into Maps. A long press offers Google Maps and
+/// copying the address. The web's location row; the page draws no map of
+/// its own.
+@MainActor
+struct SessionPlace {
+    let name: String
+    let address: String?
+    let latitude: Double?
+    let longitude: Double?
+
+    func fact(openURL: OpenURLAction) -> SessionFact {
+        var menu = [
+            SessionFact.MenuItem(title: L10n.string("sessionDetail.openAppleMaps"), systemImage: "map") {
+                openInAppleMaps(openURL: openURL)
+            },
+            SessionFact.MenuItem(title: L10n.string("sessionDetail.openGoogleMaps"), systemImage: "globe") {
+                openInGoogleMaps(openURL: openURL)
+            },
+        ]
+        #if canImport(UIKit)
+        if let address, !address.isEmpty {
+            menu.append(SessionFact.MenuItem(title: L10n.string("sessionDetail.copyAddress"), systemImage: "doc.on.doc") {
+                UIPasteboard.general.string = "\(name), \(address)"
+                ToastCenter.shared.show(.success(L10n.string("sessionDetail.addressCopied")))
+            })
+        }
+        #endif
+        return SessionFact(
+            id: "place",
+            systemImage: "mappin",
+            title: Text(name),
+            subtitle: address,
+            action: { openInAppleMaps(openURL: openURL) },
+            menu: menu
+        )
+    }
+
+    /// What Voice Control answers to on the check-in card (WCAG 2.5.3): the
+    /// address it shows, then its street line alone ("100 Harbour St" from
+    /// "100 Harbour St, Ottawa, ON"), the place's name, and the spoken
+    /// "Directions to …". The first is the name Voice Control shows.
+    var inputLabelStrings: [String] {
+        var labels: [String] = []
+        if let address = address?.nilIfBlank {
+            labels.append(address)
+            if let street = address.split(whereSeparator: { $0 == "," || $0.isNewline }).first?
+                .trimmingCharacters(in: .whitespaces).nilIfBlank {
+                labels.append(street)
+            }
+        }
+        if let name = name.nilIfBlank {
+            labels.append(name)
+            labels.append(L10n.format("sessionDetail.directionsTo %@", name))
+        }
+        var seen = Set<String>()
+        return labels.filter { seen.insert($0).inserted }
+    }
+
+    var inputLabels: [Text] { inputLabelStrings.map { Text($0) } }
+
+    var coordinate: CLLocationCoordinate2D? {
+        guard let latitude, let longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    func openInAppleMaps(openURL: OpenURLAction) {
+        if let coordinate {
+            let item = MKMapItem(location: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude), address: nil)
+            item.name = name
+            item.openInMaps()
+        } else if let query, let url = URL(string: "http://maps.apple.com/?q=\(query)") {
+            openURL(url)
+        }
+    }
+
+    private func openInGoogleMaps(openURL: OpenURLAction) {
+        let target: String
+        if let coordinate {
+            target = "\(coordinate.latitude),\(coordinate.longitude)"
+        } else if let query {
+            target = query
+        } else {
+            return
+        }
+        if let url = URL(string: "https://www.google.com/maps/search/?api=1&query=\(target)") { openURL(url) }
+    }
+
+    /// The name and address, URL-encoded, for when there are no coordinates.
+    private var query: String? {
+        let parts = [name, address].compactMap { $0 }.filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+        // `&`, `+`, `#` and `=` would end or split the query ("Smith & Co Arena").
+        return parts.joined(separator: ", ")
+            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+#=")))
+    }
+}
+
+/// The check-in step's place: its address, and a small map of it that opens
+/// Maps, with a menu to open it in Maps or copy the address — the web's
+/// strong check-in row.
+struct CheckInPlaceCard: View {
+    let place: SessionPlace
+
+    @Environment(\.openURL) private var openURL
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        // One card under the step's time: a small map on top, then a pin and
+        // the address with ⋯ (Open in Maps, Copy address). The card itself
+        // opens Maps — the web's `CheckInPlaceCard`.
+        VStack(alignment: .leading, spacing: 0) {
+            if let coordinate = place.coordinate {
+                Map(initialPosition: .camera(MapCamera(centerCoordinate: coordinate, distance: 900)), interactionModes: []) {
+                    Marker(place.name, coordinate: coordinate)
+                }
+                .allowsHitTesting(false)
+                .frame(height: 112)
+                .accessibilityHidden(true)
+            }
+            HStack(spacing: SessionsSpacing.sm) {
+                Image(systemName: "mappin.circle.fill")
+                    .foregroundStyle(brand.accentTextColor)
+                    .accessibilityHidden(true)
+                Text(place.address?.nilIfBlank ?? place.name)
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // The card's tap, spoken: "Directions to Studio A", then
+                    // the address. The ⋯ beside it stays its own button.
+                    .accessibilityLabel(Text(L10n.format("sessionDetail.directionsTo %@", place.name)))
+                    .accessibilityValue(Text(place.address?.nilIfBlank ?? ""))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint(Text(L10n.string("sessionDetail.openAppleMaps")))
+                    // Voice Control answers to what the card shows ("Tap 123
+                    // Harbour St"), and to the place's name and the spoken label.
+                    .accessibilityInputLabels(place.inputLabels)
+                    .accessibilityAction { place.openInAppleMaps(openURL: openURL) }
+                Menu {
+                    ForEach(place.fact(openURL: openURL).menu) { item in
+                        Button(action: item.action) { Label(item.title, systemImage: item.systemImage) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                        .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(L10n.string("sessionDetail.addressOptions"))
+            }
+            .padding(.leading, SessionsSpacing.md)
+            .frame(minHeight: 48)
+        }
+        .background(Color.primary.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture { place.openInAppleMaps(openURL: openURL) }
+        // A group, not a button: as one unnamed button around the ⋯ menu,
+        // VoiceOver read the card as "Button" with no name.
+        .accessibilityElement(children: .contain)
+    }
+}

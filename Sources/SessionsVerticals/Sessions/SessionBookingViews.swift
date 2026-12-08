@@ -1,0 +1,3379 @@
+import SwiftUI
+import SessionsLiveSurfaces
+import SessionsDesignSystem
+import SessionsModels
+
+// MARK: - Booking one session
+
+/// The "Your booking" sheet, stacked over the session: who is coming and
+/// where they sit, ticket types, the business's questions — and, when there
+/// is nothing to choose, how to pay. With choices to make, Continue stacks
+/// the checkout over it. The session's own details stay on the screen
+/// beneath, so this one leads with what is being booked: the class, the
+/// day, start to end, and the room.
+public struct SessionBookingView: View {
+    let sessionId: ID
+    let title: String
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sessionsAssetOrigin) private var assetOrigin
+    @State private var model: SessionBookingModel?
+    /// The first load has started; it runs once per page.
+    @State private var loadStarted = false
+    @State private var checkingOut = false
+    /// Told as soon as a place is booked, while this sheet still covers
+    /// whatever is beneath it, so that can be settled before this leaves.
+    private let onBooked: (() -> Void)?
+    /// Closes the sheet this is the root of; nil when it is pushed. A sheet
+    /// gets a close button until it books, then the confirmation's Done, and
+    /// the confirmation sizes the sheet to itself.
+    private let onClose: (() -> Void)?
+
+    public init(sessionId: ID, title: String, onBooked: (() -> Void)? = nil, onClose: (() -> Void)? = nil) {
+        self.sessionId = sessionId
+        self.title = title
+        self.onBooked = onBooked
+        self.onClose = onClose
+    }
+
+    /// The booking landed (or joined the waitlist): its outcome is the page.
+    private var showsOutcome: Bool {
+        guard let model else { return false }
+        return model.phase == .booked || model.phase.isWaitlisted
+    }
+
+    /// The booked or waitlisted sheet's bar, for VoiceOver only: the session.
+    private var outcomeBarTitle: String {
+        model?.detail?.title.nilIfBlank ?? title
+    }
+
+    public var body: some View {
+        Group {
+            if let model {
+                LoadingView(model.status, retry: { Task { await model.load() } }) { detail in
+                    // The outcome belongs to this sheet: a stacked checkout
+                    // closes on its own once the booking completes.
+                    if model.phase == .booked || model.phase.isWaitlisted {
+                        // The outcome's own Done, in the bar, is the way out.
+                        BookingOutcomeView(model: model, fitsSheet: onClose != nil) { dismiss() }
+                    } else {
+                        content(model, detail)
+                    }
+                } empty: {
+                    EmptyView()
+                } skeleton: {
+                    SessionBookingSkeleton()
+                }
+            } else {
+                SessionBookingSkeleton()
+            }
+        }
+        .background(brand.surfaceSecondaryBackground)
+        // The business's icon comes back host-relative, and a sheet doesn't
+        // inherit the origin the app sets on its tabs: without it the summary
+        // card's and the pass card's mark fell back to the name's initials.
+        .environment(\.sessionsAssetOrigin, assetOrigin ?? host.webOrigin)
+        // The step names itself in the bar; the summary card under it says
+        // what is being booked. The outcome draws its own heading under the
+        // cover, so its bar shows no title, but still carries the session's
+        // name: a sheet's bar with none, VoiceOver reads as SwiftUI's class
+        // name.
+        .navigationTitle(showsOutcome ? Text(verbatim: outcomeBarTitle) : Text(L10n.string("session.yourBooking")))
+        #if os(iOS)
+        .toolbar(removing: showsOutcome ? .title : nil)
+        .navigationBarTitleDisplayMode(.inline)
+        // Solid, so a long page doesn't scroll under the clock and back
+        // button; the confirmation's hero runs up under the bar instead.
+        .toolbarBackground(brand.surfaceSecondaryBackground, for: .navigationBar)
+        .toolbarBackground(showsOutcome ? .automatic : .visible, for: .navigationBar)
+        #endif
+        .toolbar {
+            if let onClose, !showsOutcome {
+                SessionsCloseToolbarItem(action: onClose)
+            }
+        }
+        // Made on appear, not only in the task, so a kept answer draws on
+        // the first frame rather than after a skeleton.
+        .onAppear { if model == nil { model = SessionBookingModel(host: host, sessionId: sessionId) } }
+        .task {
+            // Loads once, as before the model was made on appear: coming
+            // back from checkout keeps the page as it stands.
+            guard !loadStarted else { return }
+            loadStarted = true
+            let model = self.model ?? SessionBookingModel(host: host, sessionId: sessionId)
+            self.model = model
+            await model.load()
+        }
+        .onDisappear {
+            if !checkingOut { model?.releaseHolds() }
+        }
+        .onChange(of: model?.phase) { _, phase in
+            if phase == .booked || phase?.isWaitlisted == true { onBooked?() }
+            // Booked: on the Lock Screen until it starts, and on the widgets.
+            if phase == .booked, let model, var next = model.nextBooking {
+                #if os(iOS)
+                next.accentHex = brand.accentHex
+                next.accentOnHex = brand.accentOnHex
+                BookingLiveActivity.booked(next)
+                #endif
+            }
+        }
+        // The confirmation code arrives a beat after the booking lands.
+        .onChange(of: model?.confirmationCode) { _, code in
+            guard code != nil, model?.phase == .booked, var next = model?.nextBooking else { return }
+            #if os(iOS)
+            next.accentHex = brand.accentHex
+            next.accentOnHex = brand.accentOnHex
+            BookingLiveActivity.booked(next)
+            #endif
+        }
+        .sheet(isPresented: $checkingOut, onDismiss: {
+            guard let model else { return }
+            Task { await model.load() }
+        }) {
+            if let model {
+                // A sheet doesn't inherit the brand's colour scheme; pass it on.
+                SessionCheckoutSheet(model: model)
+                    .environment(host)
+                    .environment(\.sessionsAssetOrigin, assetOrigin ?? host.webOrigin)
+                    .brandedSheet(brand)
+            }
+        }
+    }
+
+    /// An activity's image URLs are host-relative; resolve them on the app's origin.
+    private func absolutePoster(_ detail: BookableSession) -> URL? {
+        detail.posterURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+    }
+
+    @ViewBuilder
+    private func content(_ model: SessionBookingModel, _ detail: BookableSession) -> some View {
+        ScrollViewReader { proxy in
+        ScrollView {
+            VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                // The step leads with what it books, as one card — who runs
+                // it, when start to end, where — under the bar's "Your
+                // booking", so the stacked sheets never read the class twice.
+                VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                    // A production's poster leads; a class leads with who
+                    // runs it, never its photo (the web's `resolveSessionPoster`).
+                    BookingSummaryCard(detail: detail, posterURL: detail.isPerformance ? absolutePoster(detail) : nil)
+                    // "Few left" and "20+" in one row, the photo-ID line
+                    // under them both.
+                    AdmissionAgeFact(detail.admissionAge) {
+                        AvailabilityTag(
+                            availability: detail.availability,
+                            waitlistEnabled: detail.waitlistEnabled,
+                            hasOwnPlace: model.hasOwnPlace
+                        )
+                    }
+                }
+
+                if detail.myBookingStatus == "waitlisted" {
+                    Label(
+                        detail.showsWaitlistPosition
+                            ? detail.myWaitlistPosition.map { String(format: L10n.string("session.waitlist.position %lld"), $0) } ?? L10n.string("session.waitlist.onIt")
+                            : L10n.string("session.waitlist.onIt"),
+                        systemImage: "hourglass"
+                    )
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(brand.accentTextColor)
+                } else if detail.myBookingStatus == "offered" {
+                    Label(L10n.string("session.waitlist.offered"), systemImage: "sparkles")
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(brand.accentTextColor)
+                } else if let admissions = detail.bookedAdmissions, !detail.isTicketed {
+                    Label(L10n.string("session.booked"), systemImage: "checkmark.circle.fill")
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(brand.accentTextColor)
+                        .accessibilityValue(ticketsLabel(admissions))
+                } else if let admissions = detail.bookedAdmissions {
+                    Label(
+                        detail.bookedSeat.map { String(format: L10n.string("showtimes.youHaveSeat %@ %@"), ticketsLabel(admissions), $0) }
+                            ?? String(format: L10n.string("showtimes.youHave %@"), ticketsLabel(admissions)),
+                        systemImage: "ticket.fill"
+                    )
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(brand.accentTextColor)
+                }
+
+                if detail.soldOut && detail.waitlistEnabled && model.joinsWaitlist {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                        Label(L10n.string("session.waitlist.full"), systemImage: "person.3.sequence.fill")
+                            .font(SessionsTypography.rowTitleStrong)
+                        Text(detail.waitlistAutomatic
+                            ? L10n.string("session.waitlist.hint.automatic")
+                            : L10n.string("session.waitlist.hint"))
+                            .font(SessionsTypography.rowSubtitle)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .sessionsCardSurface(padding: SessionsSpacing.md)
+                } else if detail.soldOut && !detail.waitlistEnabled {
+                    notice(L10n.string("showtimes.soldOut"), systemImage: "xmark.circle")
+                } else if !detail.registrationOpen {
+                    notice(L10n.string("showtimes.notOnSale"), systemImage: "clock")
+                }
+
+                if let place = model.waitingRoom, model.inWaitingRoom {
+                    WaitingRoomCard(place: place)
+                } else if model.inWaitingRoom {
+                    WaitingRoomCard(place: .joining)
+                } else {
+                    if let deadline = model.admissionDeadline {
+                        Text(String(format: L10n.string("waitingRoom.admitted %@"), deadline.formatted(date: .omitted, time: .shortened)))
+                            .font(SessionsTypography.rowTitleStrong)
+                    }
+                    let showsSeats = !detail.sections.isEmpty && !detail.soldOut && !model.joinsWaitlist
+                    // Seat-driven, the map comes first and the steppers
+                    // count its seats, as on the web.
+                    if showsSeats, model.seatDriven {
+                        SeatPicker(model: model, detail: detail)
+                    }
+                    if !detail.ticketTypes.isEmpty {
+                        TicketPicker(model: model)
+                    }
+                    // Not under the checkout: a renewal that found fewer left
+                    // is said there, and this waits for the way back. Not a
+                    // second "sold out" beside the session's own notice, nor
+                    // beside Join waitlist.
+                    if let left = model.placeHold.refusedPlacesLeft, !checkingOut,
+                       left > 0 || !detail.soldOut, !model.joinsWaitlist {
+                        PlaceHoldRefusal(model: model, detail: detail, left: left)
+                            .id(PlaceHoldRefusal.anchor)
+                    }
+
+                    if showsSeats, !model.seatDriven {
+                        SeatPicker(model: model, detail: detail)
+                    }
+
+                    if showsCheckout(model, detail) {
+                        if model.showsPartyList {
+                            BookingPartyList(model: model, detail: detail)
+                        }
+                        // The party list's first row carries the You / Guest
+                        // switch, and a guest's details sit on their row. A
+                        // child the viewer manages is picked here, beside it,
+                        // as Android and the web's "Who are you registering?" do.
+                        if !model.showsPartyList || !detail.familyMembers.isEmpty,
+                           model.attendeeOptions.count > 1 || model.attendee != .myself {
+                            AttendeePicker(model: model, detail: detail)
+                        }
+                        if !model.form.visibleBlocks.isEmpty {
+                            RegistrationFormView(form: model.form, businessName: detail.businessName)
+                        }
+                    }
+
+                    // Nothing to choose: how to pay sits on this sheet too.
+                    if paysInline(model, detail) {
+                        CheckoutPaymentFields(model: model)
+                        if !model.joinsWaitlist, model.spendingCreditId == nil, model.amountDue > 0 || model.buyingPass != nil {
+                            BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
+                        }
+                    } else if showsCheckout(model, detail), model.hasBookingChoices,
+                              !model.joinsWaitlist, model.amountDue > 0 {
+                        // Choices first, then what they come to: the same
+                        // summary Pay will show, so Continue never leads to
+                        // a surprise.
+                        BookingPaymentSummary(model: model, detail: detail)
+                    }
+                }
+
+                if let description = detail.description {
+                    Text(description)
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+
+                // What a one-night event has no other screen for: its trailer
+                // and who performs, under the description as on the web's sheet.
+                if let trailer = detail.trailer {
+                    TrailerTile(link: trailer, posterURL: absolutePoster(detail))
+                }
+                if let lineup = detail.lineup {
+                    LineupSection(lineup: lineup, origin: host.webOrigin)
+                }
+            }
+            .padding()
+            .sessionsAnimation(value: model.placeHold.refusedPlacesLeft)
+            .sessionsAnimation(value: model.showsPartyList)
+            .dismissesKeyboardOnTap()
+        }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
+        // Continue sits in the bar below; its refusal may be above the fold.
+        .onChange(of: model.placeHold.refusedPlacesLeft) { _, left in
+            guard left != nil else { return }
+            withAnimation { proxy.scrollTo(PlaceHoldRefusal.anchor, anchor: .center) }
+        }
+        }
+        .refreshable { await model.load() }
+        // A sellout on-sale: wait in the session's line before picking. Ends
+        // when the buyer is admitted or leaves the screen.
+        .task(id: model.inWaitingRoom) {
+            if model.inWaitingRoom { await model.waitInLine() }
+        }
+        // The line's milestones, said once each: never on every poll.
+        .onChange(of: model.admissionDeadline) { _, deadline in
+            guard let deadline else { return }
+            AccessibilityNotification.Announcement(
+                String(format: L10n.string("waitingRoom.admitted %@"), deadline.formatted(date: .omitted, time: .shortened))
+            ).post()
+        }
+        // Paying here holds a capped session's places as the payment opens,
+        // as Continue does on the way to a stacked checkout.
+        // A guest joining or leaving holds again for the whole party.
+        .task(id: InlineHoldKey(paysInline: paysInline(model, detail), places: model.placesCount)) {
+            if paysInline(model, detail) { await model.holdPlacesForInlinePay() }
+        }
+        // Paying here: the pay bar, whose total raises the order summary
+        // out of it as a tray over the dimmed sheet.
+        .sessionsSummaryTray(
+            isPresented: Binding(get: { model.showsOrderSummary }, set: { model.showsOrderSummary = $0 }),
+            isBarShown: paysInline(model, detail),
+            isEnabled: !model.joinsWaitlist,
+            trayLabel: L10n.string("booking.orderSummary")
+        ) {
+            BookingPaymentSummary(model: model, detail: detail)
+        } bar: {
+            CheckoutPayBar(model: model, step: (steps: 1, current: 0), close: { dismiss() }, changeOrder: { model.changeOrder() })
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !paysInline(model, detail), showsCheckout(model, detail) {
+                let showsMeter = model.hasBookingChoices || model.placeHold.holding
+                SessionsActionBar(showsHairline: !showsMeter) {
+                    // A class's summary, right above, already ends in the
+                    // total; saying it again under it reads as a second sum.
+                    if !detail.ticketTypes.isEmpty || !model.hasBookingChoices || model.joinsWaitlist || model.amountDue <= 0 {
+                        SessionsSummaryRow(
+                            // "2 spots" when a pass counts them; "Total" over a money amount.
+                            detail.ticketTypes.isEmpty
+                                ? (model.creditTotal(money: host.money) != nil ? detail.placeCountLabel(model.placesCount) : L10n.string("booking.total"))
+                                : detail.placeCountLabel(model.tickets.partySize),
+                            // A class: the amount due the summary above
+                            // totals, so the two never disagree. Tickets: the
+                            // picker's own list-price total, never the
+                            // checkout's taxed quote, which outlives it.
+                            // Nothing picked yet isn't "Free".
+                            // Places a pass pays for are credits, never a dollar figure.
+                            value: detail.ticketTypes.isEmpty
+                                ? model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)
+                                : host.money(model.tickets.partySize == 0 ? 0 : model.pickerTotal),
+                            emphasis: .total
+                        )
+                    }
+                } action: {
+                    // Signed out, Continue signs the viewer in first, reloads
+                    // the session as them (their own place, attendee options,
+                    // passes) and then opens the checkout — picks and held
+                    // seats survive the reload.
+                    Button {
+                        // A guest at a business that takes them checks out
+                        // with their details instead of signing in.
+                        if host.isSignedIn || model.guest != nil {
+                            continueToCheckout(model)
+                        } else {
+                            host.requestSignIn(for: .book(detail.title, on: detail.startAt, with: detail.businessName)) {
+                                Task {
+                                    await model.load()
+                                    // Judge the *reloaded* session: signed in,
+                                    // the viewer may already hold their place
+                                    // (a self-only session then offers no
+                                    // attendee, and the bar disappears).
+                                    // With nothing to choose, the payment is
+                                    // now on this sheet, under their thumb.
+                                    guard let fresh = model.detail,
+                                          showsCheckout(model, fresh),
+                                          model.hasBookingChoices,
+                                          continueEnabled(model, fresh) else { return }
+                                    continueToCheckout(model)
+                                }
+                            }
+                        }
+                    } label: {
+                        Text(BookableSession.primaryActionLabel(
+                            inWaitingRoom: model.inWaitingRoom,
+                            joinsWaitlist: model.joinsWaitlist
+                        ))
+                    }
+                    // Places on a capped session are held before checkout
+                    // opens; say so while it's in flight instead of sitting
+                    // dead and grey.
+                    .buttonStyle(.sessions(.primary, isLoading: model.placeHold.holding))
+                    .disabled(model.inWaitingRoom || !continueEnabled(model, detail))
+                }
+                .overlay(alignment: .top) {
+                    if showsMeter {
+                        BookingStepMeter(model: model, steps: model.bookingSteps, current: 0)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether the bottom bar offers a checkout at all: registration open, a
+    /// place (or the waitlist) left, and someone the viewer can book for.
+    private func showsCheckout(_ model: SessionBookingModel, _ detail: BookableSession) -> Bool {
+        detail.registrationOpen && (!detail.soldOut || detail.waitlistEnabled) && !model.attendeeOptions.isEmpty
+    }
+
+    private func continueEnabled(_ model: SessionBookingModel, _ detail: BookableSession) -> Bool {
+        if !detail.ticketTypes.isEmpty && model.tickets.partySize == 0 { return false }
+        // Not the place hold: Continue spins at full strength while it is
+        // in flight, and the model ignores a second tap.
+        return model.seatReady && model.choicesReady && !model.isHolding
+    }
+
+    /// The booking has nothing to choose, so this sheet holds the payment
+    /// rather than stacking a checkout over it — once the viewer can pay:
+    /// signed in, or a guest at a business that takes them.
+    private func paysInline(_ model: SessionBookingModel, _ detail: BookableSession) -> Bool {
+        showsCheckout(model, detail) && !model.hasBookingChoices && !model.inWaitingRoom
+            && (host.isSignedIn || model.guest != nil)
+    }
+
+    /// Holds the places first on a capped session; a refusal keeps the buyer
+    /// here with what is left.
+    private func continueToCheckout(_ model: SessionBookingModel) {
+        Task {
+            if await model.continueToCheckout() { checkingOut = true }
+        }
+    }
+
+    private func notice(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(SessionsTypography.rowTitleStrong)
+            .foregroundStyle(Color.sessionsSubduedText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sessionsCardSurface(padding: SessionsSpacing.md)
+    }
+}
+
+/// The buyer's place in a sellout on-sale's waiting room, where the ticket
+/// picker will be once their turn comes — the web's queue screen.
+struct WaitingRoomCard: View {
+    let place: WaitingRoomPlace
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        HStack(alignment: .top, spacing: SessionsSpacing.md) {
+            Group {
+                if case .waiting(let position, _) = place {
+                    Text(position, format: .number)
+                        .font(SessionsTypography.rowTitleStrong.monospacedDigit())
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(1)
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(width: 52, height: 52)
+            .foregroundStyle(brand.accentTextColor)
+            .background(brand.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: brand.radii.nested.md, style: .continuous))
+
+            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                Text(title).font(SessionsTypography.rowTitleStrong)
+                if case .waiting(let position, let seconds) = place {
+                    // One line of facts, as the web row has: who is ahead, how long.
+                    Text("\(position <= 1 ? L10n.string("waitingRoom.next") : L10n.string("waitingRoom.ahead \(position - 1)")) · \(waitLabel(seconds))")
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                Text(L10n.string("waitingRoom.body"))
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, SessionsSpacing.xs)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sessionsCardSurface(padding: SessionsSpacing.md)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var title: String {
+        if case .waiting = place { return L10n.string("waitingRoom.heading") }
+        return L10n.string("waitingRoom.joining")
+    }
+
+    private func waitLabel(_ seconds: Int) -> String {
+        let minutes = Int((Double(seconds) / 60).rounded(.up))
+        return minutes <= 1
+            ? L10n.string("waitingRoom.waitUnderMinute")
+            : L10n.string("waitingRoom.waitMinutes \(minutes)")
+    }
+}
+
+/// "Few left" / "1 left" / "Sold out" / "Waitlist", as the web's session tags
+/// read. Renders nothing for a session with room to spare.
+public struct AvailabilityTag: View {
+    let availability: SessionAvailability?
+    let waitlistEnabled: Bool
+    let hasOwnPlace: Bool
+
+    @Environment(\.brandTheme) private var brand
+
+    public init(availability: SessionAvailability?, waitlistEnabled: Bool, hasOwnPlace: Bool) {
+        self.availability = availability
+        self.waitlistEnabled = waitlistEnabled
+        self.hasOwnPlace = hasOwnPlace
+    }
+
+    /// From the wire value of `Session.availability`.
+    public init(availability: String?, waitlistEnabled: Bool, hasOwnPlace: Bool) {
+        self.init(
+            availability: availability.flatMap(SessionAvailability.init(rawValue:)),
+            waitlistEnabled: waitlistEnabled,
+            hasOwnPlace: hasOwnPlace
+        )
+    }
+
+    static func label(availability: SessionAvailability?, waitlistEnabled: Bool, hasOwnPlace: Bool) -> String? {
+        switch availability {
+        case .soldOut:
+            return waitlistEnabled && !hasOwnPlace ? L10n.string("session.tag.waitlist") : L10n.string("showtimes.soldOut")
+        case .lastSpot: return L10n.string("session.tag.lastSpot")
+        case .fewLeft: return L10n.string("session.tag.fewLeft")
+        case .open, nil: return nil
+        }
+    }
+
+    public var body: some View {
+        if let label = Self.label(availability: availability, waitlistEnabled: waitlistEnabled, hasOwnPlace: hasOwnPlace) {
+            TagLabel(label, strong: availability == .soldOut || availability == .lastSpot)
+        }
+    }
+}
+
+/// The availability tag's pill, for any short state beside a name — a session's
+/// "Few left", a ticket type's "2 left" or "Sold out".
+struct TagLabel: View {
+    let text: String
+    let strong: Bool
+
+    @Environment(\.brandTheme) private var brand
+
+    init(_ text: String, strong: Bool) {
+        self.text = text
+        self.strong = strong
+    }
+
+    var body: some View {
+        Text(text)
+            .font(SessionsTypography.caption.weight(strong ? .bold : .semibold))
+            .padding(.horizontal, SessionsSpacing.sm)
+            .padding(.vertical, 2)
+            .foregroundStyle(brand.accentTextColor)
+            .background(brand.accentColor.opacity(strong ? 0.2 : 0.1), in: brand.radii.roundShape)
+    }
+}
+
+/// A ticket type's price line on the picker: the all-in price alone. On a
+/// group rate, what a set costs and each ticket in it (the stepper adds a
+/// whole set). The fee inside it is ``ticketFeeLine(_:money:)``'s own line.
+func ticketPriceLine(
+    _ type: TicketType,
+    money: (Int) -> String,
+    moneyOrFree: (Int) -> String
+) -> String {
+    type.soldInSets
+        ? String(
+            format: L10n.string("showtimes.groupPrice %@ %lld %@"),
+            money(type.setPrice), type.quantityStep, money(type.unitPrice)
+        )
+        : moneyOrFree(type.unitPrice)
+}
+
+/// The subdued line under a ticket type's price saying what part of it is a
+/// fee — "Includes $2.50 booking fee". The fee is charged per ticket, so a
+/// group rate (priced per set) says "each".
+func ticketFeeLine(_ type: TicketType, money: (Int) -> String) -> String? {
+    guard type.feeAmount > 0 else { return nil }
+    let name = feeNameInSentence(type.feeName ?? L10n.string("session.ticketFee"))
+    return String(
+        format: L10n.string(type.soldInSets ? "showtimes.includesFeeEach %@ %@" : "showtimes.includesFee %@ %@"),
+        money(type.feeAmount), name
+    )
+}
+
+/// A fee's name inside a sentence: "Booking fee" reads "booking fee", while a
+/// name that opens on an acronym ("HST", "GST levy") keeps its capitals.
+func feeNameInSentence(_ name: String) -> String {
+    let letters = name.prefix { !$0.isWhitespace }.filter(\.isLetter)
+    guard let first = name.first, !(letters.count >= 2 && letters.allSatisfy(\.isUppercase)) else { return name }
+    return first.lowercased() + name.dropFirst()
+}
+
+func ticketsLabel(_ count: Int) -> String {
+    L10n.string("showtimes.tickets \(count)")
+}
+
+/// A seat as VoiceOver reads it: a wheelchair space and a companion seat
+/// sold with one say so, as the web map's labels do.
+func seatAccessibilityLabel(_ seat: Seat) -> String {
+    switch seat.state {
+    case .owned:
+        return String(format: L10n.string("showtimes.seatYours %@"), seat.label)
+    case .withheld where seat.free && seat.isPairedCompanion:
+        return String(format: L10n.string("showtimes.companionNotForSale %@"), seat.label)
+    case .withheld:
+        return String(format: L10n.string("showtimes.seatWithheld %@"), seat.label)
+    case .unavailable:
+        return String(format: L10n.string("showtimes.seatUnavailable %@"), seat.label)
+    case .available, .selected:
+        break
+    }
+    if let space = seat.pairedSpaceLabel {
+        return String(format: L10n.string("showtimes.companionPaired %@ %@"), seat.label, space)
+    }
+    if seat.wheelchair {
+        return String(format: L10n.string("showtimes.wheelchairSpace %@"), seat.label)
+    }
+    return String(format: L10n.string("showtimes.seat %@"), seat.label)
+}
+
+/// "Seat E11", or "Seats W1, C1" for a wheelchair space and its companion. A
+/// class's places are spots: "Spots 18 and 27".
+func seatsLabel(_ labels: [String], spots: Bool = false) -> String? {
+    switch labels.count {
+    case 0: nil
+    case 1: String(format: L10n.string(spots ? "showtimes.spot %@" : "showtimes.seat %@"), labels[0])
+    default:
+        // A class's spots read in number order, however the party picked them.
+        String(
+            format: L10n.string(spots ? "showtimes.spots %@" : "showtimes.seats %@"),
+            (spots ? labels.sorted { $0.localizedStandardCompare($1) == .orderedAscending } : labels)
+                .formatted(.list(type: .and, width: .narrow))
+        )
+    }
+}
+
+/// Quantity steppers per ticket type, capped the way the web caps them.
+private struct TicketPicker: View {
+    @Bindable var model: SessionBookingModel
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            // Only a performance says tickets: a class selling Member and
+            // Drop-in lists its prices.
+            SectionHeader(BookableSession.pricesHeading(saysTickets: model.detail?.saysTicketsForPlaces ?? true))
+            VStack(spacing: 0) {
+                // Closed types the business keeps listed sit in their place,
+                // with their price and no stepper.
+                ForEach(model.tickets.rows) { type in
+                    row(type)
+                    if type.id != model.tickets.rows.last?.id { Divider() }
+                }
+            }
+            .sessionsCardSurface(padding: SessionsSpacing.md)
+        }
+    }
+
+    private func row(_ type: TicketType) -> some View {
+        let quantity = model.tickets.quantity(type)
+        let ceiling = model.tickets.ceiling(type)
+        return HStack(spacing: SessionsSpacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                // How many are left, and that none are, is the type's state: a
+                // tag on the name, as the web picker shows it. A per-order cap
+                // is a rule and keeps its line below.
+                HStack(spacing: SessionsSpacing.sm) {
+                    // A closed tier reads as greyed out: its name and price
+                    // muted, beside the Sold out / Sales ended tag.
+                    Text(type.name).font(SessionsTypography.rowTitleStrong)
+                        .foregroundStyle(type.closed == nil ? Color.primary : Color.sessionsSubduedText)
+                    switch model.tickets.note(type) {
+                    case .some(let note) where note == .soldOut || note == .ended:
+                        TagLabel(noteText(note), strong: true)
+                    case .some(.left(let count)):
+                        TagLabel(noteText(.left(count)), strong: false)
+                    default:
+                        EmptyView()
+                    }
+                }
+                Text(priceText(type))
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(type.closed == nil ? Color.primary : Color.sessionsSubduedText)
+                if let fee = ticketFeeLine(type, money: host.money) {
+                    Text(fee)
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                if type.closed == nil, let description = type.description {
+                    Text(description)
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                if case .max(let count) = model.tickets.note(type) {
+                    Text(noteText(.max(count)))
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+            }
+            Spacer(minLength: 0)
+            if type.closed == nil {
+                stepper(type, quantity: quantity, ceiling: ceiling)
+            }
+        }
+        .padding(.vertical, SessionsSpacing.sm)
+    }
+
+    private func priceText(_ type: TicketType) -> String {
+        ticketPriceLine(type, money: host.money, moneyOrFree: host.moneyOrFree)
+    }
+
+    @ViewBuilder
+    private func stepper(_ type: TicketType, quantity: Int, ceiling: Int) -> some View {
+        // Still while Continue holds: the hold answers the count it asked for.
+        // Seat-driven, + picks a seat beside the party and − lets the
+        // one at its edge go.
+        stepButton("minus", enabled: quantity > 0 && !model.placeHold.holding && !model.isHolding) {
+            if model.seatDriven {
+                Task { await model.removeSeatTicket(type) }
+            } else {
+                model.tickets.decrement(type)
+            }
+        }
+            .accessibilityLabel(type.quantityStep > 1
+                ? String(format: L10n.string("showtimes.removeSet %lld %@"), type.quantityStep, type.name)
+                : String(format: L10n.string("showtimes.remove %@"), type.name))
+        Text("\(quantity)")
+            .font(SessionsTypography.rowTitleStrong.monospacedDigit())
+            .frame(minWidth: 24)
+            .accessibilityLabel(String(format: L10n.string("showtimes.quantity %@ %lld"), type.name, quantity))
+        stepButton("plus", enabled: quantity < ceiling && !model.placeHold.holding && (!model.seatDriven || model.canAddSeatTicket)) {
+            if model.seatDriven {
+                Task { await model.addSeatTicket(type) }
+            } else {
+                model.tickets.increment(type)
+            }
+        }
+            .accessibilityLabel(type.quantityStep > 1
+                ? String(format: L10n.string("showtimes.addSet %lld %@"), type.quantityStep, type.name)
+                : String(format: L10n.string("showtimes.add %@"), type.name))
+    }
+
+    private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(width: 36, height: 36)
+                .foregroundStyle(enabled ? brand.accentTextColor : Color.sessionsSubduedText)
+                .background(brand.radii.roundShape.fill(brand.accentColor.opacity(enabled ? 0.12 : 0.05)))
+                // Drawn at 36pt, tapped at 44pt.
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
+
+    private func noteText(_ note: TicketSelection.Note) -> String {
+        switch note {
+        case .soldOut: L10n.string("showtimes.soldOut")
+        case .ended: L10n.string("showtimes.salesEnded")
+        case .left(let count): String(format: L10n.string("booking.left %lld"), count)
+        case .max(let count): String(format: L10n.string("showtimes.maxPerOrder %lld"), count)
+        }
+    }
+}
+
+/// Section list, then the chosen section's seats.
+struct SeatPicker: View {
+    @Bindable var model: SessionBookingModel
+    let detail: BookableSession
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            // A multi-seat pick has its own sheet, titled "Choose seats".
+            if !model.picksMany {
+                // A theatre's seats, a studio's spots.
+                SectionHeader(model.seatDriven || model.showsPartyList
+                    ? BookableSession.chooseSeatsHeading(many: true, saysTickets: detail.saysTicketsForPlaces)
+                    : detail.requiresSeat
+                        ? BookableSession.chooseSeatsHeading(many: false, saysTickets: detail.saysTicketsForPlaces)
+                        : L10n.string("showtimes.seating"))
+            }
+            if !detail.opensSectionFirst {
+                seats(nil)
+                if detail.sections.count > 1 {
+                    // Under the whole house, each section's availability and price.
+                    VStack(spacing: 0) {
+                        ForEach(detail.sections) { section in
+                            sectionRow(section, interactive: false)
+                            if section.id != detail.sections.last?.id { Divider() }
+                        }
+                    }
+                    .sessionsCardSurface(padding: SessionsSpacing.md)
+                }
+            } else if let section = model.selectedSection {
+                if detail.sections.count > 1 {
+                    Button {
+                        model.showAllSections()
+                    } label: {
+                        Label(L10n.string("showtimes.allSections"), systemImage: "chevron.left")
+                            .font(SessionsTypography.rowSubtitle)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(brand.accentTextColor)
+                }
+                seats(section)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(detail.sections) { section in
+                        sectionRow(section)
+                        if section.id != detail.sections.last?.id { Divider() }
+                    }
+                }
+                .sessionsCardSurface(padding: SessionsSpacing.md)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sectionRow(_ section: SeatSection, interactive: Bool = true) -> some View {
+        if interactive {
+            Button {
+                Task { await model.selectSection(section.id) }
+            } label: {
+                sectionRowContent(section, interactive: true)
+            }
+            .buttonStyle(.plain)
+            .disabled(!(section.assigned && section.available > 0))
+        } else {
+            sectionRowContent(section, interactive: false)
+        }
+    }
+
+    /// General admission, sold out, or a small count of what is left — a
+    /// section never says "211 of 300 available" (``RemainingCount``).
+    private func sectionCaption(_ section: SeatSection) -> String? {
+        guard section.assigned else { return L10n.string("showtimes.generalAdmission") }
+        if section.available <= 0 { return L10n.string("showtimes.soldOut") }
+        guard RemainingCount.isShown(section.available, capacity: section.total) else { return nil }
+        return String(format: L10n.string("showtimes.sectionAvailable %lld %lld"), section.available, section.total)
+    }
+
+    private func sectionRowContent(_ section: SeatSection, interactive: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(section.name).font(SessionsTypography.rowTitleStrong)
+                if let caption = sectionCaption(section) {
+                    Text(caption)
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+            }
+            Spacer()
+            if let label = section.priceLabel ?? section.priceCents.map(host.money) {
+                Text(label).font(SessionsTypography.rowSubtitle)
+            }
+            if interactive, section.assigned {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.sessionsSubduedText)
+            }
+        }
+        .padding(.vertical, SessionsSpacing.sm)
+        .opacity(section.assigned && section.available == 0 ? 0.5 : 1)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func seats(_ section: SeatSection?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // The party list under the map says whose each seat is; chips
+            // above it would list the same seats a second time.
+            if detail.requiresSeat, !model.picksMany, !model.showsPartyList {
+                SeatSelectionBar(model: model)
+                    .padding(SessionsSpacing.md)
+            }
+            Group {
+                switch model.seatsLoad {
+                case .loading:
+                    // The seat map's own minimum footprint, so the legend
+                    // doesn't jump when the map arrives.
+                    SkeletonView(cornerRadius: \.card)
+                        .frame(maxWidth: .infinity, minHeight: 160, maxHeight: 160)
+                        .accessibilityLabel(L10n.string("common.loading"))
+                case .failed:
+                    // Never an empty room with nothing to pick: the seats
+                    // didn't come, so say so and offer them again.
+                    SessionsErrorState(retry: { Task { await model.retrySeats() } })
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                case .loaded:
+                    SeatMapView(model: model)
+                }
+            }
+            .padding(SessionsSpacing.md)
+            // The map's own ground: a faint accent wash across the card.
+            .background(brand.accentColor.opacity(0.05))
+            .sessionsAnimation(value: model.seatsLoad)
+            VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                if model.seatsLoad == .loaded {
+                    SeatLegend(showsWithheld: model.layout.contains { $0.state == .withheld }, stage: model.seatStage)
+                }
+                // No "tap the seats" over a map that failed to load.
+                if model.picksMany, model.seatsLoad != .failed {
+                    // Every seat picked, in the order they were tapped.
+                    Text(model.pickedSeats.isEmpty
+                        ? L10n.string("manage.update.pickSubheading", table: .bookings)
+                        : model.pickedSeats.count == 1
+                            ? String(format: L10n.string("showtimes.seat %@"), model.pickedSeats[0].label)
+                            : String(format: L10n.string("manage.update.seatsPicked %@", table: .bookings), model.pickedSeats.map(\.label).formatted(.list(type: .and))))
+                        .font(model.pickedSeats.isEmpty ? SessionsTypography.caption : SessionsTypography.rowTitleStrong)
+                        .foregroundStyle(model.pickedSeats.isEmpty ? Color.sessionsSubduedText : brand.surfacePrimaryText)
+                }
+                if model.seatsStillNeeded > 0, !model.heldSeatIds.isEmpty {
+                    // More tickets than seats: checkout seats every ticket, so
+                    // say what holds the button back.
+                    Text(L10n.string("showtimes.seatsToPick \(model.seatsStillNeeded)"))
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                if let message = model.seatMessage {
+                    SessionsInlineError(message)
+                }
+            }
+            .padding(SessionsSpacing.md)
+        }
+        .sessionsAnimation(value: model.seatMessage)
+        // The map's wash runs edge to edge, inside the card's corners.
+        .clipShape(RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+        .sessionsCardSurface(padding: 0)
+    }
+}
+
+/// Above the map, as on the web: a chip for each picked seat in seat order
+/// (its × lets that seat go), and Clear.
+struct SeatSelectionBar: View {
+    let model: SessionBookingModel
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        let picked = model.pickedSeats.sorted { ($0.rowLabel, $0.x) < ($1.rowLabel, $1.x) }
+        HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
+            if picked.isEmpty {
+                Text(L10n.string("showtimes.nothingPicked"))
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                Spacer(minLength: 0)
+            } else {
+                FlowLayout(spacing: SessionsSpacing.xs) {
+                    ForEach(picked) { seat in
+                        chip(seat)
+                    }
+                }
+                Spacer(minLength: 0)
+                Button(L10n.string("showtimes.clearSelection")) {
+                    Task { await model.clearSeats() }
+                }
+                .font(SessionsTypography.rowSubtitle)
+                .foregroundStyle(brand.accentTextColor)
+                .buttonStyle(.plain)
+                .disabled(model.isHolding)
+            }
+        }
+        .sessionsAnimation(value: picked.map(\.bareId))
+    }
+
+    private func chip(_ seat: Seat) -> some View {
+        HStack(spacing: SessionsSpacing.xs) {
+            Text(seat.label)
+                .font(SessionsTypography.rowTitleStrong.monospacedDigit())
+            Button {
+                Task { await model.toggleSeat(seat) }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    // A tap target bigger than the glyph.
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isHolding)
+            .accessibilityLabel(String(format: L10n.string("showtimes.remove %@"), seat.label))
+        }
+        .padding(.leading, SessionsSpacing.sm)
+        .background(brand.accentColor.opacity(0.14), in: brand.radii.roundShape)
+    }
+}
+
+/// The section's seats drawn at their coordinates, with the stage or screen.
+/// Dense sections scroll sideways rather than shrinking seats past a tap target.
+struct SeatMapView: View {
+    let model: SessionBookingModel
+
+    @Environment(\.brandTheme) private var brand
+    @State private var width: CGFloat = 320
+
+    /// Big enough for the seat's number to read, small enough that a
+    /// phone-width house of a dozen seats a row fits without scrolling.
+    private let minimumSeat: CGFloat = 16
+
+    /// Seats drawn a little fuller than the layout's spacing radius, as the
+    /// web's dots nearly touch: the numbers get room without the house
+    /// outgrowing the card.
+    private var seatRadius: Double { model.layoutRadius * 1.15 }
+
+    var body: some View {
+        let geometry = layoutGeometry()
+        ScrollView(.horizontal, showsIndicators: false) {
+            Canvas { context, _ in
+                draw(in: &context, geometry: geometry)
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .contentShape(Rectangle())
+            .onTapGesture(coordinateSpace: .local) { location in
+                guard let seat = seat(at: location, geometry: geometry) else { return }
+                Task { await model.toggleSeat(seat) }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(L10n.string("showtimes.seatMap"))
+            .accessibilityValue(SpotMapMarking.spokenNames(
+                model.seatMarkings,
+                stage: model.seatStage?.labelDisplay == "none" ? model.seatStage?.label : nil
+            ))
+            .accessibilityChildren {
+                // Every seat, so a VoiceOver user finds the ones they can't
+                // pick too, and hears why — as the web map reads them.
+                ForEach(model.layout) { seat in
+                    if seat.state == .available || seat.state == .selected {
+                        Button(seatAccessibilityLabel(seat)) {
+                            Task { await model.toggleSeat(seat) }
+                        }
+                        .accessibilityAddTraits(seat.state == .selected ? .isSelected : [])
+                    } else {
+                        Text(seatAccessibilityLabel(seat))
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private struct Geometry {
+        var origin: (x: Double, y: Double)
+        var scale: Double
+        var size: CGSize
+        /// Drawn a quarter turned to fit (``SpotMapTurn``): a tall thin room
+        /// across the phone instead of down it.
+        var turned = false
+    }
+
+    /// The box the map is fitted to when deciding to turn it: the picker has
+    /// no fixed height, so a room is weighed against a box a little wider
+    /// than deep — a tall thin studio turns, a wide or square room doesn't.
+    private static let boxAspect = 0.75
+
+    private func layoutGeometry() -> Geometry {
+        guard var bounds = model.seatBounds else {
+            return Geometry(origin: (0, 0), scale: 1, size: CGSize(width: width, height: 0))
+        }
+        // Room for the row letters at either end, when there are any.
+        let letterRoom = rowsToLetter.isEmpty ? 0 : seatRadius * 1.6
+        bounds.minX -= letterRoom
+        bounds.maxX += letterRoom
+        let turned = SpotMapTurn.decide(
+            content: CGSize(width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY),
+            box: CGSize(width: Double(width), height: Double(width) * Self.boxAspect)
+        )
+        if turned {
+            bounds = (minX: bounds.minY, minY: -bounds.maxX, maxX: bounds.maxY, maxY: -bounds.minX)
+        }
+        let extentX = max(bounds.maxX - bounds.minX, 1)
+        let extentY = max(bounds.maxY - bounds.minY, 1)
+        let fit = Double(width) / extentX
+        // A drawn seat (a reformer, a bike) keeps its whole drawing in the
+        // fit; only a seat that would shrink under a tap target scrolls.
+        let legible = Double(minimumSeat) / max(model.seatMinimumSize, seatRadius * 2)
+        let scale = max(fit, legible)
+        return Geometry(
+            origin: (bounds.minX, bounds.minY),
+            scale: scale,
+            size: CGSize(width: max(Double(width), extentX * scale), height: extentY * scale),
+            turned: turned
+        )
+    }
+
+    /// Where an authored map point draws: turned first when the map is.
+    private func point(_ x: Double, _ y: Double, _ geometry: Geometry) -> CGPoint {
+        place(geometry.turned ? SpotMapTurn.point(x, y) : CGPoint(x: x, y: y), geometry)
+    }
+
+    /// Where a point already on the drawn layout lands in the canvas.
+    private func place(_ at: CGPoint, _ geometry: Geometry) -> CGPoint {
+        CGPoint(x: (at.x - geometry.origin.x) * geometry.scale, y: (at.y - geometry.origin.y) * geometry.scale)
+    }
+
+    /// The extra rotation everything drawn takes on the turned layout.
+    private func turn(_ geometry: Geometry) -> Double { geometry.turned ? SpotMapTurn.degrees : 0 }
+
+    private func draw(in context: inout GraphicsContext, geometry: Geometry) {
+        let palette = SeatPalette(brand)
+        for authored in model.seatMarkings {
+            let marking = geometry.turned ? authored.quarterTurned() : authored
+            SpotMapDrawing.drawMarking(marking, at: place(CGPoint(x: marking.x, y: marking.y), geometry), scale: geometry.scale, in: &context, brand: brand)
+        }
+        if let stage = model.seatStage, stage.labelDisplay == "none" {
+            // The condensed stage: just its edge, with nothing to key in the legend.
+            SpotMapDrawing.drawStageEdge(
+                at: point(stage.x, stage.y, geometry), width: stage.width * geometry.scale, depth: stage.depth * geometry.scale,
+                rotation: stage.rotation + turn(geometry), in: &context, brand: brand
+            )
+        } else if let stage = model.seatStage {
+            let center = point(stage.x, stage.y, geometry)
+            // Turned, the stage's long side runs down the map's left.
+            let across = (geometry.turned ? stage.depth : stage.width) * geometry.scale
+            let down = (geometry.turned ? stage.width : stage.depth) * geometry.scale
+            let rect = CGRect(
+                x: center.x - across / 2,
+                y: center.y - down / 2,
+                width: max(across, geometry.turned ? 10 : 0),
+                height: max(down, geometry.turned ? 0 : 10)
+            )
+            let shape = Path(roundedRect: rect, cornerRadius: brand.radii.nested.sm)
+            context.fill(shape, with: .color(palette.ink.opacity(0.14)))
+            context.stroke(shape, with: .color(palette.ink.opacity(0.45)), lineWidth: 1)
+            let label = stage.label ?? (stage.isScreen ? L10n.string("showtimes.screen") : L10n.string("showtimes.stage"))
+            if let mark = stage.mark {
+                // The mark stands in for the name, which the legend carries
+                // in full — a small studio stage read "IN…" as text.
+                SpotMapDrawing.drawStageMark(mark, label: label, labelDisplay: stage.labelDisplay, in: rect, scale: geometry.scale, context: &context, brand: brand)
+            } else {
+                context.draw(
+                    Text(label.uppercased()).font(SessionsTypography.caption.weight(.bold)).tracking(1.5).foregroundStyle(palette.ink.opacity(0.62)),
+                    at: CGPoint(x: rect.midX, y: rect.midY)
+                )
+            }
+        }
+        // Each seat in its block's own drawing, coloured as the web map
+        // colours it — the same drawing the staff app's map uses. A seat
+        // whose block isn't known keeps the picker's own spacing.
+        let fallback = model.layoutRadius * 2 / SpotIconDrawing.fill
+        for seat in model.layout {
+            let spot = SpotMapSpot(
+                id: seat.id.rawValue,
+                label: seat.label,
+                number: seat.number,
+                x: seat.x,
+                y: seat.y,
+                rotation: seat.rotation + turn(geometry),
+                icon: seat.icon,
+                cellWidth: seat.cell?.width ?? fallback,
+                cellDepth: seat.cell?.depth ?? fallback,
+                wheelchair: seat.wheelchair,
+                accessible: seat.accessible,
+                state: Self.spotState(seat.state)
+            )
+            SpotMapDrawing.draw(spot, at: point(seat.x, seat.y, geometry), scale: geometry.scale, in: &context, brand: brand)
+            // Not for sale: a disc keeps its faint ring so it reads apart from
+            // a taken seat; a drawn seat is told apart by its fainter fill
+            // alone, as on the web map.
+            if seat.state == .withheld, seat.icon == nil {
+                let radius = seatRadius * geometry.scale
+                let center = point(seat.x, seat.y, geometry)
+                let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+                context.stroke(Path(ellipseIn: rect), with: .color(palette.withheldRing), lineWidth: 1)
+            }
+        }
+        drawRowLetters(in: &context, geometry: geometry, color: palette.ink.opacity(0.42))
+    }
+
+    private static func spotState(_ state: Seat.State) -> SpotMapSpot.State {
+        switch state {
+        case .available: .available
+        case .selected: .selected
+        case .owned: .owned
+        case .unavailable: .unavailable
+        case .withheld: .withheld
+        }
+    }
+
+    /// Each row's letter at both its ends, a little past its outer seats and
+    /// in line with the row, so a curved row's letters follow its curve.
+    private func drawRowLetters(in context: inout GraphicsContext, geometry: Geometry, color: Color) {
+        let radius = seatRadius * geometry.scale
+        let font = Font.system(size: max(8, radius * 0.95), weight: .medium)
+        for row in rowsToLetter {
+            guard let first = row.first, let last = row.last else { continue }
+            let start = point(first.x, first.y, geometry)
+            let end = point(last.x, last.y, geometry)
+            let length = hypot(end.x - start.x, end.y - start.y)
+            let along = length > 0 ? CGVector(dx: (end.x - start.x) / length, dy: (end.y - start.y) / length) : CGVector(dx: 1, dy: 0)
+            let gap = radius * 1.9
+            let text = context.resolve(Text(first.rowLabel).font(font).foregroundStyle(color))
+            context.draw(text, at: CGPoint(x: start.x - along.dx * gap, y: start.y - along.dy * gap))
+            context.draw(text, at: CGPoint(x: end.x + along.dx * gap, y: end.y + along.dy * gap))
+        }
+    }
+
+    /// The rows that say their name at their ends, each in order across: only a
+    /// lettered row, as on the web. A studio's blocks all number their row "1",
+    /// which names nothing.
+    private var rowsToLetter: [[Seat]] {
+        var order: [String] = []
+        var rows: [String: [Seat]] = [:]
+        for seat in model.layout where seat.rowLabel.contains(where: \.isLetter) {
+            let key = "\(seat.sectionId)\u{0}\(seat.rowLabel)"
+            if rows[key] == nil { order.append(key) }
+            rows[key, default: []].append(seat)
+        }
+        return order.compactMap { key in
+            guard let row = rows[key], row.count > 1 else { return nil }
+            return row.sorted { $0.x < $1.x }
+        }
+    }
+
+    private func seat(at location: CGPoint, geometry: Geometry) -> Seat? {
+        let radius = model.layoutRadius * geometry.scale
+        var best: (Seat, CGFloat)?
+        for seat in model.layout where seat.state == .available || seat.state == .selected {
+            let center = point(seat.x, seat.y, geometry)
+            let distance = hypot(center.x - location.x, center.y - location.y)
+            // Anywhere on its drawing counts, a little past its edge: a
+            // reformer is far longer than the gap to its neighbour.
+            let footprint = model.seatFootprint(seat)
+            let half = geometry.turned ? (x: footprint.y, y: footprint.x) : (x: footprint.x, y: footprint.y)
+            let onDrawing = abs(center.x - location.x) <= half.x * geometry.scale + 4
+                && abs(center.y - location.y) <= half.y * geometry.scale + 4
+            if onDrawing || distance <= max(radius * 1.25, 14), distance < (best?.1 ?? .infinity) {
+                best = (seat, distance)
+            }
+        }
+        return best?.0
+    }
+}
+
+/// The map's chrome colours, as the web's `SpotMapView` mixes them: its ink
+/// for the stage, row letters and a not-for-sale disc's ring. The seats
+/// themselves take `SpotMapDrawing`'s colours.
+struct SeatPalette {
+    let accent: Color
+    let onAccent: Color
+    let surface: Color
+    let text: Color
+    /// The accent a quarter of the way into the text: lines and labels.
+    let ink: Color
+
+    init(_ brand: BrandTheme) {
+        accent = brand.accentColor
+        onAccent = brand.accentOnColor
+        surface = brand.surfacePrimaryBackground
+        text = brand.surfacePrimaryText
+        ink = text.mix(with: accent, by: 0.25)
+    }
+
+    /// The faint ring a not-for-sale disc keeps.
+    var withheldRing: Color { ink.opacity(0.3) }
+}
+
+/// What the seat colours mean, drawn with the map's own fills. "Not for sale"
+/// joins only when the map has such a seat, as on the web.
+private struct SeatLegend: View {
+    var showsWithheld = false
+    /// A stage drawn as a mark is keyed first, with its name.
+    var stage: SeatMapStage?
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        // One line while it fits; on a narrow phone (or in French) "Not for
+        // sale" takes a line of its own rather than truncating.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: SessionsSpacing.lg) {
+                common
+                withheld
+            }
+            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                HStack(spacing: SessionsSpacing.lg) { common }
+                withheld
+            }
+        }
+        .font(SessionsTypography.caption)
+        .foregroundStyle(Color.sessionsSubduedText)
+    }
+
+    @ViewBuilder
+    private var common: some View {
+        if let stage, stage.mark != nil, let mark = StageIconView(icon: stage.icon) {
+            item(stage.label ?? (stage.isScreen ? L10n.string("showtimes.screen") : L10n.string("showtimes.stage"))) { mark }
+        }
+        // The map's own state colours, so the key matches the seats.
+        // The free seats' neutral fill with a faint ink ring, as the web's
+        // `.LegendAvailable`, so the small dot holds its edge on a dark card.
+        item(L10n.string("showtimes.legend.available")) {
+            Circle()
+                .fill(SpotMapDrawing.colors(.available, brand: brand).body)
+                .overlay { Circle().stroke(SpotMapDrawing.ink(brand).opacity(0.4), lineWidth: 1) }
+        }
+        item(L10n.string("showtimes.legend.selected")) { Circle().fill(SpotMapDrawing.colors(.selected, brand: brand).body) }
+        item(L10n.string("showtimes.legend.taken")) { Circle().fill(SpotMapDrawing.colors(.unavailable, brand: brand).body) }
+    }
+
+    @ViewBuilder
+    private var withheld: some View {
+        if showsWithheld {
+            let palette = SeatPalette(brand)
+            item(L10n.string("showtimes.legend.withheld")) {
+                Circle().fill(SpotMapDrawing.colors(.withheld, brand: brand).body).overlay { Circle().stroke(palette.withheldRing, lineWidth: 1) }
+            }
+        }
+    }
+
+    private func item(_ label: String, @ViewBuilder swatch: () -> some View) -> some View {
+        HStack(spacing: SessionsSpacing.xs) {
+            swatch().frame(width: 12, height: 12)
+            Text(label)
+        }
+    }
+}
+
+// MARK: - Place holds
+
+/// The hold, as a line of the order summary: "2 tickets held for you ·
+/// 9 min left" beside a pie that drains across it, in caution for the last
+/// minute. VoiceOver reads the fixed time it is held until instead of a
+/// ticking one. Once the hold is lost the line stays, crossfading to say so,
+/// so the bar changes height once — as the banner opens above Pay — not
+/// twice.
+struct PlaceHoldSummaryLine: View {
+    let placeHold: PlaceHoldModel
+    let lost: Bool
+
+    var body: some View {
+        // Both lines share one place, so the held line fades out over the
+        // ended one fading in, on the same beat as the banner and the button.
+        ZStack {
+            line
+                .transition(.opacity)
+        }
+        .sessionsAnimation(value: lost)
+    }
+
+    @ViewBuilder private var line: some View {
+        if let notice = placeHold.notice {
+            let tone = notice.urgent ? Color.sessionsWarningText : Color.sessionsSubduedText
+            HStack(spacing: SessionsSpacing.sm) {
+                // About 120 steps across the hold, and every second in the
+                // last minute; never frame by frame.
+                TimelineView(.periodic(from: .now, by: notice.urgent ? 1 : max(1, notice.window / 120))) { context in
+                    PlaceHoldRing(left: notice.left(at: context.date), urgent: notice.urgent)
+                }
+                .frame(width: 16, height: 16)
+                Text(notice.heldText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(notice.text)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(notice.urgent ? Color.sessionsWarningText : Color.primary)
+                    .monospacedDigit()
+            }
+            .font(SessionsTypography.rowSubtitle)
+            .foregroundStyle(tone)
+            .sessionsAnimation(value: notice.urgent)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(notice.accessibleText)
+        } else if lost {
+            HStack(spacing: SessionsSpacing.sm) {
+                PlaceHoldRing(left: 0, urgent: false)
+                    .frame(width: 16, height: 16)
+                Text(L10n.string("placeHold.holdEnded"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(SessionsTypography.rowSubtitle)
+            .foregroundStyle(Color.sessionsSubduedText)
+        }
+    }
+}
+
+/// A hairline along the bar's top edge, shortening toward the leading edge
+/// as the hold runs down, in caution for the last minute. Eased between the
+/// steps it is redrawn in, so it moves steadily. Decorative: the summary line
+/// says the same thing in words.
+struct PlaceHoldDrain: View {
+    let notice: PlaceHoldNotice
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        let step = notice.urgent ? 1 : max(1, notice.window / 120)
+        TimelineView(.periodic(from: .now, by: step)) { context in
+            Rectangle()
+                .fill(notice.urgent ? Color.sessionsWarningText : brand.accentColor)
+                .frame(height: 2)
+                .scaleEffect(x: notice.left(at: context.date), y: 1, anchor: .leading)
+                .animation(.linear(duration: step), value: context.date)
+        }
+        .frame(height: 2)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What is left of the hold: a ring with a pie inside that empties clockwise
+/// from the top the way a kitchen timer runs down — a pie, not an arc, so it
+/// never reads as a loading spinner beside Pay. In the last minute the ring
+/// goes to full strength.
+struct PlaceHoldRing: View {
+    let left: Double
+    let urgent: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 0.75, dy: 0.75)
+            // The outline is quieter than the pie until the last minute.
+            var outline = context
+            outline.opacity = urgent ? 1 : 0.55
+            outline.stroke(Path(ellipseIn: rect), with: .foreground, style: StrokeStyle(lineWidth: 1.5))
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = rect.width / 2 - 2.25
+            guard left > 0, radius > 0 else { return }
+            var pie = Path()
+            pie.move(to: center)
+            // What is left runs from where the emptied part ends round to 12.
+            pie.addArc(
+                center: center,
+                radius: radius,
+                startAngle: .degrees(-90 + (1 - left) * 360),
+                endAngle: .degrees(270),
+                clockwise: false
+            )
+            pie.closeSubpath()
+            context.fill(pie, with: .foreground)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A caution or critical card: what happened, what it means, and the way on.
+struct PlaceHoldBanner: View {
+    let heading: String
+    let detail: String?
+    var critical = false
+    var action: (label: String, perform: () -> Void)?
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        HStack(alignment: .top, spacing: SessionsSpacing.md) {
+            Image(systemName: critical ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(critical ? brand.criticalColor : Color.sessionsWarningText)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                Text(heading)
+                    .font(SessionsTypography.rowTitleStrong)
+                    .accessibilityAddTraits(.isHeader)
+                if let detail {
+                    Text(detail)
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                if let action {
+                    Button(action.label, action: action.perform)
+                        .buttonStyle(.sessions(.secondary))
+                        .padding(.top, SessionsSpacing.sm)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sessionsCardSurface(padding: SessionsSpacing.md)
+        .accessibilityElement(children: .contain)
+        .transition(.sessionsCollapse)
+    }
+}
+
+/// Continue was refused: fewer places are left than the buyer asked for.
+/// Said where they choose the quantity, with the way forward — the order
+/// lowered to what is left, or how many to take off, or that held tickets
+/// often come back.
+struct PlaceHoldRefusal: View {
+    let model: SessionBookingModel
+    let detail: BookableSession
+    let left: Int
+
+    static let anchor = "placeHoldRefusal"
+
+    var body: some View {
+        PlaceHoldBanner(heading: content.heading, detail: content.body)
+            // Continue answered with this, not with the checkout: say it, and
+            // again whenever what it says changes.
+            .onChange(of: "\(content.heading). \(content.body)", initial: true) { _, said in
+                AccessibilityNotification.Announcement(said).post()
+            }
+    }
+
+    private var content: (heading: String, body: String) {
+        let places = model.placeHold.places
+        if left > 0 {
+            // Places, not ticket picks: a class's party counts its people.
+            let over = model.placesCount - left
+            return (
+                String(format: L10n.string("placeHold.onlyLeft %@"), places(left)),
+                model.placesAdjusted || over <= 0
+                    ? L10n.string("placeHold.adjusted")
+                    : String(format: L10n.string("placeHold.removeToContinue %@"), places(over))
+            )
+        }
+        return detail.soldOut
+            ? (L10n.string("placeHold.soldOut"), L10n.string("placeHold.soldOutBody"))
+            : (L10n.string("placeHold.noneLeft"), L10n.string("placeHold.noneLeftBody"))
+    }
+}
+
+/// The hold ran out while the buyer was still checking out, and how that was
+/// settled: gone to somebody else (with the way back), or left for Pay to
+/// re-check. A renewal is good news the countdown already shows.
+struct PlaceHoldEnded: View {
+    let placeHold: PlaceHoldModel
+    let ending: PlaceHoldEnding
+    /// Critical only when nothing on the checkout can be completed; sold out
+    /// with a waitlist to join instead is a way on, in the caution tone.
+    var critical: Bool? = nil
+    let changeOrder: (() -> Void)?
+
+    var body: some View {
+        PlaceHoldBanner(
+            heading: placeHold.endingMessage(ending),
+            detail: placeHold.endingDetail(ending),
+            critical: critical ?? placeHold.lost,
+            action: changeOrder.map { (L10n.string("placeHold.goBack"), $0) }
+        )
+    }
+}
+
+// MARK: - Checkout
+
+/// Pay, stacked over the "Your booking" sheet when the booking had choices
+/// to make there: what is being bought, how to pay and the priced order,
+/// then buy. Closes on its own once the booking completes — the outcome
+/// belongs to the sheet beneath, which it reveals as it leaves.
+struct SessionCheckoutSheet: View {
+    @Bindable var model: SessionBookingModel
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        NavigationStack {
+            form
+                .brandedSheetSurface(brand)
+                .navigationTitle(L10n.string("session.checkoutHeading"))
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    // The step names itself; what it books goes under it.
+                    if let detail = model.detail {
+                        ToolbarItem(placement: .principal) {
+                            // The heading alone: the summary below names the
+                            // class, who runs it, when and which spot.
+                            Text(L10n.string("session.checkoutHeading"))
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityLabel(Text(verbatim: "\(L10n.string("session.checkoutHeading")), \(detail.title)"))
+                        }
+                    }
+                    if model.phase == .choosing {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(L10n.string("common.cancel")) { dismiss() }
+                        }
+                    }
+                }
+        }
+        .interactiveDismissDisabled(model.phase == .submitting)
+        .task { model.schedulePreview() }
+        .onChange(of: model.phase) { _, phase in
+            guard phase == .booked || phase.isWaitlisted else { return }
+            // The outcome beneath lays out in this same turn, in another
+            // hosting controller: leave only once it has, so what this
+            // reveals is already settled.
+            Task {
+                await Task.yield()
+                try? await Task.sleep(for: .milliseconds(32))
+                dismiss()
+            }
+        }
+    }
+
+    private var form: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                // A ticket order's summary is its ticket types, so when and
+                // where stay up here; a class's summary line says them.
+                if let detail = model.detail, !detail.ticketTypes.isEmpty || detail.saysTicketsForPlaces {
+                    SessionsCard {
+                        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                            Label(detail.startAt.formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute()), systemImage: "calendar")
+                            if let line = orderLine(detail) {
+                                Label(line, systemImage: "ticket")
+                            }
+                            // A class booked for the buyer and their guests.
+                            if !detail.isTicketed, model.placesCount > 1 {
+                                Label(L10n.string("manage.people \(model.placesCount)"), systemImage: "person.2")
+                            }
+                            if let seats = seatsLabel(model.heldSeatLabels, spots: model.detail?.saysTicketsForPlaces != true) {
+                                Label(seats, systemImage: "chair")
+                            }
+                            if let location = detail.locationName {
+                                Label(location, systemImage: "mappin.and.ellipse")
+                            }
+                        }
+                        .font(SessionsTypography.rowSubtitle)
+                    }
+                    .opacity(model.holdLost ? 0.4 : 1)
+                }
+
+                CheckoutPaymentFields(model: model)
+
+                // What it all comes to — the session, a pass being bought,
+                // tax and what is due — for every way to pay alike.
+                // (A pass the buyer holds leaves only the total, which the bar says.)
+                if let detail = model.detail, !model.joinsWaitlist, model.spendingCreditId == nil,
+                   model.amountDue > 0 || model.buyingPass != nil {
+                    BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
+                        .opacity(model.holdLost ? 0.4 : 1)
+                }
+            }
+            .padding()
+            .dismissesKeyboardOnTap()
+        }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
+        // As tall as Pay with, the summary and the pay bar, as the web and
+        // Android size it, rather than a full-height sheet with an empty
+        // middle; a card's fields or a long order grows it to the top.
+        .sheetFitsContent()
+        // The bar's total raises the order summary out of it as a tray over
+        // the dimmed sheet.
+        .sessionsSummaryTray(
+            isPresented: $model.showsOrderSummary,
+            isEnabled: !model.joinsWaitlist && model.detail != nil,
+            trayLabel: L10n.string("booking.orderSummary")
+        ) {
+            if let detail = model.detail {
+                BookingPaymentSummary(model: model, detail: detail)
+            }
+        } bar: {
+            CheckoutPayBar(
+                model: model,
+                step: (steps: model.bookingSteps, current: model.bookingSteps - 1),
+                close: { dismiss() },
+                changeOrder: {
+                    model.changeOrder()
+                    dismiss()
+                }
+            )
+        }
+    }
+
+    private func orderLine(_ detail: BookableSession) -> String? {
+        // A seated class: "3 spots" for its party, the seats on the line below.
+        guard !detail.ticketTypes.isEmpty else { return detail.isTicketed ? detail.placeCountLabel(model.placesCount) : nil }
+        return model.tickets.types.compactMap { type in
+            let quantity = model.tickets.quantity(type)
+            guard quantity > 0 else { return nil }
+            // A rate sold in sets has a number in its own name: "4 × Group of
+            // 4" reads as sixteen.
+            return type.soldInSets
+                ? L10n.format("booking.ticketSetLine %lld %@", quantity, type.name)
+                : L10n.format("booking.ticketLine %lld %@", quantity, type.name)
+        }
+        .joined(separator: ", ")
+    }
+}
+
+/// How to pay: a guest buyer's own details, a pass or the card, codes and the
+/// add-ons — and how a hold ended, when it ended without being lost. Drawn on
+/// the stacked checkout, or on the "Your booking" sheet itself when the
+/// booking has nothing to choose.
+struct CheckoutPaymentFields: View {
+    @Bindable var model: SessionBookingModel
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+    @State private var showCodes = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+            // A hold that ended without being lost (renewals spent, or sold
+            // out with a waitlist to join instead) says so here; a lost one
+            // says so above Pay.
+            if let ending = model.placeHold.ending, ending != .renewed, !model.holdLost {
+                PlaceHoldEnded(placeHold: model.placeHold, ending: ending, critical: false, changeOrder: nil)
+            }
+
+            if model.checksOutAsGuest, let guest = model.guest {
+                GuestBuyerForm(guest: guest)
+                    .onChange(of: guest.email) { model.schedulePreview() }
+            }
+
+            // The web's Payment section: how Pay pays, and in test mode the
+            // test card it pays with.
+            if !model.creditOptions.isEmpty || !model.buyablePasses.isEmpty {
+                CheckoutPaymentSection(
+                    testMode: model.isTestMode,
+                    testCard: $model.testCard,
+                    cardSelected: chargesCard,
+                    cardFormInOptions: true
+                ) {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                        // The web's payment option list: a radio, the method as
+                        // the card it is, its name over what it holds.
+                        PaymentOptionList(
+                            rows: [PaymentOptionRow(value: PaymentChoice.card, method: .card, primary: L10n.string("payment.card"))]
+                                + model.creditOptions.map { option in
+                                    PaymentOptionRow(
+                                        value: PaymentChoice.credit(option.id),
+                                        method: .pass(businessName: model.detail?.businessName ?? option.name, iconURL: model.detail?.businessIconURL, membership: option.kind == .membership),
+                                        primary: option.name,
+                                        secondary: creditBalance(option, units: model.placesCount)
+                                    )
+                                },
+                            selection: paymentChoice
+                        ) { choice in
+                            // The card's form inside its row, once chosen.
+                            if choice == .card {
+                                CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                            }
+                        }
+                        if !model.buyablePasses.isEmpty {
+                            BuyPassChoices(model: model, selection: paymentChoice)
+                        }
+                    }
+                }
+                .disabled(model.phase == .submitting)
+            } else if chargesCard {
+                CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard)
+                    .disabled(model.phase == .submitting)
+                    .transition(.sessionsCollapse)
+            }
+
+            if model.paysByCard, model.subtotal > 0, !model.joinsWaitlist {
+                DisclosureGroup(isExpanded: $showCodes) {
+                    VStack(spacing: SessionsSpacing.md) {
+                        SessionsFieldGroup([
+                            SessionsField(
+                                id: "code.discount",
+                                label: L10n.string("showtimes.discountCode"),
+                                kind: .code,
+                                text: $model.discountCode
+                            ),
+                            SessionsField(
+                                id: "code.giftCard",
+                                label: L10n.string("showtimes.giftCardCode"),
+                                kind: .code,
+                                text: $model.giftCardCode
+                            ),
+                        ])
+                        Button(L10n.string("showtimes.applyCodes")) { model.applyCodes() }
+                            .buttonStyle(.sessions(.secondary))
+                    }
+                    .padding(.top, SessionsSpacing.md)
+                } label: {
+                    Text(L10n.string("showtimes.addCode")).font(SessionsTypography.rowTitle)
+                }
+                .tint(brand.accentTextColor)
+            }
+
+            // Add-ons: the tip and the donation, one section, shown while
+            // either part is.
+            let showsTip = model.detail?.acceptsTips == true && model.paysByCard && model.subtotal > 0 && !model.joinsWaitlist
+            if showsTip || model.showsDonation, let detail = model.detail {
+                SessionsFormSection(L10n.string("booking.addOns")) {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                        if showsTip {
+                            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                                Text(L10n.string("booking.tip")).font(SessionsTypography.rowTitle)
+                                Picker(L10n.string("booking.tip"), selection: $model.tipPercent) {
+                                    Text(L10n.string("booking.noTip")).tag(0)
+                                    ForEach([15, 18, 20], id: \.self) { Text("\($0)%").tag($0) }
+                                }
+                                .pickerStyle(.segmented)
+                            }
+                        }
+                        if model.showsDonation {
+                            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                                Text(L10n.string("booking.donation")).font(SessionsTypography.rowTitle)
+                                if let message = detail.donationMessage {
+                                    DonationMessageText(markdown: message)
+                                } else {
+                                    Text(L10n.format("booking.donationCause %@", detail.businessName))
+                                        .font(SessionsTypography.rowSubtitle)
+                                        .foregroundStyle(Color.sessionsSubduedText)
+                                }
+                                TextField(L10n.string("booking.donationAmount"), text: $model.donationText, prompt: Text(verbatim: host.money(0)))
+                                    #if os(iOS)
+                                    .keyboardType(.decimalPad)
+                                    #endif
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(maxWidth: 180, alignment: .leading)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let error = model.error {
+                SessionsInlineError(error)
+            }
+        }
+        .sessionsAnimation(value: model.error)
+        .sessionsAnimation(value: model.placeHold.ending)
+        .sessionsAnimation(value: model.buyPassId)
+        // Lost under the buyer: the fields stay where they were —
+        // collapsing them would shrink the sheet under their thumb — faded
+        // and inert.
+        .disabled(model.holdLost)
+        .opacity(model.holdLost ? 0.4 : 1)
+        .sessionsAnimation(value: model.holdLost)
+    }
+}
+
+/// One way to pay for a session: the card, a pass or membership the buyer
+/// holds, or a pass bought with the booking.
+enum PaymentChoice: Hashable {
+    case card
+    case credit(ID)
+    case buyPass(ID)
+}
+
+extension CheckoutPaymentFields {
+    /// Pay charges a card: for the session itself, or for a priced pass
+    /// bought with it. A waitlist join charges nothing.
+    var chargesCard: Bool {
+        guard !model.joinsWaitlist else { return false }
+        if let pass = model.buyingPass { return pass.effectivePrice > 0 }
+        return model.paysByCard && model.subtotal > 0
+    }
+
+    /// The model's two selections as the one choice the lists draw.
+    var paymentChoice: Binding<PaymentChoice> {
+        Binding(
+            get: {
+                if let id = model.buyPassId, model.buyingPass != nil { return .buyPass(id) }
+                if let id = model.creditId { return .credit(id) }
+                return .card
+            },
+            set: { choice in
+                switch choice {
+                case .card:
+                    model.buyPassId = nil
+                    model.creditId = nil
+                case .credit(let id):
+                    model.creditId = id
+                case .buyPass(let id):
+                    model.buyPassId = id
+                }
+            }
+        )
+    }
+}
+
+/// "Buy a pass": the passes the session's checkout sells to book it with,
+/// each with what it holds and its price, intro offers badged as on the web.
+/// Picking one makes Pay buy it, then book this session with it.
+struct BuyPassChoices: View {
+    let model: SessionBookingModel
+    @Binding var selection: PaymentChoice
+
+    var body: some View {
+        let passes = model.buyablePasses
+        let bestValue = BuyablePass.bestValueId(in: passes)
+        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            Text(L10n.string("booking.buyPass"))
+                .font(SessionsTypography.rowTitle)
+            Text(L10n.string("booking.buyPass.hint"))
+                .font(SessionsTypography.caption)
+                .foregroundStyle(Color.sessionsSubduedText)
+            // A hand of wallet cards to swipe through, as the web's
+            // `PassCardCarousel`: the chosen one ringed, Pay re-pricing as it moves.
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: SessionsSpacing.sm) {
+                    ForEach(passes, id: \.id) { pass in
+                        BuyPassCard(
+                            pass: pass,
+                            timeZone: model.detail?.timeZone ?? .current,
+                            bestValue: pass.id == bestValue,
+                            selected: selection == .buyPass(pass.id)
+                        ) {
+                            selection = .buyPass(pass.id)
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+                // Room for the chosen card's ring, which draws outside it.
+                .padding(.vertical, 6)
+                .padding(.horizontal, 4)
+            }
+            .scrollTargetBehavior(.viewAligned)
+            .padding(.horizontal, -4)
+            .padding(.top, SessionsSpacing.xs - 6)
+        }
+    }
+}
+
+/// One pass as a wallet card, in the web's card language (8:5): the pass's
+/// artwork under a scrim when it has one, else the brand's colour washed over
+/// the surface; an "Intro offer" or "Best value" eyebrow; and the name, what
+/// it holds and the price pinned to the foot so prices line up across the row.
+struct BuyPassCard: View {
+    let pass: BuyablePass
+    /// The business's zone, which a "Use by" date reads in.
+    let timeZone: TimeZone
+    let bestValue: Bool
+    let selected: Bool
+    let action: () -> Void
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.businessVocabulary) private var vocabulary
+
+    private var art: URL? {
+        pass.imageURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let onArt = art != nil
+        let ink: Color = onArt ? .white : brand.surfacePrimaryText
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    if let tag = pass.introOffer ? L10n.string("products.introOffer") : bestValue ? L10n.string("products.bestValue") : nil {
+                        HStack(spacing: 5) {
+                            Circle().fill(onArt ? Color.white : brand.accentColor).frame(width: 6, height: 6)
+                            Text(tag.uppercased())
+                                .font(.system(size: 10, weight: .bold))
+                                .tracking(0.8)
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(ink.opacity(0.9))
+                    }
+                    Spacer(minLength: 0)
+                    BuyPassCheckBadge(selected: selected)
+                        .opacity(selected ? 1 : 0)
+                }
+                Spacer(minLength: SessionsSpacing.xs)
+                Text(pass.name)
+                    .font(SessionsTypography.rowTitle.weight(.semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                // "Unlimited classes · Use within 30 days": an unlimited
+                // pass says so and keeps its time limit, with no
+                // per-session price — the price board's line.
+                let each = pass.perSessionPrice.map { " · " + vocabulary.productPerSessionPrice(host.money($0)) } ?? ""
+                Text(pass.summary(vocabulary, timeZone: timeZone) + each)
+                    .font(SessionsTypography.caption)
+                    .opacity(0.8)
+                    .lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(host.moneyOrFree(pass.effectivePrice))
+                        .font(.title3.weight(.bold))
+                    if pass.effectivePrice < pass.price {
+                        Text(host.money(pass.price))
+                            .font(SessionsTypography.caption)
+                            .strikethrough()
+                            .opacity(0.7)
+                    }
+                }
+                .padding(.top, 2)
+            }
+            .foregroundStyle(ink)
+            .padding(12)
+            .frame(width: 228, height: 228 * 5 / 8, alignment: .topLeading)
+            .background { face(onArt: onArt) }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(
+                    selected ? brand.accentColor : ink.opacity(onArt ? 0.18 : 0.14),
+                    lineWidth: selected ? 2 : 1
+                )
+            }
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .strokeBorder(brand.accentColor, lineWidth: 2)
+                        .padding(-4)
+                }
+            }
+            .opacity(selected ? 1 : 0.86)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder
+    private func face(onArt: Bool) -> some View {
+        if let art {
+            ZStack {
+                (ThumbHash.averageColor(fromBase64: pass.imageThumbHash) ?? brand.accentColor)
+                AsyncImage(url: art) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() }
+                }
+                LinearGradient(
+                    colors: [.black.opacity(0.24), .black.opacity(0.06), .black.opacity(0.62)],
+                    startPoint: .top, endPoint: .bottom
+                )
+            }
+        } else {
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        brand.accentColor.opacity(selected ? 0.36 : 0.22),
+                        brand.accentColor.opacity(selected ? 0.15 : 0.09),
+                        .clear,
+                    ],
+                    startPoint: UnitPoint(x: 0.1, y: 0), endPoint: UnitPoint(x: 0.9, y: 1)
+                )
+                RadialGradient(
+                    colors: [brand.accentColor.opacity(selected ? 0.34 : 0.18), .clear],
+                    center: .topTrailing, startRadius: 0, endRadius: 180
+                )
+            }
+            .background(brand.surfacePrimaryBackground)
+        }
+    }
+}
+
+/// The selected mark on a "Buy a pass" card, as on the web's pass cards: a
+/// solid accent disc with the on-accent tick when chosen, an empty ring
+/// otherwise, so every card shows where the choice would go.
+private struct BuyPassCheckBadge: View {
+    let selected: Bool
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: brand.radii.round, style: .circular)
+        ZStack {
+            if selected {
+                shape.fill(brand.accentColor)
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(brand.accentOnColor)
+            } else {
+                shape.strokeBorder(brand.surfacePrimaryBorder, lineWidth: 1.5)
+            }
+        }
+        .frame(width: 24, height: 24)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The priced order and Pay, pinned under whichever sheet holds the
+/// payment, with the hold's countdown as the summary's last line.
+struct CheckoutPayBar: View {
+    @Bindable var model: SessionBookingModel
+    /// Where Pay sits in the booking's steps, for the meter over it: the
+    /// last of two on the stacked checkout, the only one on "Your booking".
+    let step: (steps: Int, current: Int)
+    /// A lost hold's Close.
+    let close: () -> Void
+    /// A lost hold's "Change your order": back to the choices.
+    let changeOrder: () -> Void
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.scenePhase) private var scenePhase
+    /// VoiceOver's place, moved to Pay — or what Pay became — when the hold
+    /// ends, so a buyer who was in a field or on Pay doesn't start again from
+    /// the top.
+    @AccessibilityFocusState private var payFocused: Bool
+
+    /// The hold's countdown owns the bar's top edge; the meter steps aside for
+    /// it until the booking is being made. One step and nothing happening has
+    /// nothing to show.
+    private var showsMeter: Bool {
+        if model.phase == .submitting { return true }
+        return step.steps > 1 && model.placeHold.notice == nil
+    }
+
+    var body: some View {
+        // No hairline while the order summary stands on the bar: the two are
+        // one surface.
+        SessionsActionBar(showsHairline: !showsMeter && !model.showsOrderSummary) {
+            if model.joinsWaitlist {
+                Text(L10n.string("session.waitlist.noCharge"))
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // How many places and what they come to — in credits when a
+                // pass covers them — opening the order summary line by line.
+                Button { model.showsOrderSummary.toggle() } label: {
+                    HStack(spacing: SessionsSpacing.xs) {
+                        SessionsSummaryRow(
+                            model.detail?.placeCountLabel(model.placesCount) ?? L10n.string("booking.total"),
+                            value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
+                            emphasis: .total
+                        )
+                        Image(systemName: "chevron.up")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.sessionsSubduedText)
+                            .rotationEffect(.degrees(model.showsOrderSummary ? 180 : 0))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text(L10n.string("booking.orderSummary.hint")))
+            }
+            // The hold, as the summary's last line.
+            PlaceHoldSummaryLine(placeHold: model.placeHold, lost: model.holdLost)
+                .padding(.top, SessionsSpacing.xs)
+        } action: {
+            VStack(spacing: SessionsSpacing.md) {
+                // A lost hold opens here, above the button it turned: what
+                // happened, then the way on, where the buyer's thumb already
+                // is.
+                if model.holdLost, let ending = model.placeHold.ending {
+                    PlaceHoldBanner(
+                        heading: model.placeHold.endingMessage(ending),
+                        detail: model.placeHold.endingDetail(ending),
+                        critical: true
+                    )
+                    // Fades in as its row opens, together with Pay turning
+                    // and the summary line crossfading.
+                    .transition(.opacity)
+                }
+                // The door age rule, in its own row directly above Pay: Pay
+                // stays enabled, and tapping it unticked marks the row.
+                if let prompt = model.ageRulePrompt, let label = model.ageRuleLabel, !model.holdLost {
+                    AdmissionAgeCheckbox(
+                        prompt: prompt,
+                        label: label,
+                        isOn: $model.ageRuleAccepted,
+                        invalid: model.ageRuleInvalid
+                    )
+                    .disabled(model.phase == .submitting)
+                    .transition(.sessionsCollapse)
+                }
+                payButton
+            }
+            .sessionsAnimation(value: model.holdLost)
+            .sessionsAnimation(value: model.ageRuleLabel)
+        }
+        .overlay(alignment: .top) {
+            if showsMeter {
+                BookingStepMeter(model: model, steps: step.steps, current: step.current)
+            } else if let notice = model.placeHold.notice {
+                PlaceHoldDrain(notice: notice)
+            }
+        }
+        // Said once each — the last minute, how the hold ended — never the
+        // ticking time.
+        // `initial`: a checkout opened inside the last minute says so too.
+        // Always said: VoiceOver may already be on Pay when it turns, and
+        // moving focus to where it is says nothing; the button's hint keeps
+        // the reason for whoever comes back to it.
+        .onChange(of: model.placeHold.announcement, initial: true) { _, announcement in
+            guard let announcement else { return }
+            AccessibilityNotification.Announcement(announcement).post()
+        }
+        // Only a lost hold pulls VoiceOver's place to the button: any other
+        // ending leaves the buyer where they are.
+        .onChange(of: model.holdLost) { _, lost in
+            if lost { payFocused = true }
+        }
+        // A suspended app's timers don't run: re-read the clock on return.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.placeHold.tick() }
+        }
+    }
+
+    /// Pay, and what it turns into when the hold is lost: the same button,
+    /// so VoiceOver's place stays on it. Close and Change your order step
+    /// back, so they settle to a secondary button; Join waitlist (a sold-out
+    /// session that takes one) is still a step forward and stays primary.
+    private var payButton: some View {
+        let lostAction = model.lostHoldAction
+        let ending = model.placeHold.ending.flatMap { $0 == .renewed ? nil : $0 }
+        return Button {
+            switch lostAction {
+            case .changeOrder:
+                changeOrder()
+            case .close:
+                close()
+            case nil:
+                model.showsOrderSummary = false
+                Task { await model.submit() }
+            }
+        } label: {
+            Text(payLabel(lostAction))
+                .lineLimit(1)
+            .contentTransition(.opacity)
+        }
+        // Still spinning once booked, for the beat before the sheet leaves:
+        // never back to "Book" under what it just did.
+        .buttonStyle(.sessions(
+            lostAction == nil ? .primary : .secondary,
+            isLoading: model.phase == .submitting || model.phase == .booked || model.phase.isWaitlisted
+        ))
+        .disabled(lostAction == nil && !model.canSubmit)
+        .accessibilityFocused($payFocused)
+        // Why the button now says what it does.
+        .accessibilityHint(ending.map { ending in
+            [model.placeHold.endingMessage(ending), model.placeHold.endingDetail(ending)]
+                .compactMap { $0 }
+                .joined(separator: ". ")
+        } ?? "")
+        .sessionsAnimation(value: lostAction)
+    }
+
+    private func payLabel(_ lostAction: SessionBookingModel.LostHoldAction?) -> String {
+        switch lostAction {
+        case .changeOrder: return L10n.string("placeHold.goBack")
+        case .close: return L10n.string("common.close")
+        case nil:
+            return model.joinsWaitlist
+                ? L10n.string("session.waitlist.join")
+                // A seated class books; only a performance buys tickets.
+                : model.detail?.saysTicketsForPlaces == true ? L10n.string("showtimes.buy") : L10n.string("booking.book")
+        }
+    }
+
+    private func totalRow(_ label: String, _ amount: Int, isTotal: Bool = false) -> some View {
+        SessionsSummaryRow(
+            label,
+            value: amount < 0 ? "−\(host.money(-amount))" : host.moneyOrFree(amount),
+            emphasis: isTotal ? .total : .adjustment
+        )
+    }
+}
+
+/// Booked, or on the waitlist: the "Your booking" sheet's last word, with
+/// the way to the calendar and Done.
+struct BookingOutcomeView: View {
+    let model: SessionBookingModel
+    /// Sizes the sheet to the confirmation; off when the page is pushed.
+    var fitsSheet: Bool = false
+    let done: () -> Void
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        Group {
+            if case .waitlisted(let position) = model.phase {
+                waitlisted(position: position)
+            } else {
+                confirmation
+            }
+        }
+        .toolbar {
+            if doneOverPhoto {
+                // Its own dark capsule, not the bar's glass: glass takes on the
+                // colour under it, so over a red-lit room Done was a
+                // red pill on a red photo.
+                ToolbarItem(placement: Self.overPhotoPlacement) {
+                    Button(action: done) {
+                        Text(L10n.string("common.done"))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, SessionsSpacing.md)
+                            .padding(.vertical, SessionsSpacing.sm)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.string("common.done"), action: done)
+                        .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    /// Done sits on the class's photo: the confirmation's hero has an image.
+    /// There the accent pill can melt into a photo in the brand's own colour
+    /// (a deep red-lit room), so Done takes a dark capsule with a white
+    /// label, over a scrim that darkens the photo's top edge, rather than the
+    /// tinted pill.
+    private var doneOverPhoto: Bool {
+        if case .waitlisted = model.phase { return false }
+        return model.detail.flatMap(heroURL) != nil
+    }
+
+    private static var overPhotoPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .topBarTrailing
+        #else
+        .primaryAction
+        #endif
+    }
+
+    /// The activity's cover, resolved on the app's origin.
+    private func heroURL(_ detail: BookableSession) -> URL? {
+        detail.heroImageURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+    }
+
+    /// The class name, when it is, and "Booked", on the cover — the web's
+    /// booked-sheet header.
+    private func hero(_ detail: BookableSession) -> some View {
+        SheetHero(url: heroURL(detail), height: 200, topScrim: true) {
+            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                Text(detail.title)
+                    .font(SessionsTypography.heroTitle)
+                    .foregroundStyle(brand.surfacePrimaryText)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
+                    Text(detail.eventDateLine ?? BookingTimeline.longDateTime(detail.startAt, timeZone: detail.timeZone))
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(brand.surfacePrimaryText)
+                    StatusBadge(L10n.string("schedule.status.booked"), tone: .positive)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.bottom, SessionsSpacing.sm)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// The party's faces, the viewer first, at most three and then "+N" —
+    /// the web's booked card — on the hero's trailing edge, clear of the words.
+    private func partyFaces(_ detail: BookableSession) -> some View {
+        let guests = model.party.guests.map { $0.name.nilIfBlank }
+        let people: [(name: String?, url: URL?)] =
+            [(model.attendee == .myself ? (detail.viewerName ?? model.viewerNameSeen) : model.guestName.nilIfBlank, model.attendee == .myself ? (detail.viewerAvatarURL ?? model.viewerAvatarSeen) : nil)]
+            + guests.map { ($0, nil) }
+        let shown = people.prefix(3)
+        return HStack(spacing: -10) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { index, person in
+                Avatar(name: person.name, url: person.url, size: 32)
+                    .overlay(Circle().stroke(brand.surfacePrimaryBackground, lineWidth: 2))
+                    .zIndex(Double(shown.count - index))
+            }
+            if people.count > shown.count {
+                Text(verbatim: "+\(people.count - shown.count)")
+                    .font(SessionsTypography.captionSmall.weight(.semibold))
+                    .padding(.leading, 14)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// "About this class", who runs it and for how long, back to the session.
+    @ViewBuilder
+    private func about(_ detail: BookableSession) -> some View {
+        let line = BookingTimeline.aboutLine(
+            instructorName: detail.instructor?.name,
+            minutes: BookingTimeline.durationMinutes(startAt: detail.startAt, endAt: detail.endAt)
+        )
+        if detail.instructor != nil || line != nil {
+            BookingAboutRow(
+                title: L10n.string(detail.saysTicketsForPlaces ? "booking.booked.aboutEvent" : "booking.booked.aboutClass"),
+                instructor: detail.instructor,
+                line: line,
+                action: done
+            )
+        }
+    }
+
+    /// The web's booked sheet, left-aligned: "You're in!" as the first, done
+    /// step of the timeline, with what paid and the party under it, the
+    /// confirmation code on its own chip, then what happens next — the
+    /// confirmation going out, free cancellation closing, the check-in —
+    /// then About this class and Add to calendar — under the class's cover.
+    /// Done is in the bar, and the sheet is the confirmation's own height.
+    private var confirmation: some View {
+        let detail = model.detail
+        let rows = detail.map {
+            BookingTimeline.rows(
+                justBooked: true,
+                ticketed: $0.saysTicketsForPlaces,
+                freeCancellationUntil: $0.freeCancellationUntil,
+                startAt: $0.startAt,
+                placeName: $0.locationName,
+                timeZone: $0.timeZone,
+                // The sheet has no ··· menu to cancel from; the session
+                // page's booked card does, and says so.
+                cancelsFromMenu: false
+            )
+        } ?? []
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let detail {
+                    hero(detail)
+                }
+                VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                    // The room with only the party's spots lit, their faces on
+                    // them, and the party's faces and places on the corner
+                    // away from them: drawn from the booking itself, so it is
+                    // there from the moment the booking lands.
+                    if showsMap, let room = model.justBookedRoom {
+                        room.preview
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        BookingTimelineStep(systemImage: "checkmark", emphasized: true, continues: !rows.isEmpty) {
+                            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(title)
+                                        .font(SessionsTypography.heroTitle)
+                                        .accessibilityAddTraits(.isHeader)
+                                    Spacer(minLength: SessionsSpacing.sm)
+                                    // What to do with the booking — Add to
+                                    // calendar — under ⋯, as on the session
+                                    // page's booked card.
+                                    if let detail, detail.calendarURL != nil || detail.googleCalendarURL != nil {
+                                        Menu {
+                                            AddToCalendarMenuItems(calendarURL: detail.calendarURL, googleCalendarURL: detail.googleCalendarURL)
+                                        } label: {
+                                            Image(systemName: "ellipsis.circle")
+                                                .font(.title3)
+                                                .foregroundStyle(Color.sessionsSubduedText)
+                                                .frame(minWidth: 44, minHeight: 44)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .accessibilityLabel(L10n.string("bookingCard.actions"))
+                                    }
+                                }
+                                // The party's faces, the viewer first, beside who and where.
+                                HStack(spacing: SessionsSpacing.sm) {
+                                    if !showsMap, let detail { partyFaces(detail) }
+                                    if let party = partyLine {
+                                        Text(party)
+                                            .font(SessionsTypography.rowSubtitle)
+                                            .foregroundStyle(brand.surfacePrimaryText)
+                                    }
+                                }
+                                if let paid = model.bookedPaymentLine {
+                                    Text(paid)
+                                        .font(SessionsTypography.rowSubtitle)
+                                        .foregroundStyle(Color.sessionsSubduedText)
+                                }
+                            }
+                            .padding(.top, SessionsSpacing.xs)
+                        }
+                        BookingTimelineView(rows: rows, place: detail.flatMap { detail in
+                            detail.locationName.map {
+                                SessionPlace(name: $0, address: detail.locationAddress, latitude: detail.locationLatitude, longitude: detail.locationLongitude)
+                            }
+                        })
+                    }
+                    if let detail {
+                        about(detail)
+                    }
+                    // The code is a reference at the foot, not a chip up top.
+                    if let code = model.confirmationCode {
+                        ConfirmationCodeLine(code: code)
+                            .transition(.opacity)
+                    }
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .sessionsAnimation(value: model.confirmationCode)
+            }
+        }
+        // The cover runs up under the bar and its Done.
+        .ignoresSafeArea(.container, edges: .top)
+        .sheetFitsContent(fitsSheet)
+    }
+
+    /// The booking has spots on a map: the map card leads.
+    private var showsMap: Bool {
+        !model.layout.isEmpty && !model.bookedSeatLabels.isEmpty
+    }
+
+    /// A performance keeps its own words; a place booked for a guest is
+    /// theirs ("Sam is in!"); everything else is the web's "You're in!".
+    private var title: String {
+        if model.detail?.saysTicketsForPlaces == true {
+            return L10n.string("showtimes.booked.title")
+        }
+        if model.attendee == .guest, let name = model.guestName.nilIfBlank {
+            return L10n.format("booking.booked.inTitleForGuest %@", name)
+        }
+        return L10n.string("booking.booked.inTitle")
+    }
+
+    /// Who is coming and where: "2 tickets · Seats A1 and A2" for a ticket
+    /// order, "2 people · Spot 3" for a class booked for a party, "Spot 3"
+    /// for one seated place; nil for one unseated place.
+    private var partyLine: String? {
+        guard let detail = model.detail else { return nil }
+        let seats = seatsLabel(model.bookedSeatLabels, spots: !detail.saysTicketsForPlaces)
+        let line: [String?]
+        if detail.saysTicketsForPlaces {
+            line = [detail.placeCountLabel(model.bookedAdmissions), seats]
+        } else {
+            line = [model.bookedAdmissions > 1 ? L10n.string("manage.people \(model.bookedAdmissions)") : nil, seats]
+        }
+        let parts = line.compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func waitlisted(position: Int?) -> some View {
+        VStack(spacing: SessionsSpacing.lg) {
+            Spacer()
+            Image(systemName: "hourglass.circle.fill")
+                .font(SessionsTypography.heroSymbol)
+                .imageScale(.large)
+                .foregroundStyle(brand.accentTextColor)
+            Text(L10n.string("session.waitlist.joined"))
+                .font(SessionsTypography.sectionTitle)
+            if let position {
+                Text(String(format: L10n.string("session.waitlist.position %lld"), position))
+                    .font(SessionsTypography.rowTitleStrong)
+            }
+            if let detail = model.detail {
+                Text(detail.waitlistAutomatic
+                    ? L10n.string("session.waitlist.joined.automatic")
+                    : L10n.string("session.waitlist.joined.hint"))
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .multilineTextAlignment(.center)
+            }
+            Spacer()
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// "Who's coming", a row each: the buyer's own place, then every guest — each
+/// with their spot on the map in a column of its own (so the numbers line up
+/// down the list, an empty dashed pill where one is still needed). The list
+/// sits under the map it reads from, so it has no heading of its own; the
+/// name is for VoiceOver. A guest's row is spot | their Name and Email card |
+/// ×, the pill and × on the card's first line: the name field says who they
+/// are. The first row is the You / Guest switch, with the card under it when
+/// it's a guest. A tap on the map fills the first row without a seat; a tap on
+/// a row's seat lets it go, so the next tap is that row's. The web's
+/// `PartyList`.
+struct BookingPartyList: View {
+    @Bindable var model: SessionBookingModel
+    let detail: BookableSession
+
+    @Environment(\.brandTheme) private var brand
+    @Environment(VerticalsHost.self) private var host
+    /// The fields the buyer has left, by field id: a missing or mistyped
+    /// value says so only then, so a row just added isn't scolded.
+    @State private var left: Set<String> = []
+    /// The field card's first line, for the pill and × beside it.
+    @ScaledMetric(relativeTo: .body) private var cardFirstLine: CGFloat = 46
+    /// The guest just taken off, for a few seconds' Undo.
+    @State private var removed: RemovedPartyGuest?
+
+    /// The spot column's width, filled pill or empty, so every name and card
+    /// starts at the same x.
+    static let spotColumn: CGFloat = 44
+    /// The spot pill's height, drawn inside a 44pt tap target.
+    static let spotHeight: CGFloat = 28
+    /// The × column's width (a 44pt target drawn smaller).
+    static let actionColumn: CGFloat = 36
+    /// A person's face at the head of their row.
+    static let avatarSize: CGFloat = 32
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            VStack(spacing: 0) {
+                primaryRow
+                ForEach(Array(model.party.guests.enumerated()), id: \.element.id) { index, guest in
+                    Divider()
+                    guestRow(guest, index: index)
+                        .transition(.sessionsCollapse)
+                }
+            }
+            .padding(.horizontal, SessionsSpacing.md)
+            .padding(.vertical, SessionsSpacing.xs)
+            .sessionsCardSurface(padding: 0)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(L10n.string("session.party.heading"))
+            if model.canAddPartyGuest {
+                // Quiet, never the accent: the booking's one strong action is
+                // Continue in the bar.
+                Button {
+                    Task { await model.addPartyGuest() }
+                } label: {
+                    HStack(spacing: SessionsSpacing.sm) {
+                        Image(systemName: "person.badge.plus")
+                            .font(.body)
+                            .frame(width: Self.avatarSize)
+                        // Counts the party: "Bring a guest", then "Bring
+                        // another guest" ("Add another ticket" for tickets).
+                        Text(L10n.string(model.party.guests.isEmpty
+                            ? "session.party.add"
+                            : detail.saysTicketsForPlaces ? "session.party.addTicket" : "session.party.addAnother"))
+                            .font(SessionsTypography.rowTitle)
+                        Spacer(minLength: 0)
+                        // What one more place costs, as the pass counts it.
+                        if let cost = onePlaceCost {
+                            Text(cost)
+                                .font(SessionsTypography.rowSubtitle)
+                                .foregroundStyle(Color.sessionsSubduedText)
+                        }
+                    }
+                    .foregroundStyle(brand.surfacePrimaryText)
+                    .padding(.horizontal, SessionsSpacing.md)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(
+                    brand.radii.roundShape
+                        .strokeBorder(brand.surfacePrimaryBorder, lineWidth: 1)
+                )
+                .opacity(model.isHolding ? 0.45 : 1)
+                .disabled(model.isHolding)
+                .transition(.sessionsCollapse)
+            }
+            // Undo, for a few seconds after a guest is taken off: quiet, under the list.
+            if let removed {
+                HStack {
+                    Text(L10n.format("session.party.removed %@", removed.guest.name.nilIfBlank ?? L10n.string("session.party.guestGeneric")))
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                    Spacer()
+                    Button(L10n.string("session.party.undo")) {
+                        let gone = removed
+                        self.removed = nil
+                        Task { await model.restorePartyGuest(gone) }
+                    }
+                    .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                    .frame(minHeight: 44)
+                }
+                .transition(.opacity)
+                .task(id: removed.id) {
+                    try? await Task.sleep(for: .seconds(6))
+                    self.removed = nil
+                }
+            }
+        }
+        .sessionsAnimation(value: removed?.id)
+        // A tick under the thumb as someone joins or leaves the party.
+        .sensoryFeedback(.selection, trigger: model.party.guests.count)
+        .sessionsAnimation(value: model.party.guests.map(\.id))
+        .sessionsAnimation(value: model.canAddPartyGuest)
+        .sessionsAnimation(value: model.attendee)
+    }
+
+    /// Booking only for someone else, the first place is already a guest's.
+    private var firstIsGuest: Bool { model.attendee == .guest }
+
+    /// "+1 credit", "+$42.00": one more place, in credits when a pass pays.
+    private var onePlaceCost: String? {
+        if let id = model.spendingCreditId, let option = model.creditOptions.first(where: { $0.id == id }) {
+            // An unlimited pass or membership adds nothing per place.
+            guard option.creditsRemaining != nil else { return nil }
+            return "+" + L10n.string("booking.creditCount \(option.creditCost)")
+        }
+        return detail.price > 0 ? "+" + host.money(detail.price) : nil
+    }
+
+    /// A person's face at the head of their row: the viewer's photo on their
+    /// own place, a guest's initials once they have a name.
+    private func personAvatar(name: String?, url: URL?) -> some View {
+        Avatar(name: name, url: url, size: Self.avatarSize)
+            .accessibilityHidden(true)
+    }
+
+    private var primaryName: String {
+        switch model.attendee {
+        case .guest: model.guestName.nilIfBlank ?? L10n.string("session.party.guest \(1)")
+        case .myself: L10n.string("session.party.you")
+        case .familyMember: attendeeLabel(model.attendee, detail: detail, partyWords: true)
+        }
+    }
+
+    /// The first row's name, which is also where the buyer switches it
+    /// between their own place and a guest's: just You or Guest. A child they
+    /// manage is picked in "Who's attending?" beside the list.
+    @ViewBuilder
+    private var primaryTitle: some View {
+        let options = model.attendeeOptions.filter { $0 == .myself || $0 == .guest }
+        if options.count > 1 {
+            Menu {
+                Picker(selection: $model.attendee) {
+                    ForEach(options, id: \.self) { option in
+                        // "You" or "Guest", as on the web and Android; the row
+                        // itself still numbers an unnamed guest.
+                        Text(option == .guest
+                            ? L10n.string("session.party.guestGeneric")
+                            : attendeeLabel(option, detail: detail, partyWords: true)).tag(option)
+                    }
+                } label: {
+                    EmptyView()
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: SessionsSpacing.xs) {
+                    Text(primaryName)
+                        .font(SessionsTypography.rowTitleStrong)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(brand.surfacePrimaryText)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(L10n.string("session.attendee.title"))
+            .accessibilityValue(primaryName)
+        } else {
+            Text(primaryName)
+                .font(SessionsTypography.rowTitleStrong)
+                .lineLimit(1)
+        }
+    }
+
+    /// The guests added after a first guest count on from there. Names the
+    /// row for VoiceOver; on screen, the name field says who they are.
+    private func guestTitle(_ guest: PartyGuest, index: Int) -> String {
+        guest.name.nilIfBlank ?? L10n.string("session.party.guest \(index + 1 + (firstIsGuest ? 1 : 0))")
+    }
+
+    /// The first row: its spot and the You / Guest switch, with the card under
+    /// them when it's a guest, in the switch's column.
+    private var primaryRow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // The web's party grid: face, who, the spot on the trailing edge
+            // (so the numbers line up down the list), then the × column —
+            // kept empty here, so this row's pill sits over the guests'.
+            HStack(spacing: SessionsSpacing.sm) {
+                personAvatar(
+                    name: model.attendee == .myself ? (detail.viewerName ?? model.viewerNameSeen) : primaryName,
+                    url: model.attendee == .myself ? (detail.viewerAvatarURL ?? model.viewerAvatarSeen) : nil
+                )
+                primaryTitle
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if model.partySeated {
+                    spot(0)
+                        .frame(width: Self.spotColumn)
+                }
+                Color.clear.frame(width: Self.actionColumn, height: 1)
+            }
+            .frame(minHeight: 44)
+            primaryFields
+                .padding(.leading, Self.avatarSize + SessionsSpacing.sm)
+                .padding(.trailing, (model.partySeated ? Self.spotColumn + SessionsSpacing.sm : 0) + Self.actionColumn + SessionsSpacing.sm)
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// A guest's row: their spot, their card, and × to take them off, the
+    /// spot and the × on the card's first line.
+    private func guestRow(_ guest: PartyGuest, index: Int) -> some View {
+        HStack(alignment: .top, spacing: SessionsSpacing.sm) {
+            personAvatar(name: guest.name.nilIfBlank ?? guestTitle(guest, index: index), url: nil)
+                .frame(height: cardFirstLine)
+            guestFields(guest)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if model.partySeated {
+                spot(index + 1)
+                    .frame(width: Self.spotColumn, height: cardFirstLine)
+            }
+            Button {
+                Task {
+                    if let gone = await model.removePartyGuest(guest.id) { removed = gone }
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    // A tap target bigger than the glyph.
+                    .frame(width: Self.actionColumn, height: max(cardFirstLine, 44))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isHolding)
+            .accessibilityLabel(L10n.format("session.party.remove %@", guestTitle(guest, index: index)))
+        }
+        .padding(.top, SessionsSpacing.sm)
+    }
+
+    /// The row's seat: a pill that lets it go, or an empty dashed one the same
+    /// size where the number will go.
+    @ViewBuilder
+    private func spot(_ index: Int) -> some View {
+        let id = index < model.partySpots.count ? model.partySpots[index] : nil
+        if let id, let label = model.seatLabel(id) {
+            Button {
+                Task { await model.releasePartySpot(id) }
+            } label: {
+                Text(label)
+                    .font(SessionsTypography.rowTitleStrong.monospacedDigit())
+                    .foregroundStyle(brand.accentOnColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.horizontal, SessionsSpacing.xs)
+                    .frame(width: Self.spotColumn, height: Self.spotHeight)
+                    .background(brand.accentColor, in: brand.radii.roundShape)
+                    // Drawn at 28pt, tapped at 44pt.
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isHolding)
+            .accessibilityLabel(String(format: L10n.string("showtimes.remove %@"), label))
+        } else {
+            // This person still needs a place, without a sentence.
+            Capsule()
+                .strokeBorder(brand.surfacePrimaryText.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                .frame(width: Self.spotColumn, height: Self.spotHeight)
+                .accessibilityElement()
+                .accessibilityLabel(L10n.string("session.party.pickSpot"))
+        }
+    }
+
+    /// The first place booked for a guest: their name, and an email that is
+    /// optional — until one is typed, the confirmation comes to the buyer —
+    /// unless the business asks every guest for one.
+    @ViewBuilder
+    private var primaryFields: some View {
+        if firstIsGuest {
+            let requirement = detail.guestDetails
+            let email = model.guestEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+            let nameError = model.guestName.nilIfBlank == nil
+            let emailError = email.isEmpty ? requirement == .nameAndEmail : !SessionBookingModel.isEmail(email)
+            fieldCard(
+                id: "primary",
+                name: $model.guestName,
+                email: $model.guestEmail,
+                namePlaceholder: nil,
+                emailPlaceholder: requirement == .nameAndEmail ? nil : L10n.string("session.party.optional"),
+                nameError: nameError,
+                emailError: emailError
+            )
+        } else if let member = model.selectedFamilyMember, !member.eligible {
+            SessionsInlineError(L10n.string("session.attendee.ineligible"))
+                .padding(.bottom, SessionsSpacing.sm)
+        }
+    }
+
+    private func guestFields(_ guest: PartyGuest) -> some View {
+        let requirement = detail.guestDetails
+        let problem = model.partyProblem(guest)
+        return fieldCard(
+            id: guest.id,
+            name: Binding(
+                get: { model.party.guests.first { $0.id == guest.id }?.name ?? "" },
+                set: { model.setGuestName($0, for: guest.id) }
+            ),
+            email: Binding(
+                get: { model.party.guests.first { $0.id == guest.id }?.email ?? "" },
+                set: { model.setGuestEmail($0, for: guest.id) }
+            ),
+            namePlaceholder: requirement == .none ? L10n.string("session.party.optional") : nil,
+            emailPlaceholder: requirement == .nameAndEmail ? nil : L10n.string("session.party.optional"),
+            nameError: problem == .name,
+            emailError: problem == .email
+        )
+    }
+
+    /// A person's name and email as one grouped card with inline labels; a
+    /// missing or mistyped value says so once the field has been left.
+    private func fieldCard(
+        id: String,
+        name: Binding<String>,
+        email: Binding<String>,
+        namePlaceholder: String?,
+        emailPlaceholder: String?,
+        nameError: Bool,
+        emailError: Bool
+    ) -> some View {
+        let nameId = "\(id).name"
+        let emailId = "\(id).email"
+        let showsNameError = nameError && left.contains(nameId)
+        let showsEmailError = emailError && left.contains(emailId)
+        return VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            SessionsFieldGroup([
+                SessionsField(
+                    id: nameId,
+                    label: L10n.string("session.party.name"),
+                    placeholder: namePlaceholder,
+                    kind: .name,
+                    text: name,
+                    isInvalid: showsNameError
+                ),
+                SessionsField(
+                    id: emailId,
+                    label: L10n.string("session.party.email"),
+                    placeholder: emailPlaceholder,
+                    kind: .email,
+                    text: email,
+                    isInvalid: showsEmailError
+                ),
+            ], onLeave: { left.insert($0) })
+            if showsNameError {
+                SessionsInlineError(L10n.string("session.party.nameError"))
+            }
+            if showsEmailError {
+                SessionsInlineError(L10n.string("session.party.emailError"))
+            }
+        }
+        .padding(.bottom, SessionsSpacing.sm)
+        .sessionsAnimation(value: showsNameError)
+        .sessionsAnimation(value: showsEmailError)
+    }
+}
+
+/// What "Your booking" comes to, at its foot when a separate checkout
+/// follows: the same lines and amount due Pay will show, re-priced as
+/// guests join. The web's `SessionLineItems` on the details step.
+struct BookingPaymentSummary: View {
+    let model: SessionBookingModel
+    let detail: BookableSession
+    /// Ends on the total. Off above a pay bar that already ends on it, which
+    /// then reads as this summary's last line rather than a second sum.
+    var showsTotal = true
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.businessVocabulary) private var vocabulary
+
+    /// The pass or membership paying for the places, when one is.
+    private var spending: BookingCreditOption? {
+        model.spendingCreditId.flatMap { id in model.creditOptions.first { $0.id == id } }
+    }
+
+    /// What a spent pass covers, in what it counts: "2 credits", or
+    /// "Included" on an unlimited pass or membership.
+    private func covered(_ option: BookingCreditOption) -> String {
+        option.creditsRemaining == nil
+            ? L10n.string("booking.creditTotal.included")
+            : L10n.string("booking.creditCount \(option.credits(for: model.placesCount))")
+    }
+
+    /// The web's payment summary: one tinted block in the order a receipt
+    /// reads, each section set apart by a rule so a qualifier never reads as
+    /// one more thing bought — what is being bought, then what changes its
+    /// price (smaller, quieter), then the pass that pays for it on its own
+    /// strip, then the total.
+    var body: some View {
+        VStack(spacing: 0) {
+            section {
+                if let pass = model.buyingPass {
+                    // Buying a pass reads as one order, as on the web: the
+                    // class, which the pass pays for ("Covered"), then the
+                    // pass — named once, as the thing bought.
+                    classLines(amount: { _ in L10n.string("booking.covered") }, subdued: true)
+                    passRow(pass)
+                } else if let option = spending {
+                    classLines(amount: { _ in covered(option) }, subdued: false)
+                } else {
+                    classLines(amount: { host.moneyOrFree($0) }, subdued: false)
+                }
+            }
+            let adjustments = adjustmentRows
+            if !adjustments.isEmpty {
+                rule
+                section {
+                    ForEach(adjustments, id: \.label) { row in
+                        HStack {
+                            Text(row.label)
+                            Spacer(minLength: SessionsSpacing.sm)
+                            Text(row.value).monospacedDigit()
+                        }
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            if model.buyingPass == nil, let option = spending {
+                rule
+                // What pays: the pass on a lighter strip, marked with its card.
+                HStack(spacing: SessionsSpacing.sm) {
+                    PaymentMethodTile(method: .pass(businessName: detail.businessName, iconURL: detail.businessIconURL, membership: option.kind == .membership))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(option.name)
+                            .font(SessionsTypography.rowTitle)
+                            .foregroundStyle(brand.surfacePrimaryText)
+                        if let balance = creditBalance(option, units: model.placesCount) {
+                            Text(balance)
+                                .font(SessionsTypography.caption)
+                                .foregroundStyle(Color.sessionsSubduedText)
+                        }
+                    }
+                    Spacer(minLength: SessionsSpacing.sm)
+                    Text(covered(option))
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                .padding(.horizontal, SessionsSpacing.md)
+                .padding(.vertical, SessionsSpacing.sm)
+                .background(Color.primary.opacity(0.03))
+                .accessibilityElement(children: .combine)
+            }
+            if showsTotal {
+                rule
+                section {
+                    SessionsSummaryRow(
+                        L10n.string("booking.total"),
+                        value: model.buyingPass == nil ? (model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)) : host.moneyOrFree(model.amountDue),
+                        emphasis: .total
+                    )
+                }
+            }
+        }
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .sessionsAnimation(value: model.amountDue)
+        .sessionsAnimation(value: model.buyPassId)
+    }
+
+    private func section<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: SessionsSpacing.sm) { content() }
+            .padding(SessionsSpacing.md)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+    }
+
+    /// Discount, tax, tip and donation: what qualifies the items.
+    private var adjustmentRows: [(label: String, value: String)] {
+        guard let totals = model.previewTotals else { return [] }
+        var rows: [(label: String, value: String)] = []
+        if model.buyingPass == nil, totals.discount > 0 {
+            rows.append((L10n.string("showtimes.discount"), "−\(host.money(totals.discount))"))
+        }
+        for row in checkoutTaxRows(lines: totals.taxLines, taxCents: totals.tax, fallbackLabel: L10n.string("booking.tax")) {
+            rows.append((row.label, host.money(row.cents)))
+        }
+        if model.buyingPass == nil {
+            if totals.tip > 0 { rows.append((L10n.string("booking.tip"), host.money(totals.tip))) }
+            if totals.donation > 0 { rows.append((L10n.string("booking.donationLine"), host.money(totals.donation))) }
+        }
+        return rows
+    }
+
+    /// What is being booked. A class is one line that says who runs it, with
+    /// their photo, and when — the short way — and which spot; ticket types
+    /// keep their plain lines.
+    @ViewBuilder
+    private func classLines(amount: @escaping (Int) -> String, subdued: Bool) -> some View {
+        if model.tickets.sellsTicketTypes {
+            ForEach(lines, id: \.label) { line in
+                SessionsSummaryRow(line.label, value: amount(line.amount))
+            }
+        } else if let line = lines.first {
+            // When — the short way — and which spot, then who runs it with
+            // their photo: the web's summary line, a line each.
+            let when = [
+                detail.relativeWhen(),
+                seatsLabel(model.heldSeatLabels, spots: !detail.saysTicketsForPlaces),
+            ].compactMap { $0 }.joined(separator: " · ")
+            HStack(alignment: .top, spacing: SessionsSpacing.sm) {
+                summaryLead
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(line.label)
+                        .font(SessionsTypography.rowTitle)
+                        .foregroundStyle(brand.surfacePrimaryText)
+                    Text(when)
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                    // The lead already shows their faces: the line names them.
+                    if !detail.staff.isEmpty {
+                        Text(detail.staff.map(\.name).joined(separator: " · "))
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                            .padding(.top, 2)
+                    }
+                }
+                Spacer(minLength: SessionsSpacing.sm)
+                Text(amount(line.amount))
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(subdued ? Color.sessionsSubduedText : brand.surfacePrimaryText)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// What the class's line leads with, as the "Your booking" card does: a
+    /// production's poster, else who runs it with the business's mark on the
+    /// corner (or the mark alone) — never the class's photo.
+    @ViewBuilder private var summaryLead: some View {
+        if detail.isPerformance, let poster = detail.posterURL.flatMap({ URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }) {
+            SummaryThumbnail(url: poster)
+        } else {
+            BookingPeopleLead(
+                staff: detail.staff.enumerated().map { index, person in
+                    BookingFace(
+                        id: "staff-\(index)",
+                        name: person.name,
+                        url: person.imageURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+                    )
+                },
+                businessMark: BookingFace(
+                    id: "business",
+                    name: detail.businessName,
+                    url: detail.businessIconURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+                ),
+                ground: brand.surfacePrimaryBackground,
+                size: .compact
+            )
+            .frame(minWidth: 40, minHeight: 40, alignment: .leading)
+        }
+    }
+
+    /// The pass being bought, with what it holds and its price.
+    private func passRow(_ pass: BuyablePass) -> some View {
+        HStack(alignment: .top, spacing: SessionsSpacing.sm) {
+            PassTile(pass: pass, issuer: ProductCardIssuer(name: detail.businessName, iconURL: detail.businessIconURL))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(pass.name)
+                    .font(SessionsTypography.rowTitle)
+                    .foregroundStyle(brand.surfacePrimaryText)
+                Text(pass.summary(vocabulary, timeZone: detail.timeZone))
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(Color.sessionsSubduedText)
+            }
+            Spacer(minLength: SessionsSpacing.sm)
+            Text(host.moneyOrFree(pass.effectivePrice))
+                .font(SessionsTypography.rowSubtitle)
+                .foregroundStyle(brand.surfacePrimaryText)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// One line per ticket type picked, the ticket alone, then a line per
+    /// distinct fee ("Facility fee ($6.00 × 2)"): together they add up to the
+    /// all-in price the picker shows. A class: its price, for each person
+    /// in the party ("Wheels × 3").
+    private var lines: [(label: String, amount: Int)] {
+        if model.tickets.sellsTicketTypes {
+            let tickets: [(label: String, amount: Int)] = model.tickets.types.compactMap { type in
+                let quantity = model.tickets.quantity(type)
+                guard quantity > 0 else { return nil }
+                let label = type.soldInSets
+                    ? L10n.format("booking.ticketSetLine %lld %@", quantity, type.name)
+                    : L10n.format("booking.ticketLine %lld %@", quantity, type.name)
+                return (label, (type.unitPrice - type.feeAmount) * quantity)
+            }
+            let fees: [(label: String, amount: Int)] = model.tickets.feeLines.map { fee in
+                (
+                    String(
+                        format: L10n.string("session.ticketFeeLine %@ %@ %lld"),
+                        fee.name ?? L10n.string("session.ticketFee"), host.money(fee.amount), fee.count
+                    ),
+                    fee.amount * fee.count
+                )
+            }
+            return tickets + fees
+        }
+        let count = model.party.size
+        return [(count > 1 ? "\(detail.title) × \(count)" : detail.title, detail.price * count)]
+    }
+}
+
+/// A production's line picture: its poster, as the web's summary leads a
+/// show's line with it.
+private struct SummaryThumbnail: View {
+    let url: URL?
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(brand.placeholderFill)
+            .overlay {
+                if let url {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill() }
+                    }
+                }
+            }
+            .frame(width: 40, height: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The pass being bought as its small card — its artwork, else the brand's
+/// accent, with the business's mark — the way every summary draws it.
+private struct PassTile: View {
+    let pass: BuyablePass
+    let issuer: ProductCardIssuer
+
+    @Environment(VerticalsHost.self) private var host
+
+    var body: some View {
+        ProductMiniCard(
+            kind: .pass,
+            issuer: issuer,
+            artURL: pass.imageURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+        )
+        .padding(.top, 2)
+    }
+}
+
+/// The booking's step meter on its bar's top edge, named "Step 1 of 2"; the
+/// current segment runs while the booking is being made (or, on "Your
+/// booking", while Continue holds the places).
+struct BookingStepMeter: View {
+    let model: SessionBookingModel
+    let steps: Int
+    let current: Int
+
+    var body: some View {
+        let busy = model.phase == .submitting || (current == 0 && model.placeHold.holding)
+        SessionsStepMeter(
+            steps: steps,
+            current: current,
+            busy: busy,
+            label: L10n.string("session.bookingStep \(current + 1) \(steps)")
+        )
+    }
+}
+
+/// Re-runs the inline-pay hold when paying moves onto "Your booking" or the
+/// party changes size.
+struct InlineHoldKey: Hashable {
+    let paysInline: Bool
+    let places: Int
+}
+
+/// What an attendee option is called: the buyer, a child they manage, or a
+/// guest — in the party list's words ("You", "Guest 1") there.
+func attendeeLabel(_ option: Attendee, detail: BookableSession, partyWords: Bool = false) -> String {
+    switch option {
+    case .myself:
+        return partyWords ? L10n.string("session.party.you") : L10n.string("session.attendee.myself")
+    case .guest:
+        return partyWords ? L10n.string("session.party.guest \(1)") : L10n.string("session.attendee.guest")
+    case .familyMember(let id):
+        guard let member = detail.familyMembers.first(where: { $0.id == id }) else { return "" }
+        var text = member.age.map { String(format: L10n.string("session.attendee.childAge %@ %lld"), member.name, $0) } ?? member.name
+        if !member.eligible { text += " · " + L10n.string("session.attendee.notEligible") }
+        return text
+    }
+}
+
+/// Who the booking is for: the viewer, a child they manage, or a guest.
+private struct AttendeePicker: View {
+    @Bindable var model: SessionBookingModel
+    let detail: BookableSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            Text(L10n.string("session.attendee.title")).font(SessionsTypography.rowTitleStrong)
+            ChoiceList(options: model.attendeeOptions.map { ($0, label($0)) }, selection: $model.attendee)
+
+            if let member = model.selectedFamilyMember, !member.eligible {
+                SessionsInlineError(L10n.string("session.attendee.ineligible"))
+            }
+
+            // With the party list showing, a guest's details sit on its row.
+            if model.attendee == .guest, !model.showsPartyList {
+                TextField(L10n.string("session.guest.name"), text: $model.guestName)
+                    .textFieldStyle(.roundedBorder)
+                    .textContentType(.name)
+                TextField(L10n.string("session.guest.email"), text: $model.guestEmail)
+                    .textFieldStyle(.roundedBorder)
+                    .textContentType(.emailAddress)
+                    #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+            }
+        }
+    }
+
+    private func label(_ option: Attendee) -> String {
+        attendeeLabel(option, detail: detail)
+    }
+}
+
+/// The session booking screen while it loads: the poster header, a ticket
+/// picker card and the description, in the loaded screen's own spacing.
+struct SessionBookingSkeleton: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                // The summary card's own shape, so the loaded card lands in place.
+                HStack(spacing: SessionsSpacing.md) {
+                    SkeletonView(cornerRadius: \.round).frame(width: 52, height: 52)
+                    VStack(alignment: .leading, spacing: 2) {
+                        SkeletonText(characters: 18, font: SessionsTypography.rowTitleStrong)
+                        SkeletonText(characters: 26, font: SessionsTypography.rowSubtitle)
+                        SkeletonText(characters: 20, font: SessionsTypography.rowSubtitle)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .sessionsCardSurface(padding: SessionsSpacing.md)
+                SessionsCard {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                        ForEach(0..<2, id: \.self) { _ in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    SkeletonText(characters: 12, font: SessionsTypography.rowTitle)
+                                    SkeletonText(characters: 6, font: SessionsTypography.caption)
+                                }
+                                Spacer()
+                                SkeletonView(cornerRadius: \.button).frame(width: 96, height: 32)
+                            }
+                        }
+                    }
+                }
+                SkeletonText(characters: 40, font: SessionsTypography.rowSubtitle, lines: 3)
+            }
+            .padding()
+        }
+        .scrollDisabled(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.string("common.loading"))
+    }
+}
+
+/// The business's donation message, as inline Markdown (bold, italic, links,
+/// line breaks kept). A web link opens in an in-app browser over checkout,
+/// so the buyer never leaves the sheet they were paying in; any other kind of
+/// link is ignored.
+struct DonationMessageText: View {
+    let markdown: String
+    #if os(iOS)
+    @State private var link: BrowserLink?
+    #endif
+
+    static func attributed(_ markdown: String) -> AttributedString {
+        (try? AttributedString(
+            markdown: markdown,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        )) ?? AttributedString(markdown)
+    }
+
+    var body: some View {
+        Text(Self.attributed(markdown))
+            .font(SessionsTypography.rowSubtitle)
+            .foregroundStyle(Color.sessionsSubduedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(\.openURL, OpenURLAction { url in
+                guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+                    return .discarded
+                }
+                #if os(iOS)
+                link = BrowserLink(url: url)
+                return .handled
+                #else
+                return .systemAction
+                #endif
+            })
+            #if os(iOS)
+            .sheet(item: $link) { link in
+                SessionsSafariView(url: link.url).ignoresSafeArea()
+            }
+            #endif
+    }
+}

@@ -1,0 +1,276 @@
+import SwiftUI
+import SessionsDesignSystem
+import SessionsModels
+
+/// Enters a team or a free agent into a division — the web's
+/// `PublicLeagueSheet`: pick the division, how you're joining, the team,
+/// answer the league's registration blocks, then pay through `checkout`.
+struct LeagueSignUpSheet: View {
+    @Bindable var model: LeagueSignUpModel
+    let onFinish: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if case .completed(let teamId, let divisionName) = model.phase {
+                    LeagueSignUpConfirmation(
+                        leagueName: model.detail.name,
+                        divisionName: divisionName,
+                        teamId: teamId,
+                        onDone: {
+                            onFinish()
+                            dismiss()
+                        }
+                    )
+                } else {
+                    form
+                }
+            }
+            .brandedSheetSurface(brand)
+            // Headed by the Sign up button that opened it; the league beneath.
+            .navigationTitle(L10n.string("league.signUp"))
+            #if os(iOS)
+            .navigationSubtitle(model.detail.name)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                if model.phase == .editing {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.string("common.cancel")) { dismiss() }
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(model.phase == .submitting)
+    }
+
+    private var form: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                if model.openDivisions.count > 1 {
+                    section(L10n.string("league.signUp.division")) {
+                        ForEach(model.openDivisions) { division in
+                            choiceRow(
+                                title: division.name,
+                                detail: L10n.teams(division.teamIds.count),
+                                selected: model.divisionId == division.id
+                            ) {
+                                model.divisionId = division.id
+                            }
+                        }
+                    }
+                }
+
+                if let division = model.division, division.acceptsTeams, division.acceptsIndividuals {
+                    section(L10n.string("league.signUp.joiningAs")) {
+                        Picker(L10n.string("league.signUp.joiningAs"), selection: $model.mode) {
+                            Text(L10n.string("league.signUp.mode.team")).tag(LeagueSignUpModel.Mode.team)
+                            Text(L10n.string("league.signUp.mode.individual")).tag(LeagueSignUpModel.Mode.individual)
+                        }
+                        .pickerStyle(.segmented)
+                        if model.mode == .individual {
+                            Text(L10n.string("league.signUp.individualHelp"))
+                                .font(SessionsTypography.caption)
+                                .foregroundStyle(Color.sessionsSubduedText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+
+                if model.mode == .team {
+                    section(L10n.string("league.signUp.team")) {
+                        ForEach(model.teamOptions) { team in
+                            choiceRow(
+                                title: team.name,
+                                detail: L10n.players(team.playerCount),
+                                selected: model.teamChoice == .existing(team.id)
+                            ) {
+                                model.teamChoice = .existing(team.id)
+                            }
+                        }
+                        choiceRow(
+                            title: L10n.string("league.signUp.newTeam"),
+                            detail: nil,
+                            selected: model.teamChoice == .new
+                        ) {
+                            model.teamChoice = .new
+                        }
+                        if model.teamChoice == .new {
+                            TextField(L10n.string("league.signUp.teamName"), text: $model.newTeamName)
+                                .textFieldStyle(.roundedBorder)
+                                .submitLabel(.done)
+                            TeamIconWell(
+                                icon: model.newTeamIcon,
+                                name: model.newTeamName.nilIfBlank ?? L10n.string("league.signUp.newTeam"),
+                                isUploading: model.isUploadingIcon,
+                                isDisabled: model.phase != .editing,
+                                onPicked: { await model.uploadNewTeamIcon($0) },
+                                onRemove: { model.newTeamIcon = nil }
+                            )
+                        }
+                    }
+                }
+
+                if !model.form.visibleBlocks.isEmpty {
+                    section(L10n.string("league.signUp.details")) {
+                        RegistrationFormView(form: model.form, businessName: model.detail.businessName ?? "")
+                    }
+                }
+
+                if let price = model.price, price > 0 {
+                    CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard)
+                        .disabled(model.phase != .editing)
+                        .transition(.sessionsCollapse)
+                }
+
+                if let error = model.error {
+                    SessionsInlineError(error)
+                }
+            }
+            .sessionsAnimation(value: model.error)
+            .padding()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: SessionsSpacing.sm) {
+                if let price = model.price {
+                    HStack {
+                        Text(L10n.string("league.signUp.total"))
+                            .foregroundStyle(Color.sessionsSubduedText)
+                        Spacer()
+                        Text(host.moneyOrFree(price)).font(SessionsTypography.rowTitleStrong)
+                    }
+                    .font(SessionsTypography.rowSubtitle)
+                }
+                Button {
+                    Task { await model.submit() }
+                } label: {
+                    Text((model.price ?? 0) > 0
+                        ? L10n.string("league.signUp.pay")
+                        : L10n.string("league.signUp.confirm"))
+                }
+                .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting))
+                .disabled(!model.canSubmit)
+            }
+            .padding()
+            .background(.bar)
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            Text(title)
+                .font(SessionsTypography.rowTitleStrong)
+                .fixedSize(horizontal: false, vertical: true)
+            content()
+        }
+    }
+
+    private func choiceRow(title: String, detail: String?, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                // A button centres wrapped lines; a long division or team
+                // name reads from the leading edge instead.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(SessionsTypography.rowTitle).foregroundStyle(.primary)
+                    if let detail {
+                        Text(detail)
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: SessionsSpacing.sm)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? brand.accentTextColor : Color.sessionsSubduedText)
+            }
+            .sessionsCardSurface(padding: SessionsSpacing.md, cornerRadius: \.md)
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: brand.radii.md, style: .continuous)
+                        .stroke(brand.accentColor, lineWidth: 1.5)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The entry landed. A team captain gets the invite link straight away — the
+/// web's sheet ends on the same step.
+struct LeagueSignUpConfirmation: View {
+    let leagueName: String
+    let divisionName: String?
+    let teamId: ID?
+    let onDone: () -> Void
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+    @State private var team: TeamModel?
+    /// Flips once the confirmation is on screen, for its success haptic.
+    @State private var landed = false
+
+    var body: some View {
+        // The class booking's booked view: the entry as the done first step,
+        // then what happens next on its rail — the confirmation, and inviting
+        // the team, the one step left to a captain.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                BookingTimelineStep(systemImage: "checkmark", emphasized: true, continues: true) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.string("league.signUp.done.title"))
+                            .font(SessionsTypography.sectionTitle)
+                            .accessibilityAddTraits(.isHeader)
+                        Text([leagueName, divisionName].compactMap { $0 }.joined(separator: " · "))
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                    .padding(.top, SessionsSpacing.xs)
+                }
+                BookingTimelineStep(systemImage: "envelope", continues: teamId != nil) {
+                    HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
+                        Text(L10n.string("booking.next.confirmationSent"))
+                            .font(SessionsTypography.rowTitleStrong)
+                        Text(L10n.string("booking.next.today"))
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                    .padding(.top, SessionsSpacing.xs)
+                    .accessibilityElement(children: .combine)
+                }
+                if teamId != nil {
+                    BookingTimelineStep(systemImage: "person.badge.plus", continues: false) {
+                        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                            Text(L10n.string("team.invite.title")).font(SessionsTypography.rowTitleStrong)
+                            Text(L10n.string("team.invite.help"))
+                                .font(SessionsTypography.caption)
+                                .foregroundStyle(Color.sessionsSubduedText)
+                            if let team {
+                                TeamInviteButton(model: team)
+                            }
+                        }
+                        .padding(.top, SessionsSpacing.xs)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+        .sensoryFeedback(.success, trigger: landed)
+        .onAppear { landed = true }
+        .toolbar {
+            // Finished: Done where iOS puts it, not a primary button.
+            ToolbarItem(placement: .confirmationAction) {
+                Button(L10n.string("common.done"), action: onDone)
+            }
+        }
+        .task {
+            if let teamId, team == nil { team = TeamModel(host: host, teamId: teamId) }
+        }
+    }
+}

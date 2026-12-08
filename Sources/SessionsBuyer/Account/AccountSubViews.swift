@@ -1,0 +1,221 @@
+#if canImport(UIKit)
+import SwiftUI
+import SessionsDesignSystem
+import SessionsGraphQL
+import SessionsModels
+import SessionsVerticals
+
+// MARK: - My schedule
+
+/// The viewer's own bookings with this business, drawn inside the Schedule
+/// tab when its My sessions filter is on: one page for the business's
+/// schedule and the account holder's. List pages through Upcoming or
+/// Previous; Week and Month lay out the upcoming ones.
+struct MyScheduleContent: View {
+    @Environment(BuyerHost.self) private var session
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.businessVocabulary) private var vocabulary
+    @Environment(\.buyerPresentation) private var presentation
+    @Environment(CarouselPresenter.self) private var carousel
+    let schedule: AccountScheduleModel
+    let mode: ScheduleViewMode
+    /// Upcoming only, under its own heading (the account's list), rather
+    /// than the Upcoming / Previous menu.
+    var fixedWindow = false
+
+    var body: some View {
+        @Bindable var schedule = schedule
+        VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+            if fixedWindow {
+                SectionHeader(L10n.string("account.upcoming"))
+            } else if mode == .list {
+                // Upcoming or Previous is the list's heading, switched from a
+                // menu: the bar above holds the page's one set of controls.
+                Menu {
+                    Picker(L10n.string("account.schedule"), selection: $schedule.window) {
+                        Text(L10n.string("account.upcoming")).tag(AccountScheduleModel.Window.upcoming)
+                        Text(L10n.string("account.previous")).tag(AccountScheduleModel.Window.past)
+                    }
+                } label: {
+                    HStack(spacing: SessionsSpacing.xs) {
+                        Text(schedule.window == .upcoming ? L10n.string("account.upcoming") : L10n.string("account.previous"))
+                            .font(SessionsTypography.sectionTitle)
+                            .foregroundStyle(brand.surfacePrimaryText)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(SessionsTypography.caption.weight(.semibold))
+                            .foregroundStyle(brand.accentTextColor)
+                    }
+                }
+                .accessibilityLabel(L10n.string("account.schedule"))
+            }
+
+            if schedule.loading {
+                ForEach(0..<3, id: \.self) { _ in BookingRowCardSkeleton() }
+                    .transition(.opacity)
+            } else if schedule.rows.isEmpty {
+                // Upcoming speaks the business's vocabulary, the words every
+                // client's account schedule uses ("No upcoming tickets").
+                SessionsEmptyState(
+                    schedule.window == .upcoming ? vocabulary.accountEmptyHeading : vocabulary.accountEmptyPastHeading,
+                    message: schedule.window == .upcoming ? vocabulary.accountEmptySubheading : nil,
+                    systemImage: "calendar"
+                )
+                .padding(.top, SessionsSpacing.xl)
+                .transition(.opacity)
+            } else if mode != .list {
+                ScheduleCalendar(
+                    mode: mode,
+                    items: schedule.rows,
+                    date: { $0.startAt?.date }
+                ) { row in link(row) }
+            } else {
+                // The schedule's own layout, as the Schedule's list draws a
+                // session: each day's heading over its rows in one card.
+                VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                    ForEach(days, id: \.date) { day in
+                        VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                            ScheduleDayHeading(day.date)
+                            SessionsCard(padding: 0) {
+                                VStack(spacing: 0) {
+                                    ForEach(Array(day.rows.enumerated()), id: \.element.id) { index, row in
+                                        listRow(row)
+                                            .task { await schedule.loadMoreIfNeeded(currentItem: row) }
+                                        if index < day.rows.count - 1 {
+                                            ScheduleRowDivider()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if schedule.loadingMore {
+                    BookingRowCardSkeleton()
+                        .transition(.opacity)
+                }
+            }
+        }
+        .sessionsAnimation(SessionsMotion.swap, value: schedule.loading)
+        // A calendar looks ahead: it lays out the upcoming bookings.
+        .onChange(of: mode, initial: true) { _, mode in
+            if mode != .list, schedule.window != .upcoming { schedule.window = .upcoming }
+        }
+    }
+
+    /// The rows by the day they start on, in the list's own order.
+    private var days: [(date: Date, rows: [AccountModel.BookingRow])] {
+        let calendar = Calendar.current
+        var days: [(date: Date, rows: [AccountModel.BookingRow])] = []
+        for row in schedule.rows {
+            let day = calendar.startOfDay(for: row.startAt?.date ?? .distantPast)
+            if let last = days.indices.last, days[last].date == day {
+                days[last].rows.append(row)
+            } else {
+                days.append((day, [row]))
+            }
+        }
+        return days
+    }
+
+    /// One booking as the schedule draws a session: the start time in the
+    /// accent over the end, the name and instructors, the cover, a chevron.
+    /// Every row is the viewer's own, so a confirmed place carries a tag only
+    /// once the door checked them in; a waitlist place or offer carries its own.
+    @ViewBuilder
+    private func listRow(_ row: AccountModel.BookingRow) -> some View {
+        if let start = row.startAt?.date {
+            sessionLink(row) {
+                ScheduleSessionRow(
+                    title: row.title,
+                    start: start,
+                    end: row.endAt?.date,
+                    instructors: row.instructors,
+                    cover: row.cover,
+                    booking: scheduleStatus(row),
+                    checkedIn: row.checkedIn
+                )
+            }
+            .buttonStyle(.plain)
+        } else {
+            link(row)
+        }
+    }
+
+    private func scheduleStatus(_ row: AccountModel.BookingRow) -> BookingStatusCard.Status? {
+        switch row.status {
+        case "waitlisted": return .waitlisted(position: nil)
+        case "offered": return .offered
+        case "confirmed": return row.checkedIn ? .confirmed : nil
+        default: return nil
+        }
+    }
+
+    private func link(_ row: AccountModel.BookingRow) -> some View {
+        sessionLink(row) {
+            BookingCard(row: row)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The booking's session: pushed in the host's stack, or — where the
+    /// screens never push (Sessions Kit) — in the session sheet, swiping
+    /// through the list's other bookings.
+    @ViewBuilder
+    private func sessionLink(_ row: AccountModel.BookingRow, @ViewBuilder label: () -> some View) -> some View {
+        if presentation == .push {
+            NavigationLink(value: BuyerRoute.session(id: row.sessionId, handle: session.handle, title: row.title, preview: .init(row.preview)), label: label)
+        } else {
+            Button {
+                let refs = schedule.rows.compactMap { row -> SessionRef? in
+                    guard let start = row.startAt?.date else { return nil }
+                    return SessionRef(id: row.sessionId, handle: session.handle, title: row.title, startAt: start, endAt: row.endAt?.date, preview: row.preview)
+                }
+                carousel.present(items: refs, selection: row.sessionId)
+            } label: {
+                label().contentShape(Rectangle())
+            }
+        }
+    }
+}
+
+// MARK: - Challenges (account embed)
+
+struct ChallengeListEmbed: View {
+    @Environment(\.brandTheme) private var brand
+    let challenges: [ChallengesModel.ChallengeItem]
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: SessionsSpacing.md) {
+                ForEach(challenges) { item in
+                    NavigationLink(value: AccountRoute.challenge(item)) {
+                        SessionsCard {
+                            HStack(spacing: SessionsSpacing.md) {
+                                if let progress = item.progress {
+                                    ProgressRing(progress: progress.fraction, lineWidth: 6) {
+                                        Text("\(Int((progress.fraction * 100).rounded()))%")
+                                            .font(.caption2.weight(.bold))
+                                    }
+                                    .frame(width: 48, height: 48)
+                                }
+                                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                                    Text(item.name).font(SessionsTypography.rowTitleStrong).foregroundStyle(.primary)
+                                    Text(ChallengeFormat.dateRange(item.startAt, item.endAt))
+                                        .font(SessionsTypography.caption)
+                                        .foregroundStyle(Color.sessionsSubduedText)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding()
+        }
+        .background(brand.surfaceSecondaryBackground)
+        .navigationTitle(L10n.string("account.challenges"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+#endif

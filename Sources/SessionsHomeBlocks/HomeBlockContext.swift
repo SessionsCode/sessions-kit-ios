@@ -1,0 +1,254 @@
+import Foundation
+import SessionsModels
+import SessionsVerticals
+
+// Live records + business context the host app hands to `HomeBlocksView`
+// alongside the decoded `[HomePageBlock]`. Carousels reference staff/activities
+// by id and read the card's image/name/blurb from these records (matching the
+// web page, which resolves cards live rather than snapshotting into the block).
+
+/// A staff member referenced by a `staffCarousel`.
+public struct HomeStaffMember: Sendable, Hashable, Identifiable {
+    public let id: ID
+    public let name: String
+    public let pronouns: String?
+    public let bio: String?
+    public let imageURL: String?
+    public let imageThumbhash: String?
+    public let socialLinks: [SocialLink]
+
+    public init(
+        id: ID,
+        name: String,
+        pronouns: String? = nil,
+        bio: String? = nil,
+        imageURL: String? = nil,
+        imageThumbhash: String? = nil,
+        socialLinks: [SocialLink] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.pronouns = pronouns
+        self.bio = bio
+        self.imageURL = imageURL
+        self.imageThumbhash = imageThumbhash
+        self.socialLinks = socialLinks
+    }
+}
+
+/// An activity referenced by an `activityCarousel`.
+public struct HomeActivity: Sendable, Hashable, Identifiable {
+    public let id: ID
+    public let name: String
+    public let description: String?
+    public let coverImageURL: String?
+    public let coverImageThumbhash: String?
+
+    public init(
+        id: ID,
+        name: String,
+        description: String? = nil,
+        coverImageURL: String? = nil,
+        coverImageThumbhash: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.description = description
+        self.coverImageURL = coverImageURL
+        self.coverImageThumbhash = coverImageThumbhash
+    }
+}
+
+/// A single review card for the `reviews` block.
+public struct HomeReview: Sendable, Hashable, Identifiable {
+    public let id: ID
+    public let authorName: String
+    public let rating: Int
+    public let body: String?
+
+    public init(id: ID, authorName: String, rating: Int, body: String? = nil) {
+        self.id = id
+        self.authorName = authorName
+        self.rating = rating
+        self.body = body
+    }
+}
+
+/// Default section titles / action labels for the blocks. The host app owns
+/// its `.xcstrings` catalog, so it passes localized strings in; the English
+/// defaults keep SwiftUI previews and tests readable.
+public struct HomeBlockStrings: Sendable, Hashable {
+    public var staffTitle: String
+    public var activitiesTitle: String
+    public var mediaTitle: String
+    public var linksTitle: String
+    public var productsTitle: String
+    public var reviewsTitle: String
+    public var scheduleTitle: String
+    public var scheduleAction: String
+    public var productsAction: String
+
+    public init(
+        staffTitle: String = "Meet the team",
+        activitiesTitle: String = "Programs",
+        mediaTitle: String = "Gallery",
+        linksTitle: String = "Stay in the loop",
+        productsTitle: String = "Shop",
+        reviewsTitle: String = "Reviews",
+        scheduleTitle: String = "Schedule",
+        scheduleAction: String = "View schedule",
+        productsAction: String = "View all"
+    ) {
+        self.staffTitle = staffTitle
+        self.activitiesTitle = activitiesTitle
+        self.mediaTitle = mediaTitle
+        self.linksTitle = linksTitle
+        self.productsTitle = productsTitle
+        self.reviewsTitle = reviewsTitle
+        self.scheduleTitle = scheduleTitle
+        self.scheduleAction = scheduleAction
+        self.productsAction = productsAction
+    }
+}
+
+/// Business-level context needed to render the blocks: fallback text, socials,
+/// currency, and the base URL used to resolve root-relative asset paths.
+public struct HomeContext: Sendable, Hashable {
+    public let businessName: String
+    /// The hero's place line when it has no subheadline of its own. On a
+    /// per-location page `HomeBlocksView` swaps in the chosen location's name.
+    public var primaryLocationName: String?
+    public let socialLinks: [SocialLink]
+    public let currencyCode: String
+    public let reviews: [HomeReview]
+    public let strings: HomeBlockStrings
+    /// Root origin (e.g. `https://go.sessions.website`) used to resolve
+    /// root-relative image/video URLs to absolute ones.
+    public let assetBaseURL: URL
+    /// `business.emailMarketing`; the lead-capture block renders only while
+    /// `collecting` is on. Nil hides it.
+    public let emailMarketing: HomeEmailMarketing?
+    /// `services.botChallenge.siteKey` — the challenge a signed-out visitor
+    /// passes before the lead-capture block subscribes them. Nil = none armed.
+    public let botChallengeSiteKey: String?
+    /// The business's handle. Business-scoped mutations (the lead-capture
+    /// subscribe) go to its `/@handle/api/graphql`, where the server pins the
+    /// business; nil sends them to the host's root client.
+    public let businessHandle: String?
+    /// The business's zone, which event dates and times are read in.
+    public let timeZone: TimeZone
+    /// The business's customer phone number, offered on its location card.
+    public let phone: String?
+    /// `Business.highlights`, the wire values the `highlights` block draws.
+    public let highlights: [String]
+    /// `Business.amenities`, the wire values the `amenities` block draws.
+    public let amenities: [String]
+    /// `Business.locations`, in the server's order, for the `locations` block.
+    public let locations: [HomeBlockLocation]
+    /// `Business.taxAddedAtCheckout`: the products block's prices read
+    /// "+ tax" when checkout adds it.
+    public var taxAddedAtCheckout = false
+
+    public init(
+        businessName: String,
+        primaryLocationName: String? = nil,
+        socialLinks: [SocialLink] = [],
+        currencyCode: String = "USD",
+        reviews: [HomeReview] = [],
+        strings: HomeBlockStrings = HomeBlockStrings(),
+        assetBaseURL: URL,
+        emailMarketing: HomeEmailMarketing? = nil,
+        botChallengeSiteKey: String? = nil,
+        businessHandle: String? = nil,
+        timeZone: TimeZone = .current,
+        phone: String? = nil,
+        highlights: [String] = [],
+        amenities: [String] = [],
+        locations: [HomeBlockLocation] = []
+    ) {
+        self.phone = phone
+        self.highlights = highlights
+        self.amenities = amenities
+        self.locations = locations
+        self.businessName = businessName
+        self.primaryLocationName = primaryLocationName
+        self.socialLinks = socialLinks
+        self.currencyCode = currencyCode
+        self.reviews = reviews
+        self.strings = strings
+        self.assetBaseURL = assetBaseURL
+        self.emailMarketing = emailMarketing
+        self.botChallengeSiteKey = botChallengeSiteKey
+        self.businessHandle = businessHandle
+        self.timeZone = timeZone
+    }
+}
+
+/// Navigation callbacks the host app supplies. The block renderer is
+/// presentation-only; every tap routes back through these so each app wires it
+/// to its own navigation (swift-go pushes routes; white-label switches tabs).
+public struct HomeBlockActions: Sendable {
+    public var onSelectStaff: @MainActor (ID) -> Void
+    public var onSelectActivity: @MainActor (ID) -> Void
+    public var onOpenSchedule: @MainActor (ScheduleBlockConfig.View?) -> Void
+    public var onOpenProducts: @MainActor () -> Void
+    public var onCta: @MainActor (HeroCta) -> Void
+    public var onOpenURL: @MainActor (URL) -> Void
+    /// A pricing-table tier's "Select": open that pass / membership's purchase.
+    public var onOpenProduct: @MainActor (ID) -> Void = { _ in }
+    /// A challenge card or leaderboard: open that challenge (join / progress).
+    public var onOpenChallenge: @MainActor (ID) -> Void = { _ in }
+    /// The featured league's CTA: open the league (id, name).
+    public var onOpenLeague: @MainActor (ID, String) -> Void = { _, _ in }
+    /// The reviews block's "Write a review" / "Update your review" entry, or
+    /// nil when the viewer has none (the block then shows no button, and no
+    /// empty state). The host presents the sheet — this module can't.
+    public var onWriteReview: HomeReviewEntry?
+    /// Opens one product from a products-grid tile. Nil keeps every tile on
+    /// `onOpenProducts`, for an app whose products live on their own tab.
+    public var onSelectProduct: (@MainActor (ID) -> Void)?
+    public init(
+        onSelectStaff: @MainActor @escaping (ID) -> Void = { _ in },
+        onSelectActivity: @MainActor @escaping (ID) -> Void = { _ in },
+        onOpenSchedule: @MainActor @escaping (ScheduleBlockConfig.View?) -> Void = { _ in },
+        onOpenProducts: @MainActor @escaping () -> Void = {},
+        onCta: @MainActor @escaping (HeroCta) -> Void = { _ in },
+        onOpenURL: @MainActor @escaping (URL) -> Void = { _ in },
+        onWriteReview: HomeReviewEntry? = nil,
+        onSelectProduct: (@MainActor (ID) -> Void)? = nil
+    ) {
+        self.onSelectStaff = onSelectStaff
+        self.onSelectActivity = onSelectActivity
+        self.onOpenSchedule = onOpenSchedule
+        self.onOpenProducts = onOpenProducts
+        self.onCta = onCta
+        self.onOpenURL = onOpenURL
+        self.onSelectProduct = onSelectProduct
+        self.onWriteReview = onWriteReview
+    }
+}
+
+/// The reviews block's way into the host's review sheet. The host owns the
+/// copy (it knows whether the viewer already has a review) and the action
+/// (sign in first, then present the sheet).
+public struct HomeReviewEntry: Sendable {
+    /// "Write a review" or "Update your review".
+    public var label: String
+    /// The empty block's heading and line, shown when the business has no
+    /// reviews yet but the viewer may write the first.
+    public var emptyHeading: String
+    public var emptyMessage: String
+    public var perform: @MainActor () -> Void
+
+    public init(
+        label: String,
+        emptyHeading: String,
+        emptyMessage: String,
+        perform: @MainActor @escaping () -> Void
+    ) {
+        self.label = label
+        self.emptyHeading = emptyHeading
+        self.emptyMessage = emptyMessage
+        self.perform = perform
+    }
+}

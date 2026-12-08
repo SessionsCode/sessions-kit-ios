@@ -1,0 +1,110 @@
+import SwiftUI
+
+/// A small pill label (round with the brand's corners) used for prices, counts, and inline tags.
+public struct Pill: View {
+    @Environment(\.brandTheme) private var brand
+
+    private let text: String
+    private let systemImage: String?
+    private let tint: Color?
+    private let prominent: Bool
+
+    public init(
+        _ text: String,
+        systemImage: String? = nil,
+        tint: Color? = nil,
+        prominent: Bool = false
+    ) {
+        self.text = text
+        self.systemImage = systemImage
+        self.tint = tint
+        self.prominent = prominent
+    }
+
+    public var body: some View {
+        let color = tint ?? brand.accentColor
+        // The label is ink on the 14% tint, so an untinted pill reads the
+        // accent's text form; the fill stays the accent itself.
+        let ink = tint ?? brand.accentTextColor
+        Label {
+            Text(text)
+        } icon: {
+            if let systemImage {
+                Image(systemName: systemImage)
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .font(SessionsTypography.caption.weight(.semibold))
+        .foregroundStyle(prominent ? .white : ink)
+        .padding(.horizontal, SessionsSpacing.sm)
+        .padding(.vertical, SessionsSpacing.xs)
+        .background(
+            prominent ? AnyShapeStyle(color) : AnyShapeStyle(color.opacity(0.14)),
+            in: brand.radii.roundShape
+        )
+    }
+}
+
+/// Semantic status indicator with a leading dot (or icon). Use `Tone` to map
+/// domain states (confirmed, waitlisted, expired, …) onto consistent colors.
+public struct StatusBadge: View {
+    public enum Tone: Sendable {
+        case neutral
+        case positive
+        case warning
+        case critical
+        case accent
+        /// A milestone worth marking (a person's 1st, 10th, 50th session) —
+        /// the web `Tag`'s `celebration` tone.
+        case celebration
+
+        public var color: Color {
+            switch self {
+            case .neutral: return .sessionsSubduedText
+            case .positive: return .sessionsPositiveText
+            case .warning: return .orange
+            case .critical: return .sessionsCriticalText
+            case .accent: return .accentColor
+            case .celebration: return .sessionsCelebrationText
+            }
+        }
+    }
+
+    @Environment(\.brandTheme) private var brand
+
+    private let text: String
+    private let tone: Tone
+    private let systemImage: String?
+
+    /// `systemImage` replaces the dot, as a web `Tag`'s `icon` does.
+    public init(_ text: String, tone: Tone = .neutral, systemImage: String? = nil) {
+        self.text = text
+        self.tone = tone
+        self.systemImage = systemImage
+    }
+
+    public var body: some View {
+        let color = tone == .accent ? brand.accentColor : tone.color
+        // The accent tone's label is the accent as ink, the same as the web
+        // `Tag`'s, so a pale brand's badge still clears AA.
+        let ink = tone == .accent ? brand.accentTextColor : tone.color
+        HStack(spacing: SessionsSpacing.xs) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(ink)
+                    .accessibilityHidden(true)
+            } else {
+                brand.radii.roundShape
+                    .fill(color)
+                    .frame(width: 6, height: 6)
+            }
+            Text(text)
+                .font(SessionsTypography.caption.weight(.semibold))
+                .foregroundStyle(ink)
+        }
+        .padding(.horizontal, SessionsSpacing.sm)
+        .padding(.vertical, SessionsSpacing.xs)
+        .background(color.opacity(0.12), in: brand.radii.roundShape)
+    }
+}

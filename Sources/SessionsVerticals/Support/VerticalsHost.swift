@@ -1,0 +1,131 @@
+import Foundation
+import Observation
+import SessionsGraphQL
+import SessionsModels
+
+/// What Stripe's payment sheet reported once it was dismissed.
+public enum PaymentPresentation: Sendable, Equatable {
+    case completed
+    case canceled
+    case failed(String)
+}
+
+/// A server-minted intent to confirm. Every charge is a direct charge on the
+/// business's connected account in the business's own Stripe mode, so the key
+/// is the one carried on what is being bought — never the platform key — and
+/// the account is the one `checkout` minted the intent on.
+public struct PaymentRequest: Sendable, Equatable {
+    public let clientSecret: String
+    public let publishableKey: String
+    public let stripeAccountId: String?
+    /// Under a test key, the test card the buyer chose to pay with. The app
+    /// then confirms with it instead of presenting a card form; ignored
+    /// under a live key.
+    public var testCard: TestCard = .success
+}
+
+/// A server-minted SetupIntent to confirm — a new card collected without a
+/// charge, on the business's connected account with its own key.
+public struct SetupRequest: Sendable, Equatable {
+    public let clientSecret: String
+    public let publishableKey: String
+    public let stripeAccountId: String?
+}
+
+/// Everything the per-business-type flows need from the app that hosts them.
+///
+/// The leagues, appointments and showtimes screens are shared by
+/// `swift-blueprint` and `swift-go`, but each app owns its own session,
+/// sign-in sheet and Stripe integration (the package does not link Stripe).
+/// The app builds one host, injects it with `.environment(host)`, and the
+/// shared screens reach back through it instead of importing app types.
+@MainActor
+@Observable
+public final class VerticalsHost {
+    /// The public-schema client for `go.sessions.*/api/graphql`.
+    public let client: GraphQLClient
+    /// The Sessions Go origin (`https://go.sessions.website`), used to build
+    /// share links — a team invite is a web URL the invitee opens anywhere.
+    public let webOrigin: URL
+    /// ISO currency the business prices in. The public schema does not expose
+    /// a business currency yet, so the apps pass the same `CAD` default their
+    /// own cost formatting uses.
+    public let currencyCode: String
+
+    private let signedIn: @MainActor () -> Bool
+    private let signIn: @MainActor (_ purpose: SignInPurpose?, _ then: @escaping @MainActor () -> Void) -> Void
+    private let payment: @MainActor (PaymentRequest) async -> PaymentPresentation
+    private let makeBusinessClient: (@MainActor (String) -> GraphQLClient)?
+    private let setup: @MainActor (SetupRequest) async -> PaymentPresentation
+
+    public init(
+        client: GraphQLClient,
+        webOrigin: URL,
+        currencyCode: String = "CAD",
+        isSignedIn: @escaping @MainActor () -> Bool,
+        requestSignIn: @escaping @MainActor (_ purpose: SignInPurpose?, _ then: @escaping @MainActor () -> Void) -> Void,
+        presentPayment: @escaping @MainActor (PaymentRequest) async -> PaymentPresentation,
+        presentSetup: (@MainActor (SetupRequest) async -> PaymentPresentation)? = nil,
+        businessClient: (@MainActor (String) -> GraphQLClient)? = nil
+    ) {
+        self.client = client
+        self.webOrigin = webOrigin
+        self.currencyCode = currencyCode
+        self.signedIn = isSignedIn
+        self.signIn = requestSignIn
+        self.payment = presentPayment
+        self.setup = presentSetup ?? { _ in .failed(L10n.string("checkout.error.generic")) }
+        self.makeBusinessClient = businessClient
+    }
+
+    /// A client for one business's `/@handle/api/graphql`, for the mutations
+    /// whose resolver reads the business from the route (marketing-email
+    /// subscribe). Falls back to ``client`` for a host that supplies none.
+    public func businessClient(handle: String) -> GraphQLClient {
+        makeBusinessClient?(handle) ?? client
+    }
+
+    /// Whether a viewer is signed in. Reads the app's observable session, so a
+    /// view that asks re-renders when the viewer signs in or out.
+    public var isSignedIn: Bool { signedIn() }
+
+    /// Presents the app's sign-in sheet — saying what it's for, when there's a
+    /// `purpose` — then runs `then` once the viewer has signed in and the sheet
+    /// has gone; never if they dismiss it instead.
+    public func requestSignIn(for purpose: SignInPurpose? = nil, then: @escaping @MainActor () -> Void = {}) {
+        signIn(purpose, then)
+    }
+
+    /// Runs `action` for a signed-in viewer — straight away, or after the
+    /// sign-in sheet for one who isn't. The gate every purchase flow puts in
+    /// front of its checkout: sign in *before* the price and payment form, and
+    /// land in it afterwards with the selection intact, rather than tapping
+    /// "Sign in to book" and then the button again.
+    public func whenSignedIn(for purpose: SignInPurpose? = nil, _ action: @escaping @MainActor () -> Void) {
+        if isSignedIn {
+            action()
+        } else {
+            signIn(purpose, action)
+        }
+    }
+
+    /// Presents Stripe for a server-minted intent.
+    public func presentPayment(_ request: PaymentRequest) async -> PaymentPresentation {
+        await payment(request)
+    }
+
+    /// Presents Stripe to collect a card against a server-minted SetupIntent.
+    public func presentSetup(_ request: SetupRequest) async -> PaymentPresentation {
+        await setup(request)
+    }
+
+    /// Formats an amount in subunits (cents) in the business currency.
+    public func money(_ subunits: Int) -> String {
+        Money.format(subunits, currencyCode: currencyCode)
+    }
+
+    /// Formats an amount, reading zero as "Free".
+    public func moneyOrFree(_ subunits: Int) -> String {
+        subunits == 0 ? L10n.string("common.free") : money(subunits)
+    }
+}

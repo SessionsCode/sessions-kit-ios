@@ -1,0 +1,2824 @@
+import Foundation
+import Observation
+import SessionsDesignSystem
+import SessionsGraphQL
+import SessionsModels
+import SwiftUI
+
+// MARK: - Booking one session
+
+public struct SeatSection: Identifiable, Sendable, Hashable {
+    public let id: ID
+    public let name: String
+    /// Assigned seating: the buyer picks a seat. Otherwise a general-admission pool.
+    public let assigned: Bool
+    public let priceCents: Int?
+    public let priceLabel: String?
+    public let available: Int
+    public let total: Int
+}
+
+public struct SeatMapStage: Sendable, Hashable {
+    public let isScreen: Bool
+    public let label: String?
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let depth: Double
+    /// Clockwise degrees; at 0 the stage faces down the map (+y).
+    public var rotation: Double = 0
+    public var form: Form = .end
+    /// Its mark (`SpotMapStageIcon`: "instructor", "screen", …), or nil.
+    public var icon: String? = nil
+    /// `text`, `icon` or `both`: the name, the mark, or the mark over the name.
+    public var labelDisplay: String = "text"
+
+    /// The mark drawn in place of the name, when the stage shows one.
+    public var mark: SpotIconDrawing? { SpotMapStageShape.mark(icon: icon, labelDisplay: labelDisplay) }
+
+    /// Where the audience sits: facing one end, all the way round, or in two
+    /// banks either side.
+    public enum Form: String, Sendable, Hashable {
+        case end
+        case inTheRound
+        case traverse
+    }
+}
+
+/// Where a booking's seat map stands: its seats on the way, drawn, or failed
+/// with a way to try again.
+public enum SeatsLoad: Equatable, Sendable {
+    case loading
+    case loaded
+    case failed
+}
+
+/// How full a session is, as `Session.availability` reports it.
+public enum SessionAvailability: String, Sendable {
+    case open
+    case fewLeft
+    case lastSpot
+    case soldOut
+}
+
+/// Who a session lets a buyer book for (`registration.participants.mode`).
+public enum ParticipantsMode: String, Sendable {
+    case selfOnly
+    case guestOnly
+    case both
+}
+
+/// A child the viewer manages, with whether the session's age rule admits them.
+public struct FamilyMember: Identifiable, Sendable, Hashable {
+    public let id: ID
+    public let name: String
+    public let age: Int?
+    public let eligible: Bool
+
+    /// An unknown age is let through, as on the web; the server still checks.
+    static func eligible(age: Int?, minimumAge: Int?, maximumAge: Int?) -> Bool {
+        guard let age else { return true }
+        if let minimumAge, age < minimumAge { return false }
+        if let maximumAge, age > maximumAge { return false }
+        return true
+    }
+}
+
+/// Who the booking is for.
+public enum Attendee: Hashable, Sendable {
+    case myself
+    case familyMember(ID)
+    case guest
+}
+
+/// Who runs a session, as its checkout summary shows them: their name, and a
+/// small photo beside it.
+public struct BookingInstructor: Sendable, Equatable {
+    public let name: String
+    public let imageURL: URL?
+}
+
+/// A session page's pinned action, as the web's session sheet words it.
+public enum SessionPageAction {
+    /// "Get tickets" for a performance that sells ticket types (the web
+    /// sheet's `sellsTickets && saysTickets`); nil for every other session,
+    /// which the app's own "Book" names.
+    public static func ticketsLabel(sellsTickets: Bool, saysTickets: Bool) -> String? {
+        sellsTickets && saysTickets ? L10n.string("showtimes.getTickets") : nil
+    }
+}
+
+public struct BookableSession: Sendable {
+    public let id: ID
+    public let title: String
+    public let description: String?
+    public let posterURL: URL?
+    /// A performance: the "Your booking" card leads with its poster. Any
+    /// other activity leads with who runs it, never its photo.
+    public let isPerformance: Bool
+    /// The booked confirmation's hero: the activity's wide cover at full
+    /// width, else its poster. Host-relative.
+    public let heroImageURL: URL?
+    /// The `sessions.trailer` link, as a tile.
+    public let trailer: VideoLink?
+    /// Who performs on this date; nil when nothing is billed.
+    public let lineup: Lineup?
+    public let startAt: Date
+    public let endAt: Date?
+    /// A one-off's own date line (`EventDateLine`); nil keeps the long form.
+    public let eventDateLine: String?
+    /// When it is: a one-off's event line, else the long date.
+    public var whenLine: String {
+        eventDateLine ?? startAt.formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute())
+    }
+    public let locationName: String?
+    /// The street address and where it is, for the booked check-in step.
+    public let locationAddress: String?
+    public let locationLatitude: Double?
+    public let locationLongitude: Double?
+    /// Who runs it — the first named staff member — for the checkout summary.
+    public let instructor: BookingInstructor?
+    /// Everyone who runs it, in order: the booking summary card's photos.
+    public let staff: [BookingInstructor]
+    /// The business's own mark, on the corner of the summary card's photo.
+    public let businessIconURL: URL?
+    /// The signed-in viewer's photo: their party row and the booked card.
+    public let viewerAvatarURL: URL?
+    /// Their name, for the initials when they have no photo.
+    public let viewerName: String?
+    /// The business's own clock, which "Today" and "Tomorrow" are read on,
+    /// and the booked confirmation's timeline is dated in.
+    public let timeZone: TimeZone
+    /// Until when cancelling is free; nil when the policy has no window.
+    public let freeCancellationUntil: Date?
+    /// The viewer's booking's confirmation code, when they hold one.
+    public let myConfirmationCode: String?
+    public let businessId: ID
+    public let businessName: String
+    /// Whether a signed-out buyer can book as a guest.
+    public let guestCheckout: GuestCheckoutPolicy
+    let stripePublishableKey: String?
+    public let price: Int
+    public let availability: SessionAvailability?
+    public let soldOut: Bool
+    public let registrationOpen: Bool
+    public let individualsAllowed: Bool
+    public let participantsMode: ParticipantsMode
+    /// What checkout asks for each guest the buyer brings.
+    public let guestDetails: GuestDetailsRequirement
+    public let waitlistEnabled: Bool
+    /// Promotion books a place outright rather than offering it.
+    public let waitlistAutomatic: Bool
+    /// Positions are hidden when the business hides waitlist counts.
+    public let showsWaitlistPosition: Bool
+    public let familyMembers: [FamilyMember]
+    public let calendarURL: URL?
+    public let googleCalendarURL: URL?
+    /// The viewer's own booking status: `confirmed`, `waitlisted` or `offered`.
+    public let myBookingStatus: String?
+    public let myWaitlistPosition: Int?
+    public let acceptsTips: Bool
+    /// Whether checkout asks for an optional donation to the business.
+    public let acceptsDonations: Bool
+    /// What the business says about donations, as Markdown in the viewer's
+    /// language; nil when it says nothing (checkout then names the business).
+    public let donationMessage: String?
+    /// The ticket types on sale — the ones a buyer can pick. A seated show
+    /// leaves group rates (sold in sets) out.
+    public let ticketTypes: [TicketType]
+    /// Every type the picker lists: `ticketTypes`, plus the sold-out or
+    /// ended ones the business keeps showing (`closed` set), in its order.
+    public let ticketRows: [TicketType]
+    /// The types one more place can be added at, a ticket at a time: on sale
+    /// and not sold in sets. A group rate is added a whole set at a time,
+    /// which "Add places" doesn't do, as on the web.
+    public var placeTicketTypes: [TicketType] { ticketTypes.filter { !$0.soldInSets } }
+    public let remainingCapacity: Int?
+    /// The most tickets this order may take across every type, or nil: the
+    /// activity's per-order limit, or — on a high-demand on-sale, where that
+    /// limit counts every order the buyer has placed — what they may still
+    /// add (`viewerTicketsRemaining`), whichever is smaller.
+    public let maxTicketsPerOrder: Int?
+    /// A sellout on-sale (`registration.highDemand`): buyers wait their turn
+    /// in the session's waiting room before they can pick or pay.
+    public let highDemand: Bool
+    public let creditOptions: [BookingCreditOption]
+    /// Passes the buyer can buy here and book with (`BuyPassPaymentOption`),
+    /// intro offers first; empty when the server offers none.
+    public let buyablePasses: [BuyablePass]
+    public let mapName: String?
+    public let stage: SeatMapStage?
+    /// The room around the spots the picker draws: the street outside,
+    /// walls, the way in.
+    public let markings: [SpotMapMarking]
+    public let sections: [SeatSection]
+    /// Each block's drawing ("seat", "bike", …) and the room it gives a spot,
+    /// by bare block id, so a seat is drawn as the web map draws it.
+    let spotBlocks: [String: SeatBlock]
+    public let bookedAdmissions: Int?
+    public let bookedSeat: String?
+    let blocks: [RegistrationBlockData]
+    let viewerHeldSpotIds: [ID]
+    /// When the seats this buyer's key holds lapse.
+    let viewerHoldExpiresAt: Date?
+    /// How long the map holds a picked seat.
+    let seatHoldSeconds: Int
+    /// Capped general admission: Continue holds the places before checkout,
+    /// so the buyer who loses the race for the last ones hears it first.
+    public let holdsPlaces: Bool
+    /// The door age rule (the age requirement's `checkedAtDoor`): a chip among the facts,
+    /// and at a minimum age, a checkbox the checkout needs ticked.
+    public let admissionAge: AdmissionAge
+
+    /// The viewer already holds a place of their own on this session.
+    var hasOwnPlace: Bool {
+        ["confirmed", "waitlisted", "offered"].contains(myBookingStatus ?? "")
+    }
+
+    /// A guest can be booked while registration is open to individuals and the
+    /// session isn't self-only — on a full session, only onto its waitlist.
+    var canAddGuest: Bool {
+        registrationOpen && individualsAllowed && participantsMode != .selfOnly && (!soldOut || waitlistEnabled)
+    }
+
+    /// The web's participant rules: a guest-only session books guests; once
+    /// the viewer has a place, a `both` session books a guest; family members
+    /// can always be picked (an ineligible one is shown but blocks booking).
+    /// A ticket order buys a party of admissions, not one attendee's place,
+    /// so it has no "myself or a guest" (the web's `participantMode` is
+    /// `self` for `sellsChosenPrices`), and holding tickets never turns the
+    /// next order into a guest's.
+    var attendeeOptions: [Attendee] {
+        let family = familyMembers.map { Attendee.familyMember($0.id) }
+        switch participantsMode {
+        case .guestOnly:
+            return canAddGuest ? [.guest] : []
+        case .selfOnly:
+            return (hasOwnPlace ? [] : [.myself]) + family
+        case .both where sellsTickets:
+            return [.myself] + family
+        case .both:
+            let guest: [Attendee] = canAddGuest ? [.guest] : []
+            return hasOwnPlace ? guest + family : [.myself] + family + guest
+        }
+    }
+
+    /// A full session with a waitlist takes waitlist joins instead of
+    /// bookings, except for an offer, which is accepted, and for the viewer's
+    /// own second place, which is a guest.
+    ///
+    /// `soldOutAtPay`: Pay just found the session sold out, whatever this
+    /// copy of it says — taken from the refusal rather than a fresh read,
+    /// which would rewrite the checkout under the buyer.
+    func joinsWaitlist(for attendee: Attendee, soldOutAtPay: Bool = false) -> Bool {
+        guard soldOut || soldOutAtPay, waitlistEnabled else { return false }
+        if myBookingStatus == "offered" { return false }
+        if myBookingStatus == "waitlisted", attendee != .guest { return false }
+        return true
+    }
+
+    /// The "Your booking" sheet's one line of what is being booked, since the
+    /// session's own details stay on the screen beneath it: "Friday,
+    /// November 6 · 5:30–6:15 PM · Wheels Room".
+    public var bookingSubheading: String {
+        // A one-off's own date line, as its session sheet prints it.
+        if let eventDateLine {
+            return [eventDateLine, locationName?.nilIfBlank].compactMap { $0 }.joined(separator: " · ")
+        }
+        return Self.bookingSubheading(startAt: startAt, endAt: endAt, locationName: locationName)
+    }
+
+    /// What a booking step books, on one line under its heading: "Wheels ·
+    /// Saturday, November 7 · 9:30–10:15 AM · Wheels Room".
+    public var bookingWhat: String {
+        [title.nilIfBlank, bookingSubheading.nilIfBlank].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// When it is, the short way, as the checkout summary says it: "Today,
+    /// 6:30–7:20 PM", "Tomorrow, 12:00–12:50 PM", "Friday, 9:00 AM" within
+    /// the week, "Thu, Dec 3, 9:00 AM" beyond — the web's
+    /// `formatSessionRelativeWhen`.
+    public func relativeWhen(now: Date = .now, locale: Locale = .autoupdatingCurrent) -> String {
+        Self.relativeWhen(startAt: startAt, endAt: endAt, timeZone: timeZone, now: now, locale: locale)
+    }
+
+    static func relativeWhen(
+        startAt: Date,
+        endAt: Date?,
+        timeZone: TimeZone,
+        now: Date = .now,
+        locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: startAt)).day ?? 0
+        let day: String
+        if days == 0 || days == 1 {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.locale = locale
+            formatter.dateTimeStyle = .named
+            formatter.unitsStyle = .full
+            formatter.formattingContext = .beginningOfSentence
+            day = formatter.localizedString(from: DateComponents(day: days))
+        } else if days > 1, days < 7 {
+            day = startAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.wide))
+        } else {
+            day = startAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated).month(.abbreviated).day())
+        }
+        let time: String
+        if let endAt, endAt > startAt {
+            time = (startAt..<endAt).formatted(Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).hour().minute())
+        } else {
+            time = startAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
+        }
+        return "\(day), \(time)"
+    }
+
+    static func bookingSubheading(
+        startAt: Date,
+        endAt: Date?,
+        locationName: String?,
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        let day = Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.wide).month(.wide).day()
+        let time: String
+        if let endAt, endAt > startAt {
+            let range = Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).hour().minute()
+            time = (startAt..<endAt).formatted(range)
+        } else {
+            time = startAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
+        }
+        return [startAt.formatted(day), time, locationName?.nilIfBlank]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    /// Sells ticket types or seats (a showtime), rather than one admission.
+    public var isTicketed: Bool { !ticketTypes.isEmpty || !sections.isEmpty }
+
+    /// Whether its places are counted as tickets — "2 tickets", a
+    /// "Tickets" heading, "Choose seats" — or in the generic words a class
+    /// uses ("2 spots", "Prices", "Choose spots"): only a performance that
+    /// sells ticket types or seats says tickets (``saysTickets``).
+    public var saysTicketsForPlaces: Bool { isTicketed && saysTickets }
+
+    /// A count of this session's places: "2 tickets" on a performance,
+    /// "2 spots" on a class.
+    public func placeCountLabel(_ count: Int) -> String {
+        Self.placeCountLabel(count, saysTickets: saysTicketsForPlaces)
+    }
+
+    static func placeCountLabel(_ count: Int, saysTickets: Bool) -> String {
+        saysTickets ? L10n.string("showtimes.tickets \(count)") : L10n.string("placeHold.spots \(count)")
+    }
+
+    /// The price list's heading: "Tickets" on a performance, "Prices" on a
+    /// class selling Member and Drop-in.
+    static func pricesHeading(saysTickets: Bool) -> String {
+        saysTickets ? L10n.string("showtimes.ticketsHeading") : L10n.string("showtimes.pricesHeading")
+    }
+
+    /// The seat step's heading — "Choose seats" in a theatre, "Choose spots"
+    /// in a studio — for several places (`many`) or one.
+    static func chooseSeatsHeading(many: Bool, saysTickets: Bool) -> String {
+        switch (many, saysTickets) {
+        case (true, true): L10n.string("showtimes.chooseSeats")
+        case (true, false): L10n.string("showtimes.chooseSpots")
+        case (false, true): L10n.string("showtimes.chooseSeat")
+        case (false, false): L10n.string("showtimes.chooseSpot")
+        }
+    }
+
+    /// Sells a buyer-picked ticket type (`selection: chosen`, on sale) from
+    /// its price list — the session's own, else its activity's. The web
+    /// sheet's `sellsTickets` (`admissions.sellsChosenPrices`): the pinned
+    /// action then says "Get tickets". Seats alone don't count.
+    public var sellsTickets: Bool { !ticketTypes.isEmpty }
+
+    /// Whether the booking is *called* getting tickets — the web sheet's
+    /// `saysTickets`. Only a performance's vocabulary sells tickets: a spin
+    /// studio selling Member and Drop-in prices still books a class. Copy
+    /// only; what the button does stays on ``sellsTickets``.
+    public let saysTickets: Bool
+
+    /// The pinned bar's button before checkout: the waiting room's and the
+    /// waitlist's own words first, then "Continue" — tickets or a place, as
+    /// the web sheet's `continueToCheckout`. "Get tickets" is the session
+    /// page's button that opened this sheet, not this one's.
+    static func primaryActionLabel(inWaitingRoom: Bool, joinsWaitlist: Bool) -> String {
+        if inWaitingRoom { return L10n.string("waitingRoom.action") }
+        if joinsWaitlist { return L10n.string("session.waitlist.join") }
+        return L10n.string("booking.continue")
+    }
+
+    /// A seat must be held before paying when any section assigns seats.
+    public var requiresSeat: Bool { sections.contains(where: \.assigned) }
+
+    /// Every ticket needs a seat of its own when no general-admission pool
+    /// sits beside the seats: there is nowhere else for it to stand, and
+    /// checkout refuses an order with fewer seats than tickets.
+    public var seatsEveryTicket: Bool { requiresSeat && sections.allSatisfy(\.assigned) }
+
+    /// The web opens a map section-first only when it has several sections and
+    /// either more than 200 seats or a general-admission pool; otherwise the
+    /// whole house is drawn at once.
+    public var opensSectionFirst: Bool { Self.opensSectionFirst(sections) }
+
+    static func opensSectionFirst(_ sections: [SeatSection]) -> Bool {
+        sections.count > 1 && (sections.reduce(0) { $0 + $1.total } > 200 || sections.contains { !$0.assigned })
+    }
+
+    init?(
+        data: SessionBookingQuery.SessionData,
+        me: SessionBookingQuery.Data.Me? = nil,
+        botChallengeSiteKey: String? = nil
+    ) {
+        guard let activity = data.activity else { return nil }
+        id = data.id
+        // The session's own name ("Weekend Reformer"), else its activity's.
+        title = data.name?.nilIfBlank ?? activity.name
+        description = activity.description?.nilIfBlank
+        saysTickets = BusinessVocabulary.activitySaysTickets(type: activity.type)
+        posterURL = (activity.posterImage ?? activity.coverImage)?.url.flatMap(URL.init(string:))
+        isPerformance = BusinessVocabulary.activityIsPerformance(type: activity.type)
+        heroImageURL = (activity.heroImage?.url ?? activity.posterImage?.url).flatMap(URL.init(string:))
+        trailer = VideoLink.trailer(in: (data.metadata ?? []).map { (name: $0.name, values: $0.values) })
+        lineup = data.lineup.flatMap { $0.sets.isEmpty ? nil : $0 }
+        startAt = data.startAt.date
+        endAt = data.endAt?.date
+        eventDateLine = EventDateLine.forOneOff(
+            activityType: data.activity?.type,
+            showtimeCount: data.activity?.showtimeCount,
+            start: data.startAt.date,
+            end: data.endAt?.date,
+            timeZoneIdentifier: data.activity?.business.localization?.timezone
+        )
+        locationName = data.location?.name
+        locationAddress = data.location?.address?.nilIfBlank
+        locationLatitude = data.location?.latitude
+        locationLongitude = data.location?.longitude
+        staff = (data.staff ?? []).compactMap { assignment -> BookingInstructor? in
+            guard let member = assignment.staffMember, let name = member.name?.full?.nilIfBlank else { return nil }
+            return BookingInstructor(name: name, imageURL: member.profileImage?.url.flatMap(URL.init(string:)))
+        }
+        instructor = staff.first
+        businessIconURL = activity.business.brand?.icon?.url.flatMap(URL.init(string:))
+        viewerAvatarURL = me?.user?.avatar?.url.flatMap(URL.init(string:))
+        viewerName = me?.user?.name?.full?.nilIfBlank
+        timeZone = activity.business.localization?.timezone.flatMap(TimeZone.init(identifier:)) ?? .autoupdatingCurrent
+        freeCancellationUntil = data.freeCancellationUntil?.date
+        myConfirmationCode = data.myBooking?.confirmationCode?.nilIfBlank
+        businessId = activity.business.id
+        businessName = activity.business.name
+        guestCheckout = GuestCheckoutPolicy(enabled: activity.business.guestCheckoutEnabled, siteKey: botChallengeSiteKey)
+        stripePublishableKey = activity.stripePublishableKey
+        price = data.paymentResolution?.price ?? data.price
+        availability = data.availability.flatMap(SessionAvailability.init(rawValue:))
+        soldOut = availability == .soldOut
+        registrationOpen = data.registration.status == "open"
+        individualsAllowed = data.registration.restrictions.individuals.allowed
+        participantsMode = ParticipantsMode(rawValue: data.registration.participants.mode) ?? .selfOnly
+        guestDetails = data.registration.participants.guestDetails.flatMap(GuestDetailsRequirement.init(rawValue:)) ?? .name
+        waitlistEnabled = data.registration.waitlist.enabled
+        // An age-ruled place is only ever offered, never booked unasked.
+        waitlistAutomatic = data.registration.waitlist.automatic && AdmissionAge(
+            minimumAge: data.registration.restrictions.age?.minimumAge,
+            checkedAtDoor: data.registration.restrictions.age?.checkedAtDoor
+        ).minimumAge == nil
+        showsWaitlistPosition = data.registration.waitlist.countVisibility != "hidden"
+        let age = data.registration.restrictions.age
+        familyMembers = (me?.managedChildren ?? []).map { child in
+            FamilyMember(
+                id: child.id,
+                name: child.user?.name.full ?? "",
+                age: child.age,
+                eligible: FamilyMember.eligible(age: child.age, minimumAge: age?.minimumAge, maximumAge: age?.maximumAge)
+            )
+        }
+        calendarURL = data.calendar?.url.flatMap(URL.init(string:))
+        googleCalendarURL = data.calendar?.googleUrl.flatMap(URL.init(string:))
+        // `myBooking` is a held place; a queued or offered one is `myWaitlistBooking`.
+        let place = data.myBooking ?? data.myWaitlistBooking
+        myBookingStatus = place?.status
+        myWaitlistPosition = place?.waitlistPosition
+        acceptsTips = data.registration.acceptsTips
+        acceptsDonations = data.registration.acceptsDonations ?? false
+        donationMessage = data.registration.donationMessage?.nilIfBlank
+        // On sale, plus the closed tiers the business keeps listed, in its
+        // order (the web's `ChosenPriceSelection`); a tier that hasn't opened
+        // yet, or is paused, isn't a row at all.
+        let listed = data.prices.compactMap { price -> TicketType? in
+            guard price.selection == "chosen" else { return nil }
+            var closed: TicketType.Closed?
+            if !price.onSale {
+                guard price.showWhenClosed == true,
+                      let status = price.saleStatus.flatMap(TicketType.Closed.init(rawValue:))
+                else { return nil }
+                closed = status
+            }
+            return TicketType(
+                id: price.id,
+                name: price.name,
+                description: price.description?.nilIfBlank,
+                unitPrice: price.effectiveAmount ?? price.amount,
+                maxPerOrder: price.maxPerOrder,
+                available: price.available,
+                // A policy this client doesn't know reads as `charged`, as on
+                // the web: the server prices the seat either way, and quoting
+                // a fee that turns out covered is the safer mistake.
+                feeOnEntitlement: (price.feeEntitlementPolicy ?? "covered") == "covered" ? 0 : max(0, price.feeAmount ?? 0),
+                quantityStep: max(1, price.quantityStep ?? 1),
+                closed: closed,
+                feeAmount: max(0, price.feeAmount ?? 0),
+                feeName: price.feeName?.nilIfBlank
+            )
+        }
+        remainingCapacity = data.registration.restrictions.individuals.limit.map { max(0, $0 - data.admissionCount) }
+        maxTicketsPerOrder = Self.ticketLimit(
+            perOrder: data.registration.maxTicketsPerOrder,
+            viewerRemaining: data.viewerTicketsRemaining
+        )
+        highDemand = data.registration.highDemand ?? false
+        creditOptions = (data.paymentResolution?.options ?? []).compactMap { option in
+            guard let entitlement = option.entitlement else { return nil }
+            return BookingCreditOption(
+                id: entitlement.id,
+                name: option.pass?.name ?? option.membership?.name ?? L10n.string("booking.payment.credit"),
+                creditsRemaining: entitlement.creditsRemaining ?? entitlement.guestCreditsRemaining,
+                kind: option.typename == "PassPaymentOption" ? .pass : .membership,
+                creditCost: option.creditCost ?? 1,
+                productId: option.pass?.id ?? option.membership?.id,
+                expiresAt: entitlement.expiresAt?.date
+            )
+        }
+        buyablePasses = BuyablePass.offered(in: data.paymentResolution?.options ?? [])
+        if let spotMap = data.spotMap {
+            mapName = spotMap.map.name
+            stage = spotMap.map.stage.map {
+                SeatMapStage(
+                    isScreen: $0.kind == "screen", label: $0.label?.nilIfBlank, x: $0.x, y: $0.y, width: $0.width, depth: $0.depth,
+                    rotation: $0.rotation, form: $0.form.flatMap(SeatMapStage.Form.init(rawValue:)) ?? .end,
+                    icon: $0.icon, labelDisplay: $0.labelDisplay ?? "text"
+                )
+            }
+            markings = (spotMap.map.elements ?? []).map {
+                SpotMapMarking(kind: $0.kind, label: $0.label, x: $0.x, y: $0.y, width: $0.width, height: $0.height, rotation: $0.rotation)
+            }.filter(\.isDrawn)
+            spotBlocks = Dictionary(
+                (spotMap.map.blocks ?? []).map { (SpotIds.bare($0.id.rawValue), SeatBlock(icon: $0.icon, spotSpacing: $0.spotSpacing, rowSpacing: $0.rowSpacing)) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let counts = Dictionary(spotMap.sections.map { (SpotIds.bare($0.section.id.rawValue), $0) }, uniquingKeysWith: { a, _ in a })
+            sections = spotMap.map.sections.sorted { $0.sortOrder < $1.sortOrder }.map { section in
+                let count = counts[SpotIds.bare(section.id.rawValue)]
+                return SeatSection(
+                    id: section.id,
+                    name: section.name,
+                    assigned: section.assignment == "assigned",
+                    // A free showtime shows no section prices, as on the web.
+                    priceCents: data.price == 0 ? nil : (count?.priceCents ?? section.priceCents),
+                    priceLabel: section.priceLabel?.nilIfBlank,
+                    available: count?.available ?? 0,
+                    total: count?.total ?? 0
+                )
+            }
+            viewerHeldSpotIds = spotMap.viewerHeldSpotIds
+            viewerHoldExpiresAt = spotMap.viewerHoldExpiresAt?.date
+            seatHoldSeconds = spotMap.map.holdSeconds
+        } else {
+            mapName = nil
+            stage = nil
+            markings = []
+            spotBlocks = [:]
+            sections = []
+            viewerHeldSpotIds = []
+            viewerHoldExpiresAt = nil
+            seatHoldSeconds = 600
+        }
+        // At a seated show + is one seat and its ticket, which a set can't be
+        // bought in, so a group rate sits out the seated picker, as on the
+        // web.
+        let seated = sections.contains(where: \.assigned)
+        ticketRows = seated ? listed.filter { !$0.soldInSets } : listed
+        ticketTypes = ticketRows.filter { $0.closed == nil }
+        holdsPlaces = data.holdsPlaces ?? false
+        admissionAge = AdmissionAge(
+            minimumAge: data.registration.restrictions.age?.minimumAge,
+            checkedAtDoor: data.registration.restrictions.age?.checkedAtDoor
+        )
+        let booked = data.myBooking.flatMap { $0.status == "confirmed" ? $0 : nil }
+        bookedAdmissions = booked.map { $0.admissions ?? 1 }
+        bookedSeat = booked?.spot?.label
+        blocks = data.activity?.registrationBlocks ?? []
+    }
+}
+
+/// One showtime's tickets: ticket types and party size, a held seat on a seat
+/// map, payment, codes, tip and the form — the web's session sheet.
+@MainActor
+@Observable
+public final class SessionBookingModel {
+    public enum Phase: Equatable, Sendable {
+        case choosing
+        case submitting
+        case booked
+        /// On the waitlist, at this position when the business shows it.
+        case waitlisted(position: Int?)
+
+        public var isWaitlisted: Bool {
+            if case .waitlisted = self { return true }
+            return false
+        }
+    }
+
+
+    public private(set) var status: LoadStatus<BookableSession> = .idle
+    public var tickets = TicketSelection(types: [], remainingCapacity: nil) {
+        didSet {
+            guard tickets != oldValue else { return }
+            // A + or − the buyer taps makes every ticket theirs: none is
+            // taken back when the pick shrinks.
+            if !fittingTickets { ticketsAddedForPick = [:] }
+            // A refusal answers the quantity the buyer asked for; once they
+            // change it, it no longer does. A reload that keeps the order
+            // (new capacity, same quantities) leaves it standing.
+            if !fittingToPlacesLeft, tickets.quantities != oldValue.quantities {
+                placeHold.clearRefusal()
+                placesAdjusted = false
+            }
+            // A multi-seat pick prices each seat itself; the party never
+            // trims it.
+            // Only a party getting smaller gives seats back: a pick restored
+            // before its tickets were chosen stays whole while they are.
+            if !picksMany, tickets.partySize < oldValue.partySize { fitPickToParty() } else { updateLayout() }
+            // A pass picked for a smaller party may not cover this one. Left
+            // selected, the order would show a $0 total and no tip for a pass
+            // the checkout no longer sends.
+            if let creditId, !creditOptions.contains(where: { $0.id == creditId }) {
+                self.creditId = nil
+            } else {
+                schedulePreview()
+            }
+        }
+    }
+    public private(set) var selectedSectionId: ID?
+    /// Tickets the pick added per type — a companion seat's space brings a
+    /// ticket — so they can be taken back when the pick shrinks.
+    private var ticketsAddedForPick: [ID: Int] = [:]
+    private var fittingTickets = false
+    public private(set) var layout: [Seat] = [] {
+        didSet { for seat in layout { seatsSeen[seat.bareId] = seat } }
+    }
+    public private(set) var layoutRadius: Double = 0.5
+    /// Where the seats on screen stand. Starts loading: a page drawn from
+    /// the kept answer has no seats until the fresh load fetches them, and
+    /// an empty map there read as a room with nothing to pick.
+    public private(set) var seatsLoad: SeatsLoad = .loading
+    /// The map's place is held by its skeleton while its seats are on the way.
+    public var isLoadingSeats: Bool { seatsLoad == .loading }
+    /// Bare ids of the seats this buyer holds, in the order they were held:
+    /// one seat, or a wheelchair space and the companion seat sold with it.
+    public private(set) var heldSeatIds: [String] = [] {
+        didSet {
+            syncSeatHold()
+            syncPartySpots()
+        }
+    }
+    /// When the seats this buyer holds lapse, as the last hold or read said.
+    private var seatHoldExpiresAt: Date? {
+        didSet { syncSeatHold() }
+    }
+    public private(set) var isHolding = false
+    public private(set) var seatMessage: String?
+    /// Picking several seats at once — new tickets for a booking that already
+    /// has its own — rather than the one seat a booking holds. Each tap holds
+    /// or lets go of one seat (or a wheelchair space with its companion
+    /// seat); the others stay held. Set before `load()`.
+    var picksMany = false
+    /// The most seats a multi-seat pick takes.
+    var seatCap = 10 {
+        didSet { if picksMany, seatCap != oldValue { updateLayout() } }
+    }
+    /// The seats held in a multi-seat pick (`heldSeatIds`), in the order they
+    /// were picked — a wheelchair space before its companion seat. A seat in
+    /// a section no longer on screen is read from the last map that drew it.
+    var pickedSeats: [Seat] {
+        let onScreen = Dictionary(layout.map { ($0.bareId, $0) }, uniquingKeysWith: { a, _ in a })
+        return heldSeatIds.compactMap { id in
+            guard var seat = onScreen[id] ?? seatsSeen[id] else { return nil }
+            seat.state = .selected
+            return seat
+        }
+    }
+    /// Every seat a map has drawn, by bare id, so a pick can name and let go
+    /// of a seat in a section it has since left.
+    @ObservationIgnored private var seatsSeen: [String: Seat] = [:]
+    /// Bumped when every pick is let go, so a hold still on its way back
+    /// from before is let go too rather than joining a pick that has closed.
+    @ObservationIgnored private var pickGeneration = 0
+    /// Bare ids of the seats this pick held itself. Leaving lets only these
+    /// go: a seat the key already held when the map loaded (from the booking
+    /// screen, say) shows as picked but stays held.
+    @ObservationIgnored private var heldHere: Set<String> = []
+    public var creditId: ID? {
+        didSet {
+            // One way to pay: a credit picked puts back the pass to buy.
+            if creditId != nil, buyPassId != nil { buyPassId = nil }
+            schedulePreview()
+        }
+    }
+    /// The pass picked to buy and book with (the web's "Buy a pass"); nil
+    /// pays another way.
+    public var buyPassId: ID? {
+        didSet {
+            guard buyPassId != oldValue else { return }
+            if buyPassId != nil, creditId != nil { creditId = nil }
+            schedulePassQuote()
+        }
+    }
+    /// A pass order paid for whose fulfilment failed: a retry only completes
+    /// it, never charges again.
+    @ObservationIgnored private var paidPassPurchase: ID?
+    /// The server's quote for the pass to buy, and which pass it priced.
+    private(set) var passQuote: PreviewProductCheckoutQuery.Data.Preview?
+    private var passQuoteId: ID?
+    @ObservationIgnored private var passQuoteTask: Task<Void, Never>?
+    /// Whether this sheet has already put the buyer on a credit. The server
+    /// lists credits soonest-to-lapse first, so the first is the one to spend
+    /// (the web's default too); done once, so a buyer who picks the card keeps it.
+    private var preselectedCredit = false
+    public var tipPercent = 0 {
+        didSet { schedulePreview() }
+    }
+    /// The donation as typed, in dollars.
+    public var donationText = "" {
+        didSet { schedulePreview() }
+    }
+    public var discountCode = ""
+    public var giftCardCode = ""
+    /// Who the booking is for. A guest prices with the viewer's guest passes.
+    /// Who the booking just made was for. The session reloads once it's
+    /// booked, and a viewer who now holds a place loses "Myself" from the
+    /// options, so `attendee` moves on; the confirmation's room reads this.
+    var bookedAttendee: Attendee?
+    public var attendee: Attendee = .myself {
+        didSet {
+            guard attendee != oldValue else { return }
+            if (attendee == .guest) != (oldValue == .guest) {
+                creditId = nil
+                preselectedCredit = false
+                Task { await load() }
+            }
+            schedulePreview()
+        }
+    }
+    public var guestName = ""
+    public var guestEmail = ""
+    /// The guests the buyer brings beyond the primary place, each with the
+    /// details the business asks for. One checkout books them all — a
+    /// session item each — and on a map each has a spot of their own
+    /// (`partySpots`).
+    public private(set) var party = BookingParty() {
+        didSet {
+            guard party != oldValue else { return }
+            // One seat per person: the map's limit moves with the party.
+            if party.size != oldValue.size { updateLayout() }
+            syncPartySpots()
+            // A guest is one more place to pay for, named or not yet (the
+            // quote stands in a placeholder): names don't change the
+            // price, so the key is the count.
+            if party.size != oldValue.size { schedulePreview() }
+        }
+    }
+    /// The seat (bare id) each person in the party sits in, in row order —
+    /// the primary place first — or nil for a row still to pick. Empty with
+    /// no seat map, and on a ticket order, which counts seats on steppers.
+    public private(set) var partySpots: [String?] = []
+    public private(set) var form = RegistrationForm(blocks: [])
+    public private(set) var phase: Phase = .choosing
+    public var error: String?
+    /// The pay bar's order summary, risen out of the bar as a tray.
+    public var showsOrderSummary = false
+    /// The buyer's tick on the door age rule's checkbox. Ticking it clears
+    /// the row's error.
+    public var ageRuleAccepted = false {
+        didSet { if ageRuleAccepted { ageRuleInvalid = false } }
+    }
+    /// The age-rule row is marked: Pay was tapped unticked, or the server
+    /// refused the checkout for it (`ageRuleAccepted` field error).
+    public private(set) var ageRuleInvalid = false
+    private(set) var preview: PreviewSessionCheckoutQuery.Data.Preview?
+    /// The credit `preview` was priced with, so a quote for the card is never
+    /// read as one for a pass (or the other way round) while the next lands.
+    private var previewCreditId: ID?
+    public private(set) var bookedSeatLabels: [String] = []
+    /// The seats just booked (bare ids), and which party row sits on each —
+    /// for the booked view's map.
+    public private(set) var bookedSeatIds: [String] = []
+    private(set) var bookedPartySpots: [String?] = []
+    public private(set) var bookedAdmissions = 0
+    /// What paid for the booking just made, and what is left on it: "Drop-In
+    /// Class · 2 remaining" on a pass or membership, the amount on a card,
+    /// nil when it was free — the web's booked row's payment facts.
+    public private(set) var bookedPaymentLine: String?
+    /// The code of the order just placed, from the checkout's answer; the
+    /// session's own `myBooking` code once it is read back.
+    public private(set) var bookedConfirmationCode: String?
+    /// The confirmation's code: the checkout's, else the booking's as loaded.
+    public var confirmationCode: String? {
+        bookedConfirmationCode ?? detail?.myConfirmationCode
+    }
+    /// The buyer's place in a high-demand session's waiting room; nil before
+    /// they join and after an admission lapses. See `inWaitingRoom`.
+    public private(set) var waitingRoom: WaitingRoomPlace?
+    @ObservationIgnored private var waitingRoomTicket: String?
+
+    let host: VerticalsHost
+    public let sessionId: ID
+    /// Keeps the buyer's holds together, and survives a relaunch so a seat
+    /// they held is still theirs when they come back.
+    let holderKey: String
+    @ObservationIgnored private var previewTask: Task<Void, Never>?
+    @ObservationIgnored private var paidPurchase: ID?
+    @ObservationIgnored private var stage: SeatMapStage?
+    @ObservationIgnored private var markings: [SpotMapMarking] = []
+    /// The registration form was built from the kept answer, before the
+    /// first load.
+    @ObservationIgnored private var formFromCache = false
+    /// A load has answered since the page opened. Until one has, the page
+    /// may be the kept answer, without this buyer's holds, passes or seats,
+    /// so a failed or cancelled load can't leave it standing as if loaded.
+    @ObservationIgnored private var loadedFresh = false
+
+    /// Whether a pick can be more than one seat: a companion seat with its
+    /// wheelchair space. Off when moving one booking's seat.
+    let picksPairs: Bool
+
+    /// Opens the waiting room's socket; a fake in tests.
+    let connectWaitingRoom: WaitingRoomConnect
+
+    /// The general-admission places Continue holds on a capped session, and
+    /// the countdown beside Pay — for the held seats too.
+    public let placeHold: PlaceHoldModel
+    /// The order was just lowered to what is left, for the notice to say so.
+    public private(set) var placesAdjusted = false
+    @ObservationIgnored private var fittingToPlacesLeft = false
+
+    public init(
+        host: VerticalsHost,
+        sessionId: ID,
+        defaults: UserDefaults = .standard,
+        picksPairs: Bool = true,
+        connectWaitingRoom: @escaping WaitingRoomConnect = { URLSessionWaitingRoomTransport(url: $0) }
+    ) {
+        self.host = host
+        self.sessionId = sessionId
+        self.picksPairs = picksPairs
+        self.connectWaitingRoom = connectWaitingRoom
+        let key = "sessions.spotHolder.\(SpotIds.bare(sessionId.rawValue))"
+        let holderKey: String
+        if let stored = defaults.string(forKey: key) {
+            holderKey = stored
+        } else {
+            holderKey = "checkout:\(UUID().uuidString.lowercased())"
+            defaults.set(holderKey, forKey: key)
+        }
+        self.holderKey = holderKey
+        let client = host.client, session = EntityRef(id: sessionId)
+        let admission = AdmissionTokenBox()
+        placeHold = PlaceHoldModel(
+            request: { places in
+                let result = try? await client.run(HoldSessionPlacesMutation(variables: .init(
+                    session: session, places: places, holderKey: holderKey,
+                    admissionToken: admission.read()
+                ))).holdSessionPlaces
+                guard let result else { return nil }
+                return PlaceHoldAnswer(
+                    hold: result.hold.map { .init(places: $0.places, expiresAt: $0.expiresAt.date, scarce: $0.scarce) },
+                    refusal: result.refusal,
+                    placesLeft: result.placesLeft,
+                    serverTime: result.serverTime.date,
+                    failed: result.hold == nil && result.refusal == nil && !result.errors.isEmpty
+                )
+            },
+            release: {
+                _ = try? await client.run(ReleaseSessionPlacesMutation(variables: .init(
+                    session: session, holderKey: holderKey
+                )))
+            },
+            places: ticketsLabel
+        )
+        admission.read = { [weak self] in self?.admissionToken }
+        placeHold.places = { [weak self] count in self?.placesLabel(count) ?? ticketsLabel(count) }
+        placeHold.heldPlaces = { [weak self] count in self?.heldPlacesLabel(count) ?? ticketsLabel(count) }
+        placeHold.waitlistOpen = { [weak self] in self?.joinsWaitlist ?? false }
+        // Opens on the session as it was last time, so the page draws at
+        // once and `load` refreshes it in place. Only what the page draws is
+        // taken from the kept answer: holds, seats, credits and the guest
+        // buyer wait for the fresh one, since a kept hold may long have
+        // lapsed. Set here in the initializer, so no observer runs ahead of
+        // the load (a quote for stale prices, a layout with no seats).
+        if let detail = Self.cachedDetail(host: host, sessionId: sessionId, holderKey: holderKey) {
+            tickets = TicketSelection(
+                types: detail.ticketRows,
+                remainingCapacity: detail.remainingCapacity,
+                maxTicketsPerOrder: detail.maxTicketsPerOrder
+            )
+            form = RegistrationForm(data: detail.blocks, registrationType: .individual)
+            formFromCache = true
+            stage = detail.stage
+            markings = detail.markings
+            status = .loaded(detail)
+        }
+    }
+
+    /// The session as last loaded for this viewer and holder key, booking
+    /// for themselves (the attendee every page opens on).
+    private static func cachedDetail(host: VerticalsHost, sessionId: ID, holderKey: String) -> BookableSession? {
+        let query = SessionBookingQuery(variables: .init(id: sessionId, spotHolderKey: holderKey, forGuest: false))
+        guard let cached = host.client.cached(query), let session = cached.session else { return nil }
+        return BookableSession(data: session, me: cached.me, botChallengeSiteKey: cached.services?.botChallenge.siteKey)
+    }
+
+    /// A count of places in the session's own noun: tickets for a show,
+    /// people for a class — so a capped class never reads as a ticketed show.
+    func placesLabel(_ count: Int) -> String {
+        detail?.saysTicketsForPlaces == false ? L10n.string("manage.people \(count)") : ticketsLabel(count)
+    }
+
+    /// What a place hold keeps, counted: "2 tickets" on a performance,
+    /// otherwise "2 spots".
+    func heldPlacesLabel(_ count: Int) -> String {
+        detail?.saysTicketsForPlaces == false ? L10n.string("placeHold.spots \(count)") : ticketsLabel(count)
+    }
+
+    /// The step meter: one segment per sheet that asks something of the
+    /// buyer (Your booking, then Pay), or one when Pay sits on Your booking.
+    public var bookingSteps: Int { hasBookingChoices ? 2 : 1 }
+
+    /// The held seats' countdown, for a single pick (an addition to a
+    /// booking shows none).
+    private func syncSeatHold() {
+        guard !picksMany, !heldSeatIds.isEmpty, let seatHoldExpiresAt else {
+            placeHold.seatHold = nil
+            return
+        }
+        placeHold.seatHold = (seatHoldExpiresAt, heldSeatIds.count, TimeInterval(detail?.seatHoldSeconds ?? 600))
+    }
+
+    public var detail: BookableSession? {
+        if case .loaded(let detail) = status { return detail }
+        return nil
+    }
+
+    /// A signed-out buyer's details, at a business that takes guests — made
+    /// once the session loads and says so.
+    public private(set) var guest: GuestBuyer?
+
+    /// Checking out as a guest: signed out, at a business that takes guests.
+    public var checksOutAsGuest: Bool {
+        !host.isSignedIn && guest != nil
+    }
+
+    /// The held seats, in the order they were held.
+    public var heldSeats: [Seat] {
+        heldSeatIds.compactMap { id in layout.first { $0.bareId == id } }
+    }
+
+    /// The held seats' labels in seat order — C7 and C8, not the order they
+    /// were held — as the web's readout lists them.
+    public var heldSeatLabels: [String] {
+        heldSeats.sorted { ($0.rowLabel, $0.x) < ($1.rowLabel, $1.x) }.map(\.label)
+    }
+
+    /// The first seat held — the one a single-seat pick is.
+    public var heldSeat: Seat? { heldSeats.first }
+
+    /// How many seats one pick can take. One when the session sells one
+    /// admission, as on the web. A seat-driven pick takes a seat per ticket,
+    /// up to the web's ten an order and the ticket types' own limits; moving
+    /// one booking's seat takes one.
+    var maxSeats: Int {
+        // An addition to a booking takes up to its cap of seats, pairs too.
+        if picksMany { return seatCap }
+        guard picksPairs else { return 1 }
+        // A class seats its party: a spot for the buyer and each guest.
+        guard tickets.sellsTicketTypes else { return min(Self.maxSeatsPerOrder, party.size) }
+        return min(Self.maxSeatsPerOrder, max(1, tickets.largestParty))
+    }
+
+    /// The web's `MAX_SEATS_PER_ORDER`.
+    static let maxSeatsPerOrder = BookingParty.maxSize
+
+    /// A class booked for more than one person on a seat map: each tap
+    /// picks one more seat (or lets one go), up to a seat each, rather than
+    /// swapping the one seat a booking holds.
+    var partyPicks: Bool {
+        !picksMany && picksPairs && !tickets.sellsTicketTypes && party.size > 1
+    }
+
+    /// The places this order takes: the tickets on a ticket order, otherwise
+    /// one for the buyer's place and one for each guest.
+    public var placesCount: Int {
+        tickets.sellsTicketTypes ? tickets.partySize : party.size
+    }
+
+    /// The seat step is seat-driven, as on the web: every seat picked is a
+    /// ticket, a tap adds a seat (or lets one go) rather than replacing the
+    /// pick, and a ticket type's + and − pick and let go of seats. Not for
+    /// an addition to a booking (`picksMany`, its own flow) or for moving a
+    /// booking's one seat.
+    public var seatDriven: Bool {
+        guard !picksMany, picksPairs, let detail else { return false }
+        return detail.requiresSeat && tickets.sellsTicketTypes
+    }
+
+    public var selectedSection: SeatSection? {
+        detail?.sections.first { $0.id == selectedSectionId }
+    }
+
+    /// The viewer's name and photo as last read, for their face.
+    public private(set) var viewerNameSeen: String?
+    public private(set) var viewerAvatarSeen: URL?
+
+    public func load() async {
+        switch status {
+        case .idle, .failed: status = .loading
+        case .loading, .loaded: break
+        }
+        do {
+            let data = try await fetch(SessionBookingQuery(variables: .init(
+                id: sessionId,
+                spotHolderKey: holderKey,
+                forGuest: attendee == .guest
+            )))
+            guard let session = data.session,
+                  let detail = BookableSession(data: session, me: data.me, botChallengeSiteKey: data.services?.botChallenge.siteKey) else {
+                status = .failed(L10n.string("checkout.error.generic"))
+                return
+            }
+            loadedFresh = true
+            // The viewer's name and photo as last read: a later read that
+            // comes back without them never turns their face back into "?".
+            if let name = detail.viewerName { viewerNameSeen = name }
+            if let url = detail.viewerAvatarURL { viewerAvatarSeen = url }
+            // Built whole, then set once: an empty party on the way would
+            // read as a shrink and let a held companion seat go.
+            var next = TicketSelection(
+                types: detail.ticketRows,
+                remainingCapacity: detail.remainingCapacity,
+                maxTicketsPerOrder: detail.maxTicketsPerOrder
+            )
+            for type in detail.ticketTypes where tickets.quantity(type) > 0 {
+                next.setQuantity(tickets.quantity(type), for: type)
+            }
+            fittingTickets = true
+            tickets = next
+            fittingTickets = false
+            // The form drawn from the kept answer gives way to the fresh one.
+            if form.blocks.isEmpty || formFromCache {
+                form = RegistrationForm(data: detail.blocks, registrationType: .individual)
+                formFromCache = false
+            }
+            // A multi-seat pick takes the key's holds from the map, section
+            // by section (`loadSeats`).
+            if !picksMany, heldSeatIds.isEmpty {
+                heldSeatIds = detail.viewerHeldSpotIds.map { SpotIds.bare($0.rawValue) }
+            }
+            if !detail.viewerHeldSpotIds.isEmpty { seatHoldExpiresAt = detail.viewerHoldExpiresAt }
+            stage = detail.stage
+            markings = detail.markings
+            status = .loaded(detail)
+            syncPartySpots()
+            if !preselectedCredit {
+                preselectedCredit = true
+                if creditId == nil { creditId = creditOptions.first?.id }
+                // Nothing held to spend: start on buying a pass, on its first
+                // — an intro offer whenever the buyer can take one, which is
+                // the offer made for exactly this buyer (the web's default).
+                if creditId == nil, buyPassId == nil { buyPassId = buyablePasses.first?.id }
+            }
+            // A guest-only session books other people, which needs an account
+            // to book them from — the web signs that viewer in, too.
+            if guest == nil, detail.guestCheckout.enabled, detail.participantsMode != .guestOnly {
+                guest = GuestBuyer(siteKey: detail.guestCheckout.siteKey)
+            }
+            let options = attendeeOptions
+            if !options.contains(attendee), let first = options.first {
+                attendee = first
+            }
+            if !detail.sections.isEmpty, !detail.opensSectionFirst {
+                await loadSeats(detail.sections.filter(\.assigned))
+            } else if let selectedSectionId {
+                await selectSection(selectedSectionId)
+            }
+            fitTicketsToPick()
+            schedulePreview()
+        } catch where error.isCancellation {
+            // The view left before the first answer: back to idle, so
+            // `LoadingView` loads again when it returns, rather than a
+            // skeleton, or the kept page with no seats, that nothing reloads.
+            if !loadedFresh { status = .idle }
+        } catch {
+            // The kept answer alone isn't a page to book from: say so, with
+            // Try again. A later refresh that fails keeps the page it has.
+            if !loadedFresh { status = .failed(error.userFacingMessage) }
+        }
+    }
+
+    /// Runs a read, once more after a beat when it fails in a way the next
+    /// try may not: a dropped connection, a busy server. The first read of a
+    /// sheet is the one a reused, server-closed connection tends to lose.
+    private func fetch<Op: GraphQLOperation>(_ operation: Op) async throws -> Op.Data {
+        do {
+            return try await host.client.run(operation)
+        } catch where Self.mayPassOnRetry(error) {
+            try await Task.sleep(for: retryDelay)
+            return try await host.client.run(operation)
+        }
+    }
+
+    /// How long a failed read waits before its one retry; none in tests.
+    @ObservationIgnored var retryDelay: Duration = .milliseconds(400)
+
+    /// A failure a second try may not meet: the network or the server, never
+    /// a cancellation, a signed-out viewer or an answer that can't be read.
+    /// Nor a GraphQL error: the resolver answered, and a session it can't
+    /// find or a viewer it refuses answers the same 400 ms later.
+    static func mayPassOnRetry(_ error: any Error) -> Bool {
+        guard !error.isCancellation, let error = error as? GraphQLClientError else { return false }
+        switch error {
+        case .transport, .missingData: return true
+        case .httpStatus(let code, _): return code == 0 || code == 429 || code >= 500
+        case .graphQLErrors, .unauthorized, .decoding, .encoding: return false
+        }
+    }
+
+    /// Fetches the seats again after they failed to load.
+    public func retrySeats() async {
+        if let selectedSectionId, detail?.opensSectionFirst == true {
+            await selectSection(selectedSectionId)
+        } else {
+            await loadSeats(seatedSections)
+        }
+    }
+
+    // MARK: Seats
+
+    public func selectSection(_ id: ID) async {
+        guard let section = detail?.sections.first(where: { $0.id == id }), section.assigned else { return }
+        selectedSectionId = id
+        await loadSeats([section])
+    }
+
+    public func showAllSections() {
+        selectedSectionId = nil
+        layout = []
+    }
+
+    /// Seats the sections on screen: one section when the map opens section
+    /// first, otherwise every section, fetched section by section.
+    ///
+    /// A map that fails with no seats on screen says so, with Try again
+    /// (`seatsLoad`), never an empty room with nothing to pick. One that
+    /// fails over seats already drawn keeps them.
+    private func loadSeats(_ sections: [SeatSection]) async {
+        if layout.isEmpty { seatsLoad = .loading }
+        do {
+            var seats: [Seat] = []
+            var viewerHeld: [String] = []
+            for section in sections {
+                let data = try await fetch(SessionSectionSpotsQuery(variables: .init(
+                    id: sessionId,
+                    section: EntityRef(id: section.id),
+                    spotHolderKey: holderKey
+                )))
+                // A section the session seats, answered with no map, is a
+                // map that didn't load, not a room with no seats.
+                guard let spotMap = data.session?.spotMap else { throw GraphQLClientError.missingData }
+                viewerHeld += spotMap.viewerHeldSpotIds.map { SpotIds.bare($0.rawValue) }
+                if !picksMany, heldSeatIds.isEmpty {
+                    heldSeatIds = spotMap.viewerHeldSpotIds.map { SpotIds.bare($0.rawValue) }
+                }
+                seats += SeatLayout(
+                    spots: spotMap.map.spots,
+                    unavailable: spotMap.unavailable,
+                    viewerHeld: spotMap.viewerHeldSpotIds,
+                    viewerOwned: spotMap.viewerSpotIds,
+                    // Several picked: every seat this key holds is one.
+                    selected: picksMany ? nil : heldSeatIds,
+                    pairedCompanions: spotMap.pairedCompanionSpots,
+                    maxSeats: maxSeats,
+                    sectionName: sections.count > 1 ? section.name : nil,
+                    sectionId: section.id,
+                    blocks: detail?.spotBlocks ?? [:]
+                ).seats
+            }
+            if picksMany || seatDriven || partyPicks {
+                // Seats held under this key from an earlier visit are still
+                // this pick's — those off screen as they were, those on
+                // screen while the key still holds them — in the order they
+                // were picked, then any the key holds that the pick hadn't.
+                let onScreen = Set(seats.map(\.bareId))
+                let fresh = viewerHeld.filter(onScreen.contains)
+                var picked = heldSeatIds.filter { !onScreen.contains($0) || fresh.contains($0) }
+                for id in fresh where !picked.contains(id) {
+                    picked.append(id)
+                }
+                heldSeatIds = picked
+            }
+            // Spaces before their companion seats, as the checkout deals them.
+            let companions = Set(seats.filter(\.isPairedCompanion).map(\.bareId))
+            heldSeatIds = heldSeatIds.filter { !companions.contains($0) } + heldSeatIds.filter(companions.contains)
+            layout = SeatLayout.resolving(seats, held: heldSeatIds, maxSeats: maxSeats)
+            layoutRadius = SeatLayout(seats: seats).seatRadius
+            seatsLoad = .loaded
+        } catch {
+            // Cancelled too: nothing else would fetch these seats again.
+            seatsLoad = layout.isEmpty ? .failed : .loaded
+        }
+    }
+
+    /// The sections whose seats are loaded.
+    private var seatedSections: [SeatSection] {
+        guard let detail else { return [] }
+        if !detail.opensSectionFirst { return detail.sections.filter(\.assigned) }
+        return detail.sections.filter { $0.id == selectedSectionId }
+    }
+
+    /// The drawn extent of the loaded seats and the stage.
+    ///
+    /// Each seat counts with the box its drawing fills, turned with its row: a
+    /// reformer is far longer than the gap to its neighbour, and padding the
+    /// centres by that gap ran a studio's outer reformers off the sheet's edge.
+    public var seatBounds: (minX: Double, minY: Double, maxX: Double, maxY: Double)? {
+        guard !layout.isEmpty else { return nil }
+        var box = (minX: Double.infinity, minY: Double.infinity, maxX: -Double.infinity, maxY: -Double.infinity)
+        for seat in layout {
+            let half = seatFootprint(seat)
+            box.minX = min(box.minX, seat.x - half.x)
+            box.maxX = max(box.maxX, seat.x + half.x)
+            box.minY = min(box.minY, seat.y - half.y)
+            box.maxY = max(box.maxY, seat.y + half.y)
+        }
+        if let stage {
+            box.minX = min(box.minX, stage.x - stage.width / 2)
+            box.maxX = max(box.maxX, stage.x + stage.width / 2)
+            box.minY = min(box.minY, stage.y - stage.depth / 2)
+            box.maxY = max(box.maxY, stage.y + stage.depth / 2)
+        }
+        let pad = seatMinimumSize * 0.25
+        var padded = (minX: box.minX - pad, minY: box.minY - pad, maxX: box.maxX + pad, maxY: box.maxY + pad)
+        // The street outside sits past the seats' own padding, so it is taken
+        // in after it, with a hair of room so its capitals don't touch the edge.
+        let edge = layoutRadius * 0.3
+        for marking in markings {
+            padded.minX = min(padded.minX, marking.x - marking.extentX / 2 - edge)
+            padded.maxX = max(padded.maxX, marking.x + marking.extentX / 2 + edge)
+            padded.minY = min(padded.minY, marking.y - marking.extentY / 2 - edge)
+            padded.maxY = max(padded.maxY, marking.y + marking.extentY / 2 + edge)
+        }
+        return padded
+    }
+
+    /// The shortest side a seat is drawn with, in map units: what has to stay
+    /// big enough to tap and read.
+    public var seatMinimumSize: Double {
+        layout.map { seat in
+            let half = seatFootprint(seat, turned: false)
+            return min(half.x, half.y) * 2
+        }.min() ?? layoutRadius * 2
+    }
+
+    /// Half the box a seat's drawing fills — its block's cell, or the
+    /// picker's own spacing when the block isn't known — turned with its row.
+    func seatFootprint(_ seat: Seat, turned: Bool = true) -> (x: Double, y: Double) {
+        let fallback = layoutRadius * 2 / SpotIconDrawing.fill
+        let width = (seat.cell?.width ?? fallback) * SpotIconDrawing.fill
+        let depth = (seat.cell?.depth ?? fallback) * SpotIconDrawing.fill
+        guard turned else { return (width / 2, depth / 2) }
+        let radians = seat.rotation * .pi / 180
+        let cosine = abs(cos(radians)), sine = abs(sin(radians))
+        return ((width * cosine + depth * sine) / 2, (width * sine + depth * cosine) / 2)
+    }
+
+    public var seatStage: SeatMapStage? { stage }
+
+    /// The room around the spots: the street outside, walls, the way in.
+    public var seatMarkings: [SpotMapMarking] { markings }
+
+    /// Holds a seat the moment it's picked (swapping away releases the old
+    /// pick), or lets the held seat go when it's tapped again. A companion
+    /// seat sold with its wheelchair space picks a free space with it, and
+    /// the order grows to a ticket for each.
+    public func toggleSeat(_ seat: Seat) async {
+        guard !isHolding, phase == .choosing else { return }
+        if picksMany || seatDriven || partyPicks {
+            seatMessage = nil
+            await togglePickedSeat(seat)
+            return
+        }
+        guard let tap = SeatLayout.tap(seat, in: layout, held: heldSeatIds) else { return }
+        seatMessage = nil
+        isHolding = true
+        defer { isHolding = false }
+        switch tap {
+        case .release(let ids):
+            await release(ids)
+            heldSeatIds.removeAll(where: ids.contains)
+            fitTicketsToPick()
+            updateLayout()
+        case .hold(let ids, let releasing):
+            do {
+                let result = try await host.client.run(HoldSpotsMutation(variables: .init(
+                    session: EntityRef(id: sessionId), spots: refs(ids), holderKey: holderKey,
+                    admissionToken: admissionToken
+                ))).holdSpots
+                // A turn that ran out while picking: the hold was refused, and
+                // the screen goes back to the line.
+                if admissionLapsed {
+                    seatMessage = result.errors.combinedMessage
+                    rejoinIfAdmissionLapsed()
+                    return
+                }
+                let held = Set(result.heldSpots.map { SpotIds.bare($0.id.rawValue) })
+                let kept = heldSeatIds.filter { !releasing.contains($0) }
+                if ids.allSatisfy(held.contains) {
+                    seatHoldExpiresAt = result.expiresAt?.date ?? seatHoldExpiresAt
+                    heldSeatIds = kept + ids.filter { !kept.contains($0) }
+                    fitTicketsToPick()
+                    updateLayout()
+                    if heldSeatIds.count > 1 { announcePick() }
+                    await release(releasing)
+                    return
+                }
+                // Half a pair is no pick: a space without the companion it
+                // was taken for, or a companion the hold refused alone. What
+                // was newly held goes back; a seat already theirs that came
+                // back lost is gone from the pick.
+                await release(ids.filter { held.contains($0) && !kept.contains($0) })
+                heldSeatIds = kept.filter { !ids.contains($0) || held.contains($0) }
+                fitTicketsToPick()
+                let lost = ids.first { !held.contains($0) } ?? seat.bareId
+                if lost != seat.bareId {
+                    // The space beside the tapped companion is the news.
+                    seatMessage = String(format: L10n.string("showtimes.spaceTaken %@"), seat.label)
+                } else {
+                    seatMessage = result.errors.combinedMessage
+                        ?? String(format: L10n.string("showtimes.seatTaken %@"), seat.label)
+                }
+            } catch {
+                seatMessage = error.userFacingMessage
+                rejoinIfAdmissionLapsed()
+            }
+            await loadSeats(seatedSections)
+        }
+    }
+
+    /// Says what a pair hold picked, since the buyer tapped one seat.
+    private func announcePick() {
+        guard let pick = seatsLabel(heldSeatLabels) else { return }
+        AccessibilityNotification.Announcement("\(pick), \(ticketsLabel(tickets.partySize))").post()
+    }
+
+    private func refs(_ ids: [String]) -> [EntityRef] {
+        ids.compactMap { id in (layout.first { $0.bareId == id } ?? seatsSeen[id]).map { EntityRef(id: $0.id) } }
+    }
+
+    private func release(_ ids: [String]) async {
+        guard !ids.isEmpty else { return }
+        _ = try? await host.client.run(ReleaseSpotsMutation(variables: .init(
+            session: EntityRef(id: sessionId), holderKey: holderKey, spots: refs(ids)
+        )))
+    }
+
+    /// A ticket for each seat in the pick, and the ones it added taken back
+    /// when it shrinks: a pair swapped for one seat, or let go, leaves the
+    /// order as the buyer had it.
+    private func fitTicketsToPick() {
+        guard !picksMany else { return }
+        var next = tickets
+        if seatDriven {
+            // Every seat is a ticket and every ticket a seat.
+            next.matchParty(toSeats: heldSeatIds.count, added: &ticketsAddedForPick)
+        } else {
+            next.fitParty(toSeats: heldSeatIds.count, added: &ticketsAddedForPick)
+        }
+        fittingTickets = true
+        tickets = next
+        fittingTickets = false
+    }
+
+    /// A seat for each ticket no more: a party cut below its pick lets the
+    /// companion seat go and keeps the wheelchair space.
+    private func fitPickToParty() {
+        let kept = SeatLayout.trimmed(heldSeatIds, in: layout, to: placesCount)
+        let dropped = heldSeatIds.filter { !kept.contains($0) }
+        if !dropped.isEmpty {
+            let refs = refs(dropped)
+            heldSeatIds = kept
+            let client = host.client, session = EntityRef(id: sessionId), key = holderKey
+            Task {
+                _ = try? await client.run(ReleaseSpotsMutation(variables: .init(session: session, holderKey: key, spots: refs)))
+            }
+        }
+        updateLayout()
+    }
+
+    /// A multi-seat pick's tap — an addition to a booking, or a seat-driven
+    /// pick: hold one more seat — or a companion seat with its wheelchair
+    /// space — or let a picked one go, with any companion seat that was only
+    /// the buyer's beside it. The rest of the pick stays. A seat-driven pick
+    /// brings a ticket with each seat and takes it away with it.
+    private func togglePickedSeat(_ seat: Seat) async {
+        guard let tap = SeatLayout.tap(seat, in: layout, held: heldSeatIds) else { return }
+        isHolding = true
+        defer { isHolding = false }
+        let before = heldSeatIds
+        let cap = picksMany ? seatCap : maxSeats
+        switch tap {
+        case .release(let ids):
+            await release(ids)
+            heldSeatIds.removeAll(where: ids.contains)
+            heldHere.subtract(ids)
+            fitTicketsToPick()
+            updateLayout()
+        case .hold(let tapped, _):
+            // Adding never lets another picked seat go. A companion joining
+            // its picked space holds the space again with it, so the pair's
+            // holds lapse together.
+            let ids = tapped.filter { !before.contains($0) || seat.pairedSpaceIds.contains($0) }
+            let added = ids.filter { !before.contains($0) }
+            guard before.count + added.count <= cap else {
+                seatMessage = cap < 1
+                    ? L10n.string("manage.update.noSeatsLeft", table: .bookings)
+                    : String(format: L10n.string("showtimes.maxPerOrder %lld"), cap)
+                return
+            }
+            let generation = pickGeneration
+            do {
+                let result = try await host.client.run(HoldSpotsMutation(variables: .init(
+                    session: EntityRef(id: sessionId), spots: refs(ids), holderKey: holderKey,
+                    admissionToken: picksMany ? nil : admissionToken
+                ))).holdSpots
+                // A turn that ran out while picking: the hold was refused, and
+                // the screen goes back to the line.
+                if !picksMany, admissionLapsed {
+                    seatMessage = result.errors.combinedMessage
+                    rejoinIfAdmissionLapsed()
+                    return
+                }
+                let held = Set(result.heldSpots.map { SpotIds.bare($0.id.rawValue) })
+                if generation != pickGeneration {
+                    // The pick closed while this hold was on its way: let go
+                    // what it newly held, never a hold made elsewhere.
+                    await release(added.filter(held.contains))
+                    return
+                }
+                if ids.allSatisfy(held.contains) {
+                    if !picksMany { seatHoldExpiresAt = result.expiresAt?.date ?? seatHoldExpiresAt }
+                    heldSeatIds = before + added
+                    heldHere.formUnion(added)
+                    fitTicketsToPick()
+                    updateLayout()
+                    if added.count > 1, let pick = seatsLabel(pickedSeats.filter { added.contains($0.bareId) }.map(\.label)) {
+                        AccessibilityNotification.Announcement(pick).post()
+                    }
+                    return
+                }
+                // Half a pair is no pick: what was newly held goes back; a
+                // picked space that came back lost is gone from the pick.
+                await release(added.filter(held.contains))
+                heldSeatIds = before.filter { !ids.contains($0) || held.contains($0) }
+                heldHere = heldHere.filter(heldSeatIds.contains)
+                fitTicketsToPick()
+                let lost = ids.first { !held.contains($0) } ?? seat.bareId
+                if lost != seat.bareId {
+                    seatMessage = String(format: L10n.string("showtimes.spaceTaken %@"), seat.label)
+                } else {
+                    seatMessage = result.errors.combinedMessage
+                        ?? String(format: L10n.string("showtimes.seatTaken %@"), seat.label)
+                }
+            } catch {
+                seatMessage = error.userFacingMessage
+                if !picksMany { rejoinIfAdmissionLapsed() }
+            }
+            await loadSeats(seatedSections)
+            fitTicketsToPick()
+        }
+    }
+
+    // MARK: Seat-driven tickets
+
+    /// Whether a seat is the buyer's to pick: free, or already in the pick —
+    /// the web `SpotMapModel`'s `#freeForBuyer`.
+    private var freeForBuyer: (Seat) -> Bool {
+        { $0.state == .available || $0.state == .selected }
+    }
+
+    /// The seat a ticket type's + picks: the best in the house for the first
+    /// ticket, then the best beside the party (and any seats the buyer
+    /// already owns). Nil when nothing is free.
+    var nextSeatForParty: String? {
+        let owned = layout.filter { $0.state == .owned }.map(\.bareId)
+        if heldSeatIds.isEmpty, owned.isEmpty {
+            return BestAvailable.seats(layout, count: 1, stage: stage, isFree: freeForBuyer).first
+        }
+        return BestAvailable.beside(layout, party: heldSeatIds + owned, stage: stage, isFree: freeForBuyer)
+    }
+
+    /// Whether a ticket type's + has a seat to pick.
+    public var canAddSeatTicket: Bool {
+        seatDriven && !isHolding && nextSeatForParty != nil
+    }
+
+    /// The best `count` of the seats in the pick, for a party getting
+    /// smaller — the web's `bestAvailable(count, {among})`. Its wheelchair
+    /// spaces stay first (they are why the order was placed), then a
+    /// companion seat only beside a space it keeps; the search hands out
+    /// neither.
+    func keptSeats(_ count: Int) -> [String] {
+        let target = min(count, maxSeats)
+        guard target > 0 else { return [] }
+        let party = layout.filter { heldSeatIds.contains($0.bareId) }
+        let owned = Set(layout.filter(\.owned).map(\.bareId))
+        var kept: [String] = []
+        for seat in party where kept.count < target && seat.wheelchair {
+            kept.append(seat.bareId)
+        }
+        for seat in party where kept.count < target && seat.kind == "companion" {
+            if !seat.isPairedCompanion || seat.pairedSpaceIds.contains(where: { kept.contains($0) || owned.contains($0) }) {
+                kept.append(seat.bareId)
+            }
+        }
+        let within = Set(heldSeatIds), free = freeForBuyer
+        return kept + BestAvailable.seats(layout, count: target - kept.count, stage: stage) {
+            within.contains($0.bareId) && free($0)
+        }
+    }
+
+    /// A ticket type's + on a seat-driven pick: one more seat, held, with a
+    /// `type` ticket for it — see `nextSeatForParty`.
+    public func addSeatTicket(_ type: TicketType) async {
+        guard seatDriven, !isHolding, phase == .choosing else { return }
+        guard heldSeatIds.count < maxSeats else {
+            seatMessage = String(format: L10n.string("showtimes.maxPerOrder %lld"), maxSeats)
+            return
+        }
+        guard let next = nextSeatForParty else { return }
+        seatMessage = nil
+        isHolding = true
+        defer { isHolding = false }
+        let label = (layout.first { $0.bareId == next })?.label ?? next
+        do {
+            let result = try await host.client.run(HoldSpotsMutation(variables: .init(
+                session: EntityRef(id: sessionId), spots: refs([next]), holderKey: holderKey,
+                admissionToken: admissionToken
+            ))).holdSpots
+            if admissionLapsed {
+                seatMessage = result.errors.combinedMessage
+                rejoinIfAdmissionLapsed()
+                return
+            }
+            if result.heldSpots.contains(where: { SpotIds.bare($0.id.rawValue) == next }) {
+                seatHoldExpiresAt = result.expiresAt?.date ?? seatHoldExpiresAt
+                heldSeatIds.append(next)
+                heldHere.insert(next)
+                // The new ticket is the type tapped, not the first picked.
+                var tickets = tickets
+                tickets.increment(type)
+                fittingTickets = true
+                self.tickets = tickets
+                fittingTickets = false
+                fitTicketsToPick()
+                updateLayout()
+                if let pick = seatsLabel([label]) { AccessibilityNotification.Announcement(pick).post() }
+                return
+            }
+            seatMessage = result.errors.combinedMessage
+                ?? String(format: L10n.string("showtimes.seatTaken %@"), label)
+        } catch {
+            seatMessage = error.userFacingMessage
+            rejoinIfAdmissionLapsed()
+        }
+        await loadSeats(seatedSections)
+        fitTicketsToPick()
+    }
+
+    /// A ticket type's − on a seat-driven pick: one fewer `type` ticket, and
+    /// the seat at the edge of the party let go — the rest keep the best of
+    /// the seats they have (`keptSeats`).
+    public func removeSeatTicket(_ type: TicketType) async {
+        guard seatDriven, !isHolding, phase == .choosing, tickets.quantity(type) > 0 else { return }
+        seatMessage = nil
+        let target = min(heldSeatIds.count, tickets.partySize - 1)
+        let kept = target < heldSeatIds.count ? keptSeats(target) : heldSeatIds
+        let dropped = heldSeatIds.filter { !kept.contains($0) }
+        isHolding = true
+        defer { isHolding = false }
+        // The pick shrinks before the party does, so the party's own trim
+        // (`fitPickToParty`) finds nothing left to let go.
+        heldSeatIds = heldSeatIds.filter(kept.contains)
+        heldHere.subtract(dropped)
+        var tickets = tickets
+        tickets.decrement(type)
+        fittingTickets = true
+        self.tickets = tickets
+        fittingTickets = false
+        updateLayout()
+        await release(dropped)
+    }
+
+    /// Lets every picked seat go — the selection bar's Clear — and
+    /// on a seat-driven pick, the tickets with them.
+    public func clearSeats() async {
+        guard !isHolding, phase == .choosing, !heldSeatIds.isEmpty else { return }
+        let ids = heldSeatIds
+        isHolding = true
+        defer { isHolding = false }
+        seatMessage = nil
+        heldSeatIds = []
+        heldHere.subtract(ids)
+        fitTicketsToPick()
+        updateLayout()
+        await release(ids)
+    }
+
+    /// Lets one picked seat go — a staged row's undo.
+    func releasePickedSeat(_ seat: Seat) async {
+        guard heldSeatIds.contains(seat.bareId) else { return }
+        await togglePickedSeat(seat)
+    }
+
+    /// The picked seats were sold to the booking: nothing to let go of.
+    func forgetPickedSeats() {
+        heldSeatIds = []
+        heldHere = []
+        updateLayout()
+    }
+
+    private func updateLayout() {
+        layout = SeatLayout.resolving(layout, held: heldSeatIds, maxSeats: maxSeats)
+    }
+
+    // MARK: Party
+
+    /// Whether "Add a guest" can add one more person — see
+    /// `BookingParty.canAdd`.
+    public var canAddPartyGuest: Bool {
+        guard let detail, phase == .choosing else { return false }
+        return BookingParty.canAdd(
+            participantsMode: detail.participantsMode,
+            sellsTickets: detail.sellsTickets,
+            joinsWaitlist: joinsWaitlist,
+            signedIn: host.isSignedIn,
+            familyMemberSelected: selectedFamilyMember != nil,
+            size: party.size
+        )
+    }
+
+    /// Whether the booking lists its people ("Who's coming"): a class with a
+    /// seat each, or one the buyer can bring guests to. A ticket order
+    /// counts its people on the steppers instead, and a waitlist join books
+    /// one place.
+    public var showsPartyList: Bool {
+        guard let detail, !detail.sellsTickets, !joinsWaitlist else { return false }
+        return partySeated || canAddPartyGuest || party.size > 1
+    }
+
+    /// Every person in the party picks a seat on the map.
+    public var partySeated: Bool {
+        guard let detail else { return false }
+        return picksPairs && !picksMany && detail.requiresSeat && !detail.sellsTickets
+    }
+
+    /// Every guest has what the business asks for.
+    public var partyComplete: Bool {
+        party.isComplete(detail?.guestDetails ?? .name)
+    }
+
+    /// What stops this guest being booked, or nil.
+    public func partyProblem(_ guest: PartyGuest) -> BookingParty.Problem? {
+        BookingParty.problem(guest, requirement: detail?.guestDetails ?? .name)
+    }
+
+    public func setGuestName(_ name: String, for id: String) {
+        party.setName(name, for: id)
+    }
+
+    public func setGuestEmail(_ email: String, for id: String) {
+        party.setEmail(email, for: id)
+    }
+
+    /// Adds a guest to the booking. On a seat map they get the best free
+    /// seat beside the party, which a tap on the map moves.
+    public func addPartyGuest() async {
+        guard canAddPartyGuest else { return }
+        party.add()
+        guard partySeated, !isHolding, let next = nextSeatForParty,
+              let seat = layout.first(where: { $0.bareId == next }) else { return }
+        await togglePickedSeat(seat)
+    }
+
+    /// Takes a guest off the booking, and gives their seat back. Answers who
+    /// left and the seat they sat in, for Undo (`restorePartyGuest`), or nil
+    /// when nobody was taken off.
+    @discardableResult
+    public func removePartyGuest(_ id: String) async -> RemovedPartyGuest? {
+        // Not while a seat is on its way: its hold would put the seat back.
+        guard phase == .choosing, !isHolding,
+              let index = party.guests.firstIndex(where: { $0.id == id }) else { return nil }
+        let guest = party.guests[index]
+        let row = index + 1
+        let spot = row < partySpots.count ? partySpots[row] : nil
+        // The row leaves with its seat, so the rows after it keep theirs.
+        if row < partySpots.count { partySpots.remove(at: row) }
+        let releasing = spot.flatMap { heldSeatIds.contains($0) ? $0 : nil }
+        if let releasing {
+            heldSeatIds.removeAll { $0 == releasing }
+            heldHere.remove(releasing)
+        }
+        party.remove(id)
+        let removed = RemovedPartyGuest(guest: guest, spot: spot)
+        guard let releasing else { return removed }
+        isHolding = true
+        defer { isHolding = false }
+        updateLayout()
+        await release([releasing])
+        return removed
+    }
+
+    /// Undo for `removePartyGuest`: puts the guest back as a new row with
+    /// their name and email, in the seat they let go of if it is still free,
+    /// else the best free seat beside the party. Does nothing when the order
+    /// has no room for another guest — the web's `#restorePartyGuest`.
+    public func restorePartyGuest(_ removed: RemovedPartyGuest) async {
+        guard canAddPartyGuest else { return }
+        let id = party.add()
+        party.setName(removed.guest.name, for: id)
+        party.setEmail(removed.guest.email, for: id)
+        guard partySeated, !isHolding else { return }
+        let own = removed.spot.flatMap { spot in
+            layout.first { $0.bareId == spot && $0.state == .available }
+        }
+        guard let seat = own ?? nextSeatForParty.flatMap({ next in layout.first { $0.bareId == next } }) else { return }
+        await togglePickedSeat(seat)
+    }
+
+    /// Lets one row's seat go, so the next tap on the map is that row's.
+    public func releasePartySpot(_ id: String) async {
+        guard !isHolding, phase == .choosing, heldSeatIds.contains(id),
+              let seat = layout.first(where: { $0.bareId == id }) ?? seatsSeen[id] else { return }
+        await togglePickedSeat(seat)
+    }
+
+    /// A picked seat's label ("12", "C7"), by bare id.
+    public func seatLabel(_ id: String) -> String? {
+        (layout.first { $0.bareId == id } ?? seatsSeen[id])?.label
+    }
+
+    private func syncPartySpots() {
+        guard partySeated else {
+            if !partySpots.isEmpty { partySpots = [] }
+            return
+        }
+        let next = BookingParty.assignSpots(previous: partySpots, selected: heldSeatIds, rows: party.size)
+        if next != partySpots { partySpots = next }
+    }
+
+    // MARK: Steps
+
+    /// Whether the booking has anything to choose before paying — tickets to
+    /// count, a seat to pick, a family member to book for, or a form to fill
+    /// in. With choices, Continue stacks the checkout over the "Your
+    /// booking" sheet; without, that sheet holds payment itself. Guests don't
+    /// add a step: adding one mid-way never moves payment to another sheet.
+    /// The web's `hasBookingDetailsStep`.
+    public var hasBookingChoices: Bool {
+        guard let detail else { return false }
+        let joining = !joinsWaitlist
+        if joining, detail.sellsTickets { return true }
+        if joining, !detail.sections.isEmpty { return true }
+        if !detail.familyMembers.isEmpty { return true }
+        // The email opt-in sits with the payment, and a section header on
+        // its own asks nothing.
+        return form.visibleBlocks.contains { block in
+            switch block.kind {
+            case .emailMarketing, .sectionHeader: false
+            default: true
+            }
+        }
+    }
+
+    /// The "Your booking" sheet's choices are made: who the place is for,
+    /// every guest's details, and the form.
+    public var choicesReady: Bool {
+        attendeeReady && partyComplete && form.isComplete
+    }
+
+    /// Paying on the "Your booking" sheet itself holds the places as it
+    /// opens, on a capped session with money to pay — as Continue does on
+    /// the way to a stacked checkout. Latched per party size: switching
+    /// between a pass and the card must not hold again (every hold counts
+    /// against the address's hold limit), but a guest joining or leaving
+    /// does — the hold has to cover everyone Pay charges for. Android's
+    /// `retakePlaces`, the web's `heldInline`.
+    @ObservationIgnored private var heldForInlinePay = 0
+
+    public func holdPlacesForInlinePay() async {
+        guard phase == .choosing, let detail, detail.holdsPlaces,
+              !joinsWaitlist, !detail.requiresSeat, !placeHold.holding else { return }
+        let due = spendingCreditId == nil ? subtotal : creditAmountDue
+        guard due > 0 else { return }
+        let places = placesCount
+        guard heldForInlinePay != places else { return }
+        heldForInlinePay = places
+        _ = await placeHold.take(places)
+        // The party changed while that hold was on its way: hold for it.
+        if placesCount != places { await holdPlacesForInlinePay() }
+    }
+
+    /// The seats to let go when a multi-seat pick is left: only the picks it
+    /// held itself (`heldHere`, bare ids), never another hold under the key.
+    nonisolated static func picksToRelease(_ picked: [Seat], heldHere: Set<String>) -> [ID] {
+        picked.filter { heldHere.contains($0.bareId) }.map(\.id)
+    }
+
+    /// Lets the held seat go when the buyer leaves without buying — for a
+    /// multi-seat pick (an addition to a booking), only the seats it held.
+    public func releaseHolds() {
+        if picksMany {
+            // A hold still on its way back lets itself go (`pickGeneration`).
+            pickGeneration += 1
+            let spots = Self.picksToRelease(pickedSeats, heldHere: heldHere)
+            heldHere = []
+            guard !heldSeatIds.isEmpty else { return }
+            heldSeatIds = []
+            updateLayout()
+            guard !spots.isEmpty else { return }
+            let client = host.client, session = EntityRef(id: sessionId), key = holderKey
+            Task {
+                _ = try? await client.run(ReleaseSpotsMutation(variables: .init(
+                    session: session, holderKey: key, spots: spots.map { EntityRef(id: $0) }
+                )))
+            }
+            return
+        }
+        guard phase != .booked else { return }
+        // The places Continue held go back on sale now, not when the hold
+        // lapses. Only a capped session holds any.
+        if detail?.holdsPlaces == true { placeHold.release() }
+        soldOutAtPay = false
+        guard !heldSeatIds.isEmpty else { return }
+        let client = host.client, session = EntityRef(id: sessionId), key = holderKey
+        heldSeatIds = []
+        Task {
+            _ = try? await client.run(ReleaseSpotsMutation(variables: .init(session: session, holderKey: key, spots: nil)))
+        }
+    }
+
+    // MARK: Checkout
+
+    // MARK: Attendee
+
+    /// The viewer already holds a place of their own on this session.
+    public var hasOwnPlace: Bool {
+        detail?.hasOwnPlace ?? false
+    }
+
+    /// A guest can be booked while registration is open to individuals and the
+    /// session isn't self-only — on a full session, only onto its waitlist.
+    public var canAddGuest: Bool {
+        detail?.canAddGuest ?? false
+    }
+
+    /// The web's participant rules: a guest-only session books guests; once
+    /// the viewer has a place, a `both` session books a guest; family members
+    /// can always be picked (an ineligible one is shown but blocks booking).
+    public var attendeeOptions: [Attendee] {
+        detail?.attendeeOptions ?? [.myself]
+    }
+
+    public var selectedFamilyMember: FamilyMember? {
+        guard case .familyMember(let id) = attendee else { return nil }
+        return detail?.familyMembers.first { $0.id == id }
+    }
+
+    var attendeeReady: Bool {
+        guard attendeeOptions.contains(attendee) else { return false }
+        switch attendee {
+        case .myself: return true
+        case .familyMember: return selectedFamilyMember?.eligible == true
+        case .guest: return Self.guestReady(
+            name: guestName,
+            email: guestEmail,
+            emailOptional: showsPartyList,
+            requirement: detail?.guestDetails ?? .name
+        )
+        }
+    }
+
+    /// Whether the one person booked instead of the buyer has what the
+    /// booking needs. On the party list their email is optional — until one
+    /// is typed, the confirmation goes to the buyer — unless the business
+    /// asks every guest for one; a name is then what names the place.
+    /// Elsewhere the guest's own address is what books them.
+    nonisolated static func guestReady(
+        name: String,
+        email: String,
+        emailOptional: Bool,
+        requirement: GuestDetailsRequirement
+    ) -> Bool {
+        guard emailOptional else { return isEmail(email) }
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !email.isEmpty { return isEmail(email) && name.nilIfBlank != nil }
+        return requirement != .nameAndEmail && name.nilIfBlank != nil
+    }
+
+    nonisolated static func isEmail(_ value: String) -> Bool {
+        value.range(of: #"^[^@\s]+@[^@\s]+\.[^@\s]+$"#, options: .regularExpression) != nil
+    }
+
+    var participantInput: ParticipantInput {
+        switch attendee {
+        case .myself: .myself
+        case .familyMember(let id): ParticipantInput(familyMember: id)
+        case .guest: ParticipantInput(guest: .init(name: guestName.nilIfBlank, email: guestEmail.nilIfBlank))
+        }
+    }
+
+    /// A full session with a waitlist takes waitlist joins instead of
+    /// bookings, except for an offer, which is accepted, and for the viewer's
+    /// own second place, which is a guest.
+    public var joinsWaitlist: Bool {
+        detail?.joinsWaitlist(for: attendee, soldOutAtPay: soldOutAtPay) ?? false
+    }
+
+    /// Pay last found this session sold out, until the buyer leaves.
+    public private(set) var soldOutAtPay = false
+
+    /// The way on from a lost hold, which Pay turns into.
+    public enum LostHoldAction: Equatable, Sendable {
+        /// Back to the choices, the order lowered to what is left.
+        case changeOrder
+        /// Back to the session.
+        case close
+    }
+
+    /// The hold was lost under the buyer: nothing on the checkout can be
+    /// completed. Not when the session sold out and takes a waitlist — the
+    /// checkout turns into joining it, and Pay into Join waitlist.
+    public var holdLost: Bool {
+        placeHold.lost && !(placeHold.ending == .soldOut && joinsWaitlist)
+    }
+
+    /// What Pay becomes once the hold is lost, or nil while it is Pay.
+    public var lostHoldAction: LostHoldAction? {
+        guard holdLost else { return nil }
+        return placeHold.ending == .fewerLeft && tickets.sellsTicketTypes ? .changeOrder : .close
+    }
+
+    /// A pass or membership spends its `creditCost` for every place in the
+    /// party — what the server debits — so it is offered only while it holds
+    /// enough for all of them; an unlimited pass only for a party of one, in
+    /// a class that starts before it expires.
+    public var creditOptions: [BookingCreditOption] {
+        guard let detail else { return [] }
+        let units = max(1, placesCount)
+        return BookingCreditOption.offered(detail.creditOptions, units: units, startsAt: detail.startAt)
+    }
+
+    /// The passes to buy and book with, while one holds enough for the whole
+    /// party. Never on a waitlist join (nothing is paid yet) or for a guest
+    /// buyer, who has no account to keep the pass in.
+    public var buyablePasses: [BuyablePass] {
+        guard let detail, !joinsWaitlist, !checksOutAsGuest else { return [] }
+        let units = max(1, placesCount)
+        return detail.buyablePasses.filter { $0.covers(units: units) }
+    }
+
+    /// The pass being bought with this booking, while it is still offered.
+    public var buyingPass: BuyablePass? {
+        buyablePasses.first { $0.id == buyPassId }
+    }
+
+    /// What the pass being bought spends on this booking: its credit cost for
+    /// every place, the same count its checkout redeems.
+    public var buyingPassCreditsUsed: Int {
+        guard let pass = buyingPass else { return 0 }
+        return pass.creditCost * max(1, placesCount)
+    }
+
+    /// Paying by card for the session itself: no credit spent, no pass bought.
+    /// The tip, the donation and codes ride only this checkout.
+    public var paysByCard: Bool { spendingCreditId == nil && buyingPass == nil }
+
+    /// The business takes payments in test mode (every demo business): the
+    /// Payment section offers test cards instead of a card form.
+    public var isTestMode: Bool { TestCard.isTestMode(publishableKey: detail?.stripePublishableKey) }
+
+    /// The test card Pay uses in test mode — for the booking, or for a pass
+    /// bought with it.
+    public var testCard: TestCard = .success
+
+    public var subtotal: Int {
+        guard let detail else { return 0 }
+        // A class charges its price for every person in the party.
+        guard tickets.sellsTicketTypes else { return detail.price * party.size }
+        return tickets.subtotal(sessionPrice: detail.price)
+    }
+
+    public var tipAmount: Int? {
+        guard detail?.acceptsTips == true, paysByCard, tipPercent > 0 else { return nil }
+        return subtotal * tipPercent / 100
+    }
+
+    /// Whether to ask for a donation: the activity takes them, and the buyer
+    /// is paying by card now (the web also offers it beside a pass; here, like
+    /// the tip, it rides the card checkout).
+    public var showsDonation: Bool {
+        detail?.acceptsDonations == true && paysByCard && !joinsWaitlist
+    }
+
+    /// The typed donation in cents, or nil when none is asked for or typed.
+    public var donationAmount: Int? {
+        guard showsDonation, let cents = Money.subunits(typed: donationText), cents > 0 else { return nil }
+        return cents
+    }
+
+    public var seatReady: Bool {
+        guard let detail, detail.requiresSeat, !joinsWaitlist else { return true }
+        let party = max(1, placesCount)
+        // Every ticket needs a seat with nowhere else to stand; everyone in
+        // a class's party needs a seat of their own.
+        if detail.seatsEveryTicket || !tickets.sellsTicketTypes { return heldSeatIds.count == party }
+        return !heldSeatIds.isEmpty && heldSeatIds.count <= party
+    }
+
+    /// Seats still to pick before every ticket has one, on a map with no
+    /// general-admission pool; 0 elsewhere.
+    public var seatsStillNeeded: Int {
+        guard let detail, detail.seatsEveryTicket, !joinsWaitlist else { return 0 }
+        return max(0, max(1, tickets.partySize) - heldSeatIds.count)
+    }
+
+    public var canSubmit: Bool {
+        guard let detail, phase == .choosing, detail.registrationOpen else { return false }
+        if inWaitingRoom { return false }
+        if holdLost { return false }
+        if detail.soldOut && !joinsWaitlist { return false }
+        if detail.ticketTypes.isEmpty == false && tickets.partySize == 0 { return false }
+        return seatReady && attendeeReady && partyComplete && form.isComplete && !isHolding
+            && ageRuleReady
+            && (!checksOutAsGuest || guest?.isComplete == true)
+    }
+
+    /// The door's age rule is ticked, or the checkout asks none: until it is,
+    /// Pay looks and is disabled, as it does for any other required box.
+    public var ageRuleReady: Bool { ageRuleMinimum == nil || ageRuleAccepted }
+
+    /// The picked pass or membership, while it still covers the party — what
+    /// the checkout sends as `useEntitlement`.
+    var spendingCreditId: ID? {
+        creditOptions.contains(where: { $0.id == creditId }) ? creditId : nil
+    }
+
+    /// Per-ticket fees the picked pass or membership leaves to money — the
+    /// web's `SessionSheetModel.passFeeCents`. `0` unless a credit is picked.
+    public var passFeeCents: Int {
+        spendingCreditId == nil ? 0 : tickets.feeOnEntitlement
+    }
+
+    /// The server's quote for what is picked now, priced with the same credit.
+    private var currentPreview: PreviewSessionCheckoutQuery.Data.Preview? {
+        previewCreditId == spendingCreditId ? preview : nil
+    }
+
+    /// The server's quote. On a pass or membership it is shown when the pass
+    /// leaves money to pay: the preview is then priced with the pass, so its
+    /// tax is the fee's and its total is what the card pays. The server's
+    /// answer decides, not `passFeeCents`, which only knows the ticket types.
+    public var previewTotals: (tax: Int, taxLines: [CheckoutTaxLine], tip: Int, donation: Int, discount: Int, total: Int)? {
+        // Buying a pass: Pay charges the pass, as its own quote prices it.
+        if let pass = buyingPass {
+            guard let quote = passQuote, passQuoteId == pass.id else { return nil }
+            return (quote.taxTotal, quote.taxBreakdown ?? [], 0, 0, quote.discountTotal, quote.total)
+        }
+        guard let preview = currentPreview else { return nil }
+        if spendingCreditId != nil, preview.total <= 0 { return nil }
+        return (preview.taxTotal, preview.taxBreakdown ?? [], preview.tipTotal, preview.donationTotal ?? 0, preview.discountTotal, preview.total)
+    }
+
+    /// What Pay will charge, as the checkout's summary totals it: the
+    /// server's quote once it lands (tax, discount and tip in), else the
+    /// list price — or, on a pass or membership, what it leaves to the card.
+    public var amountDue: Int {
+        if let pass = buyingPass { return previewTotals?.total ?? pass.effectivePrice }
+        if spendingCreditId != nil { return creditAmountDue }
+        return previewTotals?.total ?? subtotal + (tipAmount ?? 0) + (donationAmount ?? 0)
+    }
+
+    /// The picker's own total under its Continue: the order at list price
+    /// ("1 ticket · $47.50"), as the web's picker footer reads it. Never the
+    /// server's quote: that is the checkout's, tax in, and it outlives the
+    /// checkout sheet — read here, going back from checkout turned the
+    /// picker's $47.50 into the checkout's $54.62 for the same ticket.
+    public var pickerTotal: Int {
+        if let pass = buyingPass { return pass.effectivePrice }
+        if spendingCreditId != nil { return passFeeCents }
+        return subtotal
+    }
+
+    /// What a pass or membership checkout charges: the server's quote once it
+    /// lands, and the fee alone until then (the web's amount due).
+    public var creditAmountDue: Int {
+        currentPreview?.total ?? passFeeCents
+    }
+
+    /// The minimum age the checkout asks the buyer to confirm, or nil when
+    /// the session sets none — then no checkbox is drawn. A
+    /// waitlist join is not a checkout and isn't asked.
+    public var ageRuleMinimum: Int? {
+        guard !joinsWaitlist else { return nil }
+        return detail?.admissionAge.minimumAge
+    }
+
+    /// "19+ · Photo ID required at the door", above the checkbox; nil
+    /// when the session sets no rule.
+    public var ageRulePrompt: String? {
+        ageRuleMinimum.map { L10n.Admission.prompt(age: $0) }
+    }
+
+    /// The checkbox's words: the buyer alone, or everyone in a party of two
+    /// or more.
+    public var ageRuleLabel: String? {
+        guard let age = ageRuleMinimum else { return nil }
+        return L10n.Admission.confirm(age: age, party: placesCount >= 2)
+    }
+
+    nonisolated static func isAgeRuleError(_ error: OperationErrorData) -> Bool {
+        error.field?.last == "ageRuleAccepted"
+    }
+
+    func checkoutInput(taxCalculationId: String?, preview: Bool = false) -> CheckoutInput? {
+        guard detail != nil else { return nil }
+        let creditId = spendingCreditId
+        // The guests the buyer brings: one item each, with their own seat,
+        // paid the same way as the primary place. The server writes the lot
+        // as one booking with an admission per person.
+        let seated = partySeated && !partySpots.isEmpty
+        let firstIsGuest = attendee == .guest
+        let guestItems = party.checkoutGuests.enumerated().map { index, guest in
+            CheckoutItemInput(session: SessionItemInput(
+                id: sessionId,
+                participant: ParticipantInput(guest: preview
+                    ? Self.quoted(guest, number: index + 1 + (firstIsGuest ? 1 : 0), requirement: detail?.guestDetails ?? .name)
+                    : guest),
+                spots: seated ? partySpotId(index + 1).map { [$0] } : nil,
+                spotHolderKey: holderKey,
+                useEntitlement: creditId
+            ))
+        }
+        let primarySpots: [ID]? = seated && !guestItems.isEmpty
+            ? partySpotId(0).map { [$0] }
+            : heldSeats.isEmpty ? nil : heldSeats.map(\.id)
+        return CheckoutInput(
+            items: [CheckoutItemInput(session: SessionItemInput(
+                id: sessionId,
+                prices: tickets.priceInputs,
+                participant: preview && firstIsGuest
+                    ? ParticipantInput(guest: Self.quoted(participantInput.guest ?? .init(), number: 1, requirement: detail?.guestDetails ?? .name))
+                    : participantInput,
+                spots: primarySpots,
+                // Every checkout, not only a seated one: general-admission
+                // places are held under the same key, and the order takes
+                // that hold rather than counting it as somebody else's.
+                spotHolderKey: holderKey,
+                useEntitlement: creditId
+            ))] + guestItems,
+            formData: form.formData,
+            discountCode: discountCode.nilIfBlank,
+            giftCardCode: giftCardCode.nilIfBlank,
+            tipAmount: tipAmount,
+            donationAmount: donationAmount,
+            taxCalculationId: taxCalculationId,
+            buyer: checksOutAsGuest ? (preview ? guest?.previewInput : guest?.input) : nil,
+            admissionTokens: preview ? nil : admissionToken.map { [$0] },
+            // Only the checkout declares it, and only an age-ruled session sends it.
+            ageRuleAccepted: preview || ageRuleMinimum == nil ? nil : ageRuleAccepted,
+            attribution: preview ? nil : AttributionStore.shared.input()
+        )
+    }
+
+    /// Stands in for a guest's address on a quote when the business asks for
+    /// one and it isn't whole yet. `.invalid` is reserved: it never delivers.
+    nonisolated static let quoteGuestEmail = "guest@quote.invalid"
+
+    /// A guest as a quote sends them: one still being typed goes as "Guest
+    /// 2", and an address not yet whole is left off, or stood in for under
+    /// `nameAndEmail` — names don't change the price, and the server refuses
+    /// a guest with nothing the business asks for. Pricing only; the booking
+    /// sends what was typed.
+    nonisolated static func quoted(
+        _ guest: ParticipantInput.Guest,
+        number: Int,
+        requirement: GuestDetailsRequirement = .name
+    ) -> ParticipantInput.Guest {
+        ParticipantInput.Guest(
+            name: guest.name?.nilIfBlank ?? L10n.string("session.party.guest \(number)"),
+            email: guest.email.flatMap { BookingParty.looksLikeEmail($0) ? $0 : nil }
+                ?? (requirement == .nameAndEmail ? quoteGuestEmail : nil)
+        )
+    }
+
+    /// The seat id row `index` of the party sits in, for checkout.
+    private func partySpotId(_ index: Int) -> ID? {
+        guard index < partySpots.count, let bare = partySpots[index] else { return nil }
+        return (layout.first { $0.bareId == bare } ?? seatsSeen[bare])?.id
+    }
+
+    // MARK: Holding places
+
+    /// Continue, on the way to checkout. On a capped session the places are
+    /// held first, so the buyer who loses the race for the last ones hears
+    /// it here, before any card. Seats were held as they were picked; a
+    /// waitlist place holds nothing. Only a definite refusal keeps them on
+    /// this screen — a hold that doesn't answer lets them through, since
+    /// checkout holds again before it charges. True to open the checkout.
+    public func continueToCheckout() async -> Bool {
+        guard let detail, !placeHold.holding else { return false }
+        // A new checkout asks afresh: a tick (or an error) from the last one
+        // was about that party, and "I'm 18" doesn't cover a party of four.
+        ageRuleAccepted = false
+        ageRuleInvalid = false
+        guard detail.holdsPlaces, !joinsWaitlist, !detail.requiresSeat else { return true }
+        let places = placesCount
+        placesAdjusted = false
+        if await placeHold.take(places) == .refused {
+            // Changed while the hold was on its way: the refusal answers an
+            // order that's gone.
+            if placesCount != places {
+                placeHold.clearRefusal()
+            } else {
+                fitToPlacesLeft()
+            }
+            return false
+        }
+        return true
+    }
+
+    /// Fewer places are left than the buyer asked for: when the order is all
+    /// one ticket type, lower it to what is left — there is only one way to —
+    /// and say so. With several types, which to cut is the buyer's call.
+    /// Nothing is held until they continue again.
+    private func fitToPlacesLeft() {
+        guard let left = placeHold.refusedPlacesLeft, left >= 1 else { return }
+        let chosen = tickets.types.filter { tickets.quantity($0) > 0 }
+        // A group rate drops only to whole sets. Only ever lower it: never
+        // more than the buyer chose.
+        guard chosen.count == 1, let type = chosen.first else { return }
+        let fitted = type.wholeSets(left)
+        guard fitted >= 1, fitted < tickets.quantity(type) else { return }
+        var next = tickets
+        next.setQuantity(fitted, for: type)
+        fittingToPlacesLeft = true
+        tickets = next
+        fittingToPlacesLeft = false
+        placesAdjusted = true
+    }
+
+    /// Back from a checkout whose hold was lost to the choices under it —
+    /// with the order lowered to what is left when it is all one ticket
+    /// type, as a refusal at Continue would have. The caller closes the
+    /// checkout.
+    public func changeOrder() {
+        fitToPlacesLeft()
+    }
+
+    // MARK: Waiting room
+
+    /// Whether picking and paying wait behind the session's waiting room: a
+    /// high-demand on-sale taking bookings, and the buyer not yet admitted.
+    /// The server refuses seats and checkout without the admission, on every
+    /// client, so the apps queue exactly as the web does.
+    public var inWaitingRoom: Bool {
+        guard let detail, detail.highDemand, detail.registrationOpen, !detail.soldOut, phase == .choosing else {
+            return false
+        }
+        switch waitingRoom {
+        case .admitted, .notRequired: return false
+        case .joining, .waiting, nil: return true
+        }
+    }
+
+    /// The admission to send with seats and checkout, while it lasts.
+    var admissionToken: String? {
+        guard case .admitted(let token, let expiresAt) = waitingRoom else { return nil }
+        if let expiresAt, expiresAt.isAtOrBefore(Date()) { return nil }
+        return token
+    }
+
+    /// Waits in the session's waiting room until admitted: enters it for a
+    /// socket URL, joins the line over the socket, and takes the room's
+    /// updates as they come. A dropped socket reconnects with the same ticket,
+    /// so the place is kept; cancelling the task (the screen going away)
+    /// closes the socket, and the place lapses on its own.
+    public func waitInLine() async {
+        var attempt = 0
+        while inWaitingRoom, !Task.isCancelled {
+            if waitingRoom == nil { waitingRoom = .joining }
+            do {
+                let entered = try await host.client.run(EnterWaitingRoomMutation(variables: .init(
+                    session: EntityRef(id: sessionId)
+                ))).enterWaitingRoom
+                if let url = entered.url.flatMap(URL.init(string:)) {
+                    let outcome = await waitOnWaitingRoomSocket(connectWaitingRoom(url), ticket: waitingRoomTicket) { status in
+                        show(status)
+                    }
+                    if outcome == .admitted { return }
+                    if outcome == .joined { attempt = 0 }
+                } else if entered.errors.isEmpty {
+                    waitingRoom = .notRequired
+                    return
+                }
+            } catch where error.isCancellation {
+                return
+            } catch {
+                // Offline for a moment: keep the place shown and try again.
+            }
+            // Back off a little longer each time, so a deploy that drops every
+            // socket is not every buyer reconnecting in the same second.
+            let delay = min(30.0, pow(2.0, Double(attempt))) * Double.random(in: 0.5...1.5)
+            attempt += 1
+            try? await Task.sleep(for: .seconds(delay))
+        }
+    }
+
+    /// Shows where the room says the buyer stands.
+    private func show(_ status: WaitingRoomStatusData) {
+        waitingRoomTicket = status.ticket ?? waitingRoomTicket
+        switch status.state {
+        case "admitted":
+            waitingRoom = .admitted(token: status.admissionToken, expiresAt: status.admissionExpiresAt)
+        case "waiting":
+            waitingRoom = .waiting(position: status.position ?? 1, estimatedWaitSeconds: status.estimatedWaitSeconds ?? 0)
+        default:
+            // Refused (the room busy): keep the place shown and try again.
+            break
+        }
+    }
+
+    /// When the buyer's turn ends, once admitted on a high-demand show — said
+    /// over the ticket picker, so the deadline is never a surprise at checkout.
+    public var admissionDeadline: Date? {
+        guard detail?.highDemand == true, phase == .choosing,
+              case .admitted(_, let expiresAt) = waitingRoom else { return nil }
+        return expiresAt
+    }
+
+    /// Whether the buyer was admitted and their turn has run out.
+    private var admissionLapsed: Bool {
+        guard case .admitted(_, let expiresAt) = waitingRoom, let expiresAt else { return false }
+        return expiresAt.isAtOrBefore(Date())
+    }
+
+    /// The admission ran out (the server refused it): back to the line.
+    private func rejoinIfAdmissionLapsed() {
+        guard admissionLapsed else { return }
+        waitingRoom = nil
+        waitingRoomTicket = nil
+    }
+
+    /// Re-prices the order once the picks settle; a bad code comes back here.
+    public func schedulePreview() {
+        previewTask?.cancel()
+        // A guest still being typed is quoted under a placeholder name, so
+        // the total re-prices as the party grows (`quoted`).
+        guard let detail, !joinsWaitlist, !detail.ticketTypes.isEmpty ? tickets.partySize > 0 : true,
+              let input = checkoutInput(taxCalculationId: nil, preview: true) else {
+            preview = nil
+            return
+        }
+        let credit = spendingCreditId
+        previewTask = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            do {
+                let result = try await host.client.run(PreviewSessionCheckoutQuery(variables: input)).previewCheckout
+                guard !Task.isCancelled else { return }
+                if let message = result.errors.combinedMessage {
+                    preview = nil
+                    error = message
+                } else {
+                    preview = result
+                    previewCreditId = credit
+                    error = nil
+                }
+            } catch {}
+        }
+    }
+
+    public func applyCodes() {
+        schedulePreview()
+    }
+
+    public func submit() async {
+        if joinsWaitlist {
+            await joinWaitlist()
+            return
+        }
+        // A single-use pass bought for this booking is spent by it: its
+        // "None remaining" would be noise, as on the web.
+        var boughtSingleUse = false
+        if let pass = buyingPass {
+            guard canSubmit, await buyPass(pass) else { return }
+            boughtSingleUse = pass.sessionCount == 1
+        }
+        // Only a quote priced the way this order pays: one for the card is
+        // no tax figure for a pass.
+        guard canSubmit, let detail, let input = checkoutInput(taxCalculationId: currentPreview?.taxCalculationId) else { return }
+        phase = .submitting
+        error = nil
+        let partySize = placesCount
+        let paymentLine = Self.paymentLine(
+            credit: creditOptions.first { $0.id == spendingCreditId },
+            places: partySize,
+            singleUse: boughtSingleUse,
+            amountDue: amountDue,
+            money: host.money
+        )
+        var refusedForPlaces = false
+        var refusedForAgeRuleOnly = false
+        // The order's confirmation code, from whichever answer carries it.
+        var code: String?
+        let outcome = await CheckoutRunner.run(
+            host: host,
+            publishableKey: detail.stripePublishableKey,
+            paidPurchase: paidPurchase,
+            testCard: testCard,
+            mint: SessionCheckoutMutation(variables: input),
+            mintPayload: { data in
+                code = data.checkout.purchase?.bookedConfirmationCode ?? code
+                return data.checkout
+            },
+            complete: { CompleteSessionPurchaseMutation(variables: .init(purchase: $0)) },
+            completePayload: { data in
+                code = data.completePurchase.purchase?.bookedConfirmationCode ?? code
+                return data.completePurchase
+            },
+            // The order holds the places now, for a full payment window; a
+            // checkout that fails before it exists keeps counting down.
+            onMinted: { placeHold.settle() },
+            // The places went before any charge: the hold ends the way a
+            // refused renewal does, and says so where Pay was — not as an
+            // error over the form.
+            onPlacesRefused: { left in
+                refusedForPlaces = true
+                if left == 0 { soldOutAtPay = true }
+                placeHold.refusedAtPay(placesLeft: left)
+            },
+            // Refused for the age rule: the same message, on the same row,
+            // rather than the server's sentence over the form.
+            onRefused: { errors in
+                guard errors.contains(where: Self.isAgeRuleError) else { return }
+                ageRuleAccepted = false
+                ageRuleInvalid = true
+                refusedForAgeRuleOnly = errors.allSatisfy(Self.isAgeRuleError)
+            }
+        )
+        switch outcome {
+        case .completed:
+            paidPurchase = nil
+            // `SetMyEmailMarketingConsent` is a `Me` write — a guest has none.
+            if !checksOutAsGuest, form.hasEmailMarketingBlock, form.emailMarketingConsent {
+                _ = try? await host.client.run(SetMyEmailMarketingConsentMutation(variables: .init(
+                    business: EntityRef(id: detail.businessId)
+                )))
+            }
+            bookedSeatLabels = heldSeatLabels
+            bookedSeatIds = heldSeatIds
+            bookedPartySpots = partySpots
+            bookedAttendee = attendee
+            bookedAdmissions = partySize
+            bookedPaymentLine = paymentLine
+            bookedConfirmationCode = code
+            phase = .booked
+        case .canceled:
+            phase = .choosing
+        case .paidButIncomplete(let purchase, let message):
+            paidPurchase = purchase
+            error = message
+            phase = .choosing
+        case .failed(let message):
+            error = refusedForPlaces || refusedForAgeRuleOnly ? nil : message
+            phase = .choosing
+            rejoinIfAdmissionLapsed()
+            // A seat can lapse or be lost while paying; show what's true now.
+            await loadSeats(seatedSections)
+        }
+        // The challenge token is single use: once a checkout minted with it
+        // didn't complete, the next attempt needs a fresh one.
+        if phase == .choosing, checksOutAsGuest { guest?.resetChallenge() }
+    }
+
+    /// The booked confirmation's payment line: the pass or membership and
+    /// what is left on it after this booking ("Drop-In Class · 2 remaining",
+    /// "None remaining" once spent, the name alone when it is unlimited or a
+    /// single-use pass bought for this booking), else the amount the card
+    /// paid; nil when nothing was owed.
+    nonisolated static func paymentLine(
+        credit: BookingCreditOption?,
+        places: Int,
+        singleUse: Bool,
+        amountDue: Int,
+        money: (Int) -> String
+    ) -> String? {
+        if let credit {
+            let remaining = credit.creditsRemaining.map { max(0, $0 - credit.credits(for: places)) }
+            let left: String? = singleUse ? nil : remaining.map {
+                $0 == 0 ? L10n.string("booking.paid.noneRemaining") : L10n.string("booking.paid.remaining \($0)")
+            }
+            return [credit.name, left].compactMap { $0 }.joined(separator: " · ")
+        }
+        return amountDue > 0 ? money(amountDue) : nil
+    }
+
+    /// Buys `pass` as its own order — the web's buy-a-pass chain — then puts
+    /// this booking on the credit it minted, read back from the session's
+    /// payment options. False when the pass didn't land; the booking is then
+    /// left alone. A pass bought whose booking then fails stays the buyer's,
+    /// picked as the way to pay, as on the web.
+    private func buyPass(_ pass: BuyablePass) async -> Bool {
+        phase = .submitting
+        error = nil
+        let before = Set(detail?.creditOptions.map(\.id) ?? [])
+        let quoted = passQuoteId == pass.id ? passQuote?.taxCalculationId : nil
+        let outcome = await CheckoutRunner.run(
+            host: host,
+            publishableKey: pass.stripePublishableKey,
+            paidPurchase: paidPassPurchase,
+            testCard: testCard,
+            mint: ProductCheckoutMutation(variables: CheckoutInput(
+                items: [CheckoutItemInput(product: ProductItemInput(id: pass.id))],
+                taxCalculationId: quoted
+            )),
+            mintPayload: \.checkout,
+            complete: { CompleteSessionPurchaseMutation(variables: .init(purchase: $0)) },
+            completePayload: \.completePurchase
+        )
+        switch outcome {
+        case .completed:
+            paidPassPurchase = nil
+        case .canceled:
+            phase = .choosing
+            return false
+        case .paidButIncomplete(let purchase, let message):
+            paidPassPurchase = purchase
+            error = message
+            phase = .choosing
+            return false
+        case .failed(let message):
+            error = message
+            phase = .choosing
+            return false
+        }
+        // The pass is the buyer's now: read it back as a credit to spend.
+        await load()
+        let bought = creditOptions.first { $0.productId == pass.id && !before.contains($0.id) }
+            ?? creditOptions.first { $0.productId == pass.id }
+        buyPassId = nil
+        phase = .choosing
+        guard let bought else {
+            error = L10n.string("booking.buyPass.bookWithIt")
+            return false
+        }
+        creditId = bought.id
+        return true
+    }
+
+    /// How long to wait before asking again for a pass quote that failed, one
+    /// entry per retry: the web's `QUOTE_RETRY_DELAYS_MS` (SessionSheetModel.ts).
+    static let passQuoteRetryDelays: [Duration] = [.seconds(1), .seconds(3), .seconds(8)]
+
+    /// Prices the pass to buy, tax in, as the product checkout will. A request
+    /// that fails is asked for again on ``passQuoteRetryDelays`` while the same
+    /// pass stays picked: a newer pick cancels this task, and picking the same
+    /// pass again does nothing (`buyPassId`'s `didSet`), so without it one
+    /// dropped request left the untaxed list price on Pay.
+    private func schedulePassQuote() {
+        passQuoteTask?.cancel()
+        guard let pass = buyingPass else {
+            passQuote = nil
+            passQuoteId = nil
+            return
+        }
+        passQuoteTask = Task {
+            for attempt in 0...Self.passQuoteRetryDelays.count {
+                do {
+                    let result = try await host.client.run(PreviewProductCheckoutQuery(variables: CheckoutInput(
+                        items: [CheckoutItemInput(product: ProductItemInput(id: pass.id))]
+                    ))).previewCheckout
+                    guard !Task.isCancelled else { return }
+                    if let message = result.errors.combinedMessage {
+                        passQuote = nil
+                        error = message
+                    } else {
+                        passQuote = result
+                        passQuoteId = pass.id
+                        error = nil
+                    }
+                    return
+                } catch {
+                    // The pass's own price stands until a quote lands; the
+                    // checkout still charges the taxed total.
+                }
+                guard attempt < Self.passQuoteRetryDelays.count else { return }
+                do {
+                    try await Task.sleep(for: Self.passQuoteRetryDelays[attempt])
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, buyPassId == pass.id else { return }
+            }
+        }
+    }
+
+    /// Joins the waitlist. Nothing is charged now: a pass or membership the
+    /// buyer picks is recorded as how they mean to pay, and a card place is
+    /// offered and paid for when it opens (the apps don't capture a card for
+    /// automatic promotion).
+    private func joinWaitlist() async {
+        guard canSubmit, let detail else { return }
+        phase = .submitting
+        error = nil
+        let credit = creditOptions.first { $0.id == creditId }
+        do {
+            let result = try await host.client.run(JoinBookingWaitlistMutation(variables: .init(
+                session: EntityRef(id: sessionId),
+                participant: participantInput,
+                admissions: max(1, tickets.partySize),
+                intendedPaymentMethod: credit.map { $0.kind == .pass ? "pass" : "membership" },
+                buyer: checksOutAsGuest ? guest?.input : nil,
+                formData: form.formData
+            ))).joinBookingWaitlist
+            if let message = result.errors.combinedMessage {
+                error = message
+                phase = .choosing
+                if checksOutAsGuest { guest?.resetChallenge() }
+                return
+            }
+            bookedAdmissions = max(1, tickets.partySize)
+            phase = .waitlisted(position: detail.showsWaitlistPosition ? result.booking?.waitlistPosition : nil)
+        } catch {
+            self.error = error.userFacingMessage
+            phase = .choosing
+        }
+    }
+}
+
+/// Reads the waiting room's admission for a hold sent from outside the model.
+@MainActor
+private final class AdmissionTokenBox {
+    var read: () -> String? = { nil }
+}
+
+/// Where the buyer stands in a session's waiting room.
+public enum WaitingRoomPlace: Equatable, Sendable {
+    case joining
+    /// 1 is next.
+    case waiting(position: Int, estimatedWaitSeconds: Int)
+    case admitted(token: String?, expiresAt: Date?)
+    /// The session sells without a room.
+    case notRequired
+}
+
+extension SeatLayout {
+    static func bounds(of seats: [Seat]) -> (minX: Double, minY: Double, maxX: Double, maxY: Double)? {
+        SeatLayout(seats: seats).bounds
+    }
+
+    init(seats: [Seat]) {
+        self.seats = seats
+    }
+}
+
+extension BookableSession {
+    /// The ticket picker's order-wide stop: the activity's per-order limit,
+    /// or what the viewer may still add under a high-demand on-sale's
+    /// per-buyer limit, whichever is smaller. Checkout refuses past either,
+    /// so the steppers stop where the refusal would start. Nil when neither
+    /// applies.
+    public static func ticketLimit(perOrder: Int?, viewerRemaining: Int?) -> Int? {
+        switch (perOrder, viewerRemaining) {
+        case let (order?, remaining?): min(order, max(0, remaining))
+        case let (order?, nil): order
+        case let (nil, remaining?): max(0, remaining)
+        case (nil, nil): nil
+        }
+    }
+}
+
+/// A pass the session's checkout offers to buy and book with at once — the
+/// web's "Buy a pass" (`BuyPassPaymentOption`): bought first, as its own
+/// order, then spent on this booking.
+public struct BuyablePass: Identifiable, Sendable, Hashable {
+    public let id: ID
+    public let name: String
+    public let price: Int
+    public let effectivePrice: Int
+    /// Credits it holds; nil for an unlimited pass.
+    public let sessionCount: Int?
+    /// What one place costs on it.
+    public let creditCost: Int
+    /// A first-purchase-only offer.
+    public let introOffer: Bool
+    /// The business-mode key its checkout confirms with.
+    public let stripePublishableKey: String?
+    /// Its artwork — the face of its wallet card — or nil for the brand's card.
+    public let imageURL: URL?
+    public let imageThumbHash: String?
+    /// How long it stays usable once bought; nil when it never expires. An
+    /// unlimited pass always has one.
+    public let expiration: ProductExpiration?
+
+    public init(
+        id: ID, name: String, price: Int, effectivePrice: Int, sessionCount: Int?, creditCost: Int,
+        introOffer: Bool, stripePublishableKey: String?, imageURL: URL? = nil, imageThumbHash: String? = nil,
+        expiration: ProductExpiration? = nil
+    ) {
+        self.expiration = expiration
+        self.imageURL = imageURL
+        self.imageThumbHash = imageThumbHash
+        self.id = id
+        self.name = name
+        self.price = price
+        self.effectivePrice = effectivePrice
+        self.sessionCount = sessionCount
+        self.creditCost = creditCost
+        self.introOffer = introOffer
+        self.stripePublishableKey = stripePublishableKey
+    }
+
+    /// What it holds, in the business's words: "10 classes", or "Unlimited
+    /// classes" for an unlimited pass (no count).
+    func allowance(_ vocabulary: BusinessVocabulary) -> String {
+        sessionCount.map(vocabulary.productSessionCount) ?? vocabulary.productUnlimitedSessions
+    }
+
+    /// What it holds and for how long, as the price board's line says it:
+    /// "Unlimited classes · Use within 30 days", "10 classes · Use by Mar 1",
+    /// or just "10 classes" for a pass that never expires. A "Use by" date
+    /// reads on the business's calendar (`timeZone`).
+    func summary(_ vocabulary: BusinessVocabulary, timeZone: TimeZone, now: Date = .now) -> String {
+        [allowance(vocabulary), expiration?.validity(timeZone: timeZone, now: now)]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    /// What one session costs on it, for a pack of two or more; nil otherwise
+    /// — an unlimited pass has no per-session price.
+    public var perSessionPrice: Int? {
+        guard let count = sessionCount, count > 1 else { return nil }
+        return Int((Double(effectivePrice) / Double(count)).rounded())
+    }
+
+    /// The pass to tag "Best value": the lowest price per session among the
+    /// packs that aren't intro offers — a one-off or an intro offer would win
+    /// by design — and only when there is a real difference to point at. The
+    /// web's `buyPassCardItems` rule.
+    static func bestValueId(in passes: [BuyablePass]) -> ID? {
+        let packs = passes.filter { !$0.introOffer }.compactMap { pass in pass.perSessionPrice.map { (pass.id, $0) } }
+        guard packs.count > 1, Set(packs.map(\.1)).count > 1 else { return nil }
+        return packs.min { $0.1 < $1.1 }?.0
+    }
+
+    /// Whether it holds enough for `units` places. An unlimited pass covers
+    /// its holder's own place only, never a guest's: a party of one.
+    public func covers(units: Int) -> Bool {
+        sessionCount.map { $0 >= creditCost * max(1, units) } ?? (max(1, units) <= 1)
+    }
+
+    /// The passes the answer offers, intro offers first and otherwise in
+    /// the server's order.
+    static func offered(in options: [SessionBookingQuery.SessionData.PaymentResolution.Option]) -> [BuyablePass] {
+        guard let option = options.first(where: { $0.typename == "BuyPassPaymentOption" }) else { return [] }
+        let costs = Dictionary((option.passCreditCosts ?? []).map { ($0.passId, $0.creditCost) }, uniquingKeysWith: { first, _ in first })
+        let passes = (option.passes ?? []).map { pass in
+            BuyablePass(
+                id: pass.id,
+                name: pass.name?.nilIfBlank ?? L10n.string("booking.payment.credit"),
+                price: pass.price,
+                effectivePrice: pass.effectivePrice ?? pass.price,
+                sessionCount: pass.sessionCount,
+                creditCost: max(1, costs[pass.id] ?? 1),
+                introOffer: pass.purchaseRules?.introOffer ?? false,
+                stripePublishableKey: pass.stripePublishableKey,
+                imageURL: pass.featuredImage?.url.flatMap(URL.init(string:)),
+                imageThumbHash: pass.featuredImage?.thumbhash,
+                expiration: pass.expiration
+            )
+        }
+        return passes.filter(\.introOffer) + passes.filter { !$0.introOffer }
+    }
+}

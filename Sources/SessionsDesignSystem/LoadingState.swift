@@ -1,0 +1,228 @@
+import SwiftUI
+
+public enum LoadStatus<Value>: Sendable where Value: Sendable {
+    case idle
+    case loading
+    case loaded(Value)
+    case failed(String)
+
+    /// Nothing loaded and nothing in flight — a model that was never loaded,
+    /// or whose load was cancelled because its view left the hierarchy (see
+    /// `Error.isCancellation`). A screen's `.task` loads when this is true.
+    public var needsLoad: Bool {
+        if case .idle = self { return true }
+        return false
+    }
+
+    /// `preview` while nothing has arrived yet (idle or loading), nil once the
+    /// value or a failure has. What a list row knew about a screen draws only
+    /// until the screen's own answer — fresh or kept — is in: a model keeps
+    /// the row's preview beside its status, never as a stand-in `.loaded`,
+    /// which every action and intent reads as real.
+    public func previewing<Preview>(_ preview: Preview?) -> Preview? {
+        switch self {
+        case .idle, .loading: preview
+        case .loaded, .failed: nil
+        }
+    }
+}
+
+/// Switches a screen between its skeleton, its content, its empty state and
+/// its error state.
+///
+/// Pass a `skeleton` built from the loaded screen's own layout — the same
+/// sections, the same rows, fed placeholder data and drawn with `.skeleton()`
+/// — so the swap to content moves nothing. The error state fills the same
+/// frame the content would, so a failure never collapses the screen. When
+/// the status is `.idle` — a load cancelled by a tab or carousel change — it
+/// calls `retry` to load again, so pass one.
+public struct LoadingView<Value: Sendable, Content: View, Empty: View, Skeleton: View>: View {
+    private let status: LoadStatus<Value>
+    private let isEmpty: (Value) -> Bool
+    private let content: (Value) -> Content
+    private let empty: () -> Empty
+    private let skeleton: () -> Skeleton
+    private let retry: (@MainActor () -> Void)?
+
+    public init(
+        _ status: LoadStatus<Value>,
+        isEmpty: @escaping (Value) -> Bool = { _ in false },
+        retry: (@MainActor () -> Void)? = nil,
+        @ViewBuilder content: @escaping (Value) -> Content,
+        @ViewBuilder empty: @escaping () -> Empty,
+        @ViewBuilder skeleton: @escaping () -> Skeleton
+    ) {
+        self.status = status
+        self.isEmpty = isEmpty
+        self.retry = retry
+        self.content = content
+        self.empty = empty
+        self.skeleton = skeleton
+    }
+
+    public var body: some View {
+        ZStack {
+            switch status {
+            case .idle, .loading:
+                skeleton()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
+            case .loaded(let value):
+                Group {
+                    if isEmpty(value) { empty() } else { content(value) }
+                }
+                .transition(.opacity)
+            case .failed:
+                // The raw error is deliberately not surfaced — models stash
+                // technical detail in `.failed(message)`; people get a
+                // friendly, recoverable state in the content's footprint.
+                SessionsErrorState(retry: retry)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+            }
+        }
+        .animation(SessionsMotion.swap, value: phase)
+        // A load cancelled because its view left the hierarchy goes back to
+        // `.idle` (see `Error.isCancellation`); when the view returns, run it
+        // again rather than leaving the skeleton up. A model that is already
+        // loading, loaded or failed is left alone, so this never doubles a
+        // load the screen started itself.
+        .task(id: isIdle) {
+            if isIdle { retry?() }
+        }
+    }
+
+    private var isIdle: Bool {
+        if case .idle = status { return true }
+        return false
+    }
+
+    private var phase: Int {
+        switch status {
+        case .idle, .loading: return 0
+        case .loaded: return 1
+        case .failed: return 2
+        }
+    }
+}
+
+public extension LoadingView where Skeleton == SkeletonList {
+    /// The generic-list fallback. Prefer the `skeleton:` initializer with the
+    /// screen's own shape; this exists so older call sites keep compiling.
+    init(
+        _ status: LoadStatus<Value>,
+        isEmpty: @escaping (Value) -> Bool = { _ in false },
+        retry: (@MainActor () -> Void)? = nil,
+        @ViewBuilder content: @escaping (Value) -> Content,
+        @ViewBuilder empty: @escaping () -> Empty
+    ) {
+        self.init(status, isEmpty: isEmpty, retry: retry, content: content, empty: empty) {
+            SkeletonList()
+        }
+    }
+}
+
+/// The designed "couldn't load" state: an icon, a friendly title and line, and
+/// a Try again button when the screen can retry. Copy is localized in the
+/// design system, so every app says the same thing.
+public struct SessionsErrorState: View {
+    private let title: LocalizedStringKey?
+    private let message: LocalizedStringKey?
+    private let retry: (@MainActor () -> Void)?
+
+    /// Leave `title` and `message` nil for the standard load-failure copy.
+    public init(
+        title: LocalizedStringKey? = nil,
+        message: LocalizedStringKey? = nil,
+        retry: (@MainActor () -> Void)? = nil
+    ) {
+        self.title = title
+        self.message = message
+        self.retry = retry
+    }
+
+    public var body: some View {
+        ContentUnavailableView {
+            Label {
+                if let title { Text(title) } else { Text("loadError.title", bundle: .module) }
+            } icon: {
+                Image(systemName: "wifi.exclamationmark")
+            }
+        } description: {
+            if let message { Text(message) } else { Text("loadError.message", bundle: .module) }
+        } actions: {
+            if let retry {
+                Button {
+                    retry()
+                } label: {
+                    Text("loadError.retry", bundle: .module)
+                }
+                .buttonStyle(.sessions(.primary, fullWidth: false))
+            }
+        }
+    }
+}
+
+/// The designed empty state for a list, card or screen. Copy follows the
+/// empty-state rules: say what is missing and what to do, no "yet", no
+/// terminal punctuation.
+public struct SessionsEmptyState<Actions: View>: View {
+    private let title: String
+    private let message: String?
+    private let systemImage: String
+    private let compact: Bool
+    private let actions: Actions
+
+    /// `compact` draws the state inside a card in a list (left-aligned with
+    /// the rows it replaces) instead of filling the screen.
+    public init(
+        _ title: String,
+        message: String? = nil,
+        systemImage: String,
+        compact: Bool = false,
+        @ViewBuilder actions: () -> Actions
+    ) {
+        self.title = title
+        self.message = message
+        self.systemImage = systemImage
+        self.compact = compact
+        self.actions = actions()
+    }
+
+    public var body: some View {
+        if compact {
+            HStack(alignment: .top, spacing: SessionsSpacing.md) {
+                Image(systemName: systemImage)
+                    .font(.title3)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                    Text(title).font(SessionsTypography.rowTitle)
+                    if let message {
+                        Text(message)
+                            .font(SessionsTypography.rowSubtitle)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                    actions
+                }
+                Spacer(minLength: 0)
+            }
+            .sessionsCardSurface()
+            .accessibilityElement(children: .combine)
+        } else {
+            ContentUnavailableView {
+                Label(title, systemImage: systemImage)
+            } description: {
+                if let message { Text(message) }
+            } actions: {
+                actions
+            }
+        }
+    }
+}
+
+public extension SessionsEmptyState where Actions == EmptyView {
+    init(_ title: String, message: String? = nil, systemImage: String, compact: Bool = false) {
+        self.init(title, message: message, systemImage: systemImage, compact: compact) { EmptyView() }
+    }
+}

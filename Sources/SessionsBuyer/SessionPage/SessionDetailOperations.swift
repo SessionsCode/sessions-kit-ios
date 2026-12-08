@@ -1,0 +1,486 @@
+#if canImport(UIKit)
+import Foundation
+import SessionsAccount
+import SessionsGraphQL
+import SessionsModels
+import SessionsVerticals
+
+/// Fetches the public-facing detail for a single `Session`, keyed by
+/// id on the per-handle endpoint. Mirrors what the `go/@{handle}` web page
+/// renders for an unauthenticated visitor, plus `myBooking` and
+/// `paymentResolution` when the caller is signed in.
+struct PublicSessionDetailsQuery: CachedGraphQLOperation {
+    static let operationName = "PublicSessionDetails"
+    static let document = """
+    query PublicSessionDetails($id: ID!) {
+      session(id: $id) {
+        id
+        name
+        status
+        startAt
+        endAt
+        cost: price
+        # The admission bands on sale, for the price row's "From $25" — per
+        # place, so a group package (several places a unit) sits out.
+        prices { selection onSale amount effectiveAmount quantityStep }
+        url { go }
+        registrationCount
+        waitlistCount
+        availability
+        # The trailer link rides in here, merged with the activity's.
+        metadata { name values }
+        # Who performs on this date: its own lineup, else the activity's.
+        lineup {
+          presentation
+          sets { id headliner artists { id name image { url thumbhash } metadata { name values } } }
+        }
+        # The status card's "Free cancellation closes" row.
+        freeCancellationUntil
+        calendar { url googleUrl }
+        # The card a messaging app shows for its link: the Share sheet's preview.
+        linkPreviewImage
+        # A league fixture leads its page with the match (`SessionFixtureCover`).
+        match { homeCompetitor { id } awayCompetitor { id } }
+        registration { waitlist { enabled } }
+        activity {
+          id
+          name
+          type
+          isRecurring
+          url { go }
+          showtimeCount
+          description
+          # The class photo that leads its page, as on the web.
+          coverImage { url(width: 900) thumbhash }
+          price
+          individualRegistrationPriceTiers { priceCents }
+          # The door age rule: a minimum age checked against photo ID.
+          registration { restrictions { age { minimumAge checkedAtDoor } } }
+          business { id taxAddedAtCheckout localization { currency timezone } }
+        }
+        location {
+          id
+          name
+          address
+          latitude
+          longitude
+        }
+        staff {
+          id
+          role
+          staffMember {
+            id
+            name { full }
+            initials
+            pronouns
+            bio
+            profileImage { url(width: 96) thumbhash }
+            sessions(starting: { upcoming: true }, first: 5) {
+              nodes {
+                id
+                name
+                startAt
+                endAt
+                activity { id name }
+              }
+            }
+          }
+        }
+        myBooking {
+          id
+          admissions
+          status
+          waitlistPosition
+          offeredAt
+          confirmationCode
+          createdAt
+          url { go }
+          cancellationPreview {
+            refundAmount
+            penaltyAmount
+            billedFeeAmount
+            forfeitedCredits
+            withinWindow
+            restoredCredits
+            refundBreakdown { amount source }
+          }
+          # What paid for the place, for the money row in place of the list
+          # price: the pass or membership a line was settled with, and every
+          # order's money, what it still owes and what came back.
+          items { id fundedBy { id kind product { id name } } }
+          # The receipt the booked page opens beside what was paid.
+          purchase {
+            id
+            status
+            total
+            balanceDue
+            fundings { id source amount }
+            refunds { id amount }
+            receipt { url }
+          }
+          laterPurchases {
+            id
+            status
+            total
+            balanceDue
+            fundings { id source amount }
+            refunds { id amount }
+            receipt { url }
+          }
+        }
+        myWaitlistBooking {
+          id
+          admissions
+          status
+          waitlistPosition
+          offeredAt
+          confirmationCode
+          createdAt
+          url { go }
+          cancellationPreview {
+            refundAmount
+            penaltyAmount
+            billedFeeAmount
+            forfeitedCredits
+            withinWindow
+            restoredCredits
+            refundBreakdown { amount source }
+          }
+          items { id fundedBy { id kind } }
+          purchase { id total }
+        }
+        paymentResolution {
+          covered
+          cost: price
+          options {
+            __typename
+            ... on MembershipPaymentOption {
+              entitlement {
+                id
+                creditsRemaining
+              }
+              membership {
+                id
+                name
+                sessionCount
+              }
+            }
+            ... on MembershipGuestPassPaymentOption {
+              entitlement {
+                id
+                guestCreditsRemaining
+              }
+              membership {
+                id
+                name
+              }
+            }
+            ... on PassPaymentOption {
+              entitlement {
+                id
+                creditsRemaining
+              }
+              pass {
+                id
+                name
+                sessionCount
+              }
+            }
+            ... on CardPaymentOption {
+              stripePublishableKey
+            }
+          }
+        }
+      }
+    }
+    """
+
+    struct Variables: Encodable, Sendable {
+        let id: String
+    }
+
+    struct Data: Decodable, Sendable {
+        struct Session: Decodable, Sendable {
+            struct Activity: Decodable, Sendable {
+                struct Tier: Decodable, Sendable { let priceCents: Int }
+                /// The age requirement's door check, for the door age rule.
+                struct Registration: Decodable, Sendable {
+                    struct Restrictions: Decodable, Sendable {
+                        struct Age: Decodable, Sendable {
+                            let minimumAge: Int?
+                            /// Optional so an answer without it still decodes.
+                            let checkedAtDoor: Bool?
+                        }
+                        let age: Age?
+                    }
+                    let restrictions: Restrictions?
+                }
+                struct Business: Decodable, Sendable {
+                    struct Localization: Decodable, Sendable { let currency: String; let timezone: String? }
+                    let taxAddedAtCheckout: Bool
+                    let localization: Localization?
+                }
+                struct ActivityURL: Decodable, Sendable { let go: String? }
+                struct CoverImage: Decodable, Sendable { let url: String?; let thumbhash: String? }
+                let id: ID
+                let name: String
+                /// Optional so an answer without them still decodes: what
+                /// the links group offers.
+                let type: String?
+                let isRecurring: Bool?
+                let url: ActivityURL?
+                let showtimeCount: Int?
+                let description: String?
+                /// Optional so an answer without it still decodes.
+                let coverImage: CoverImage?
+                let price: Int?
+                let individualRegistrationPriceTiers: [Tier]?
+                let business: Business?
+                /// Optional so an answer without it still decodes.
+                let registration: Registration?
+            }
+            struct Price: Decodable, Sendable {
+                let selection: String
+                let onSale: Bool
+                let amount: Int
+                let effectiveAmount: Int
+                /// How many are bought at a time; absent on an older selection.
+                let quantityStep: Int?
+            }
+            struct Location: Decodable, Sendable {
+                let id: ID
+                let name: String
+                let address: String
+                let latitude: Double?
+                let longitude: Double?
+            }
+            struct Staff: Decodable, Sendable {
+                struct Member: Decodable, Sendable {
+                    struct ProfileImage: Decodable, Sendable {
+                        let url: String?
+                        let thumbhash: String?
+                    }
+                    struct StaffSession: Decodable, Sendable {
+                        struct Activity: Decodable, Sendable {
+                            let id: ID
+                            let name: String
+                        }
+                        let id: ID
+                        let name: String?
+                        let startAt: DateTime?
+                        let endAt: DateTime?
+                        let activity: Activity?
+                    }
+                    let id: ID
+                    let name: PersonNameData
+                    let initials: String?
+                    let pronouns: String?
+                    let bio: String?
+                    let profileImage: ProfileImage?
+                    let sessions: GraphQLConnection<StaffSession>
+                }
+                let id: ID
+                let role: String
+                let staffMember: Member
+            }
+            struct MyBooking: Decodable, Sendable {
+                let id: ID
+                let admissions: Int?
+                let status: String
+                let waitlistPosition: Int?
+                let offeredAt: DateTime?
+                /// Optional so an answer without it still decodes.
+                var confirmationCode: String? = nil
+                let createdAt: DateTime?
+                let url: URLResource?
+                let cancellationPreview: CancellationPreviewData?
+                let items: [BookingItem]
+                let purchase: Purchase?
+                /// Places a party added and paid for later; absent on the waitlist booking.
+                var laterPurchases: [Purchase]? = nil
+
+                struct CancellationPreviewData: Decodable, Sendable {
+                    struct Refund: Decodable, Sendable { let amount: Int; let source: String }
+                    let refundAmount: Int
+                    let penaltyAmount: Int
+                    let billedFeeAmount: Int
+                    let forfeitedCredits: Int
+                    let withinWindow: Bool
+                    let restoredCredits: Int
+                    let refundBreakdown: [Refund]
+                }
+                struct BookingItem: Decodable, Sendable {
+                    struct FundedBy: Decodable, Sendable {
+                        struct Product: Decodable, Sendable { let name: String? }
+                        let id: ID
+                        let kind: String
+                        /// Optional: the waitlist booking doesn't ask.
+                        var product: Product? = nil
+                    }
+                    let id: ID
+                    let fundedBy: FundedBy?
+                }
+                /// The money fields are optional: the waitlist booking asks
+                /// only for the total.
+                struct Purchase: Decodable, Sendable {
+                    struct Funding: Decodable, Sendable { let source: String; let amount: Int }
+                    struct Refund: Decodable, Sendable { let amount: Int }
+                    let id: ID
+                    let total: Int
+                    var balanceDue: Int? = nil
+                    var fundings: [Funding]? = nil
+                    var refunds: [Refund]? = nil
+                    var status: String? = nil
+                    var receipt: Receipt? = nil
+                    struct Receipt: Decodable, Sendable { let url: String }
+                }
+            }
+            /// The session's league fixture, when it is one: both sides drawn.
+            struct Match: Decodable, Sendable {
+                struct Competitor: Decodable, Sendable { let id: ID }
+                let homeCompetitor: Competitor?
+                let awayCompetitor: Competitor?
+
+                var isTwoSided: Bool { homeCompetitor != nil && awayCompetitor != nil }
+            }
+
+            struct Calendar: Decodable, Sendable {
+                let url: String?
+                let googleUrl: String?
+            }
+            struct Registration: Decodable, Sendable {
+                struct Waitlist: Decodable, Sendable { let enabled: Bool }
+                let waitlist: Waitlist
+            }
+            struct PaymentResolution: Decodable, Sendable {
+                let covered: Bool
+                let cost: Int
+                let options: [PaymentOptionData]
+            }
+            let id: ID
+            let name: String?
+            let status: String
+            let startAt: DateTime?
+            let endAt: DateTime?
+            let cost: Int
+            let prices: [Price]?
+            let url: URLResource
+            let registrationCount: Int
+            let waitlistCount: Int
+            let activity: Activity?
+            let location: Location?
+            let staff: [Staff]
+            /// Until when cancelling is free; nil when the policy has no window.
+            var freeCancellationUntil: DateTime? = nil
+            let myBooking: MyBooking?
+            /// A queued or offered place, which `myBooking` leaves out.
+            let myWaitlistBooking: MyBooking?
+            let paymentResolution: PaymentResolution?
+            let availability: String?
+            let metadata: [Lineup.Artist.MetadataEntry]?
+            let lineup: Lineup?
+            let calendar: Calendar?
+            let linkPreviewImage: String?
+            let match: Match?
+            let registration: Registration
+        }
+        let session: Session?
+    }
+
+    let variables: Variables
+}
+
+/// Accepts an offered place. Re-enters checkout for whatever is owed, so the
+/// result is a `CheckoutResult` exactly as `checkout`'s is — the existing
+/// waitlisted booking is confirmed rather than a second one inserted beside it.
+///
+/// The operation name is frozen at `AcceptWaitlistOffer`: `acceptBookingOffer`
+/// mints a PaymentIntent, so the name has to stay in `CHECKOUT_OPERATION_NAMES`.
+struct AcceptWaitlistOfferMutation: GraphQLOperation {
+    static let operationName = "AcceptWaitlistOffer"
+    static let document = """
+    mutation AcceptWaitlistOffer($booking: ID!, $ageRuleAccepted: Boolean) {
+      acceptBookingOffer(booking: $booking, ageRuleAccepted: $ageRuleAccepted) {
+        purchase {
+          id
+          status
+          bookings { id status waitlistPosition }
+        }
+        checkoutSession { clientSecret paymentId stripeAccountId }
+        errors { field message }
+      }
+    }
+    """
+
+    struct Variables: Encodable, Sendable {
+        let booking: ID
+        /// The buyer's confirmation of the door age rule, when the session has one.
+        let ageRuleAccepted: Bool?
+    }
+
+    struct Data: Decodable, Sendable {
+        let acceptBookingOffer: CheckoutResultData
+    }
+
+    let variables: Variables
+}
+
+struct PaymentOptionData: Decodable, Sendable {
+    enum Kind: String, Decodable, Sendable {
+        case membership = "MembershipPaymentOption"
+        case membershipGuestPass = "MembershipGuestPassPaymentOption"
+        case pass = "PassPaymentOption"
+        case giftCard = "GiftCardPaymentOption"
+        case buyPass = "BuyPassPaymentOption"
+        case card = "CardPaymentOption"
+    }
+
+    /// The commerce twin of the option's legacy `purchase`: the same pass or
+    /// membership stated as something the participant owns and can spend, which
+    /// is what `checkout` settles a line with. Null when no twin exists, in
+    /// which case the option is not offered natively.
+    struct Entitlement: Decodable, Sendable {
+        let id: ID
+        let creditsRemaining: Int?
+        let guestCreditsRemaining: Int?
+    }
+
+    struct Product: Decodable, Sendable {
+        let id: ID
+        let name: String?
+        let sessionCount: Int?
+    }
+
+    let typename: Kind
+    let entitlement: Entitlement?
+    let membership: Product?
+    let pass: Product?
+    /// Set on `CardPaymentOption` only: the business-mode key a checkout for
+    /// this session confirms with.
+    let stripePublishableKey: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case typename = "__typename"
+        case entitlement
+        case membership
+        case pass
+        case stripePublishableKey
+    }
+}
+
+
+/// Decoded wrapper for the `ResourceUrl` object returned on `session.url`.
+/// Only the public `go` URL is needed for the Safari fallback; the
+/// `business` (admin) URL is intentionally ignored on the consumer surface.
+struct URLResource: Decodable, Sendable {
+    let go: String
+}
+
+
+/// `PersonName` — a staff member's or user's name. Only `full` is public, and
+/// only `full` is ever rendered natively.
+/// `PersonName { full }` — only `full` is public.
+public struct PersonNameData: Decodable, Sendable, Hashable {
+    public let full: String
+}
+#endif

@@ -1,0 +1,1108 @@
+import SwiftUI
+import SessionsDesignSystem
+import SessionsModels
+
+/// What a session's detail page shows, whichever app loaded it.
+public struct SessionDetailContent: Sendable, Hashable {
+    /// The way from this one date to the rest of them: "All performances" of
+    /// a show, "All dates" of a class that repeats.
+    public struct DatesLink: Sendable, Hashable {
+        public enum Kind: Sendable, Hashable {
+            case performances
+            case dates
+        }
+
+        public let kind: Kind
+        public let activityId: ID
+        /// The show or class, named for VoiceOver's out-of-context reading.
+        public let activityName: String
+        /// The business, whose showtimes hold the show's run.
+        public let handle: String
+        /// The activity's own page: where a date list ends up with nothing nearer.
+        public let url: URL?
+
+        /// Which link a session offers, if any — the web's `MoreLinks`: a
+        /// performance always has a run to show; a class only when it
+        /// repeats and has a page to go to.
+        public init?(
+            activityId: ID?,
+            activityName: String?,
+            type: String?,
+            isRecurring: Bool?,
+            url: URL?,
+            handle: String,
+            showtimeCount: Int? = nil
+        ) {
+            guard let activityId, let activityName else { return nil }
+            if type != nil, BusinessVocabulary.activitySaysTickets(type: type) {
+                // A one-off has no other nights to go to.
+                if let showtimeCount, showtimeCount <= 1 { return nil }
+                kind = .performances
+            } else if isRecurring == true, url != nil {
+                kind = .dates
+            } else {
+                return nil
+            }
+            self.activityId = activityId
+            self.activityName = activityName
+            self.url = url
+            self.handle = handle
+        }
+    }
+
+    public struct Instructor: Identifiable, Sendable, Hashable {
+        public let id: ID
+        public let name: String
+        public let photoURL: URL?
+        public let photoThumbHash: String?
+        public let pronouns: String?
+        /// The assignment's `role` as the wire says it ("instructor",
+        /// "instructor.lead", "host"…), for the chip's role line.
+        public let role: String?
+
+        public init(id: ID, name: String, photoURL: URL?, photoThumbHash: String?, pronouns: String? = nil, role: String? = nil) {
+            self.id = id
+            self.name = name
+            self.photoURL = photoURL
+            self.photoThumbHash = photoThumbHash
+            self.pronouns = pronouns
+            self.role = role
+        }
+
+        public var preview: StaffPreview {
+            StaffPreview(id: id, name: name, photoURL: photoURL, photoThumbHash: photoThumbHash)
+        }
+    }
+
+    public let id: ID
+    public let title: String
+    public let startAt: Date?
+    public let endAt: Date?
+    /// A one-off's own date line (`EventDateLine`), in place of the long form.
+    public let eventDateLine: String?
+    /// The price row ("$28", "From $25", "Included"), or nil for a free or
+    /// unpriced session — `SessionPrice`, the web's `sessionPriceRow`.
+    public let price: SessionPrice?
+    /// `Session.availability`: open, fewLeft, lastSpot or soldOut.
+    public let availability: String?
+    public let waitlistEnabled: Bool
+    public let description: String?
+    public let locationName: String?
+    public let locationAddress: String?
+    public let latitude: Double?
+    public let longitude: Double?
+    public let instructors: [Instructor]
+    /// Who performs on this date: the session's own lineup, else its
+    /// activity's. Nil when nothing is billed.
+    public let lineup: Lineup?
+    /// The `sessions.trailer` link, as a tile.
+    public let trailer: VideoLink?
+    /// The door age rule (the activity's age checked at the door), among the first facts.
+    public let admissionAge: AdmissionAge
+    /// The row group under the session's own rows, out to its other dates.
+    public let datesLink: DatesLink?
+    /// Drawn from the row that opened the page (`init(preview:)`), before the
+    /// session itself has loaded: the price, availability and map are not
+    /// known yet, and nothing on the page acts.
+    public fileprivate(set) var isPreview = false
+    /// A preview whose row knew the instructors and About (see
+    /// `SessionDetailPreview.knowsDetails`).
+    public fileprivate(set) var previewKnowsDetails = true
+    /// A preview holding the "All dates" row's place.
+    public fileprivate(set) var previewReservesDatesLink = false
+    /// A league fixture's session: the page leads with the match
+    /// (``SessionFixtureCover``) — the session's `match`, two-sided.
+    public let isLeagueFixture: Bool
+    /// A performance (a show, a screening): its booked page says "About
+    /// this show", as the web does, where a class says "About this class".
+    public let saysTickets: Bool
+    /// The activity's cover photo, leading the page as on the web; nil for
+    /// none. Host-relative as the API sends it.
+    public let coverImageURL: URL?
+    public let coverThumbHash: String?
+    /// The business's clock: the time row says start–end on it, as the web does.
+    public var timeZone: TimeZone? = nil
+    /// The activity's catalog fields ("Level" → "Intermediate"), drawn as
+    /// labelled tiles in the details sheet.
+    public var metadata: [MetadataTile] = []
+
+    public struct MetadataTile: Sendable, Hashable, Identifiable {
+        public let name: String
+        public let value: String
+        public var id: String { name }
+
+        public init(name: String, value: String) {
+            self.name = name
+            self.value = value
+        }
+
+        /// The tiles worth drawing: a person-named field with a value, never
+        /// a namespaced machine key (`sessions.trailer`, `spotify.playlist`).
+        public static func tiles(_ entries: [(name: String, values: [String])]) -> [MetadataTile] {
+            entries.compactMap { entry in
+                let name = entry.name.trimmingCharacters(in: .whitespaces)
+                let value = entry.values.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+                guard !name.isEmpty, !value.isEmpty, !name.contains("."), !value.hasPrefix("http") else { return nil }
+                return MetadataTile(name: name, value: value)
+            }
+        }
+    }
+
+    public init(
+        id: ID,
+        title: String,
+        startAt: Date?,
+        endAt: Date?,
+        eventDateLine: String? = nil,
+        price: SessionPrice?,
+        availability: String?,
+        waitlistEnabled: Bool,
+        description: String?,
+        locationName: String?,
+        locationAddress: String?,
+        latitude: Double?,
+        longitude: Double?,
+        instructors: [Instructor],
+        lineup: Lineup? = nil,
+        trailer: VideoLink? = nil,
+        admissionAge: AdmissionAge = .none,
+        datesLink: DatesLink? = nil,
+        isLeagueFixture: Bool = false,
+        saysTickets: Bool = false,
+        coverImageURL: URL? = nil,
+        coverThumbHash: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.startAt = startAt
+        self.endAt = endAt
+        self.eventDateLine = eventDateLine
+        self.price = price
+        self.availability = availability
+        self.waitlistEnabled = waitlistEnabled
+        self.description = description
+        self.locationName = locationName
+        self.locationAddress = locationAddress
+        self.latitude = latitude
+        self.longitude = longitude
+        self.instructors = instructors
+        self.lineup = lineup
+        self.trailer = trailer
+        self.admissionAge = admissionAge
+        self.datesLink = datesLink
+        self.isLeagueFixture = isLeagueFixture
+        self.saysTickets = saysTickets
+        self.coverImageURL = coverImageURL
+        self.coverThumbHash = coverThumbHash
+    }
+}
+
+/// What the row a session was opened from already knew about it: enough for
+/// the detail's first frame to draw the date, the instructors, the place and
+/// About while the rest loads. Each app builds one from its own row (the
+/// white-label schedule, Go's business page and My Sessions).
+///
+/// The price is left out on purpose: the row's `cost` is the list price, but
+/// the page's price row says "From $25", "Included" or "$28 plus tax" from the
+/// session's tickets, the viewer's passes and the business's tax, which only
+/// the session query knows. A skeleton there beats a price that changes.
+public struct SessionDetailPreview: Sendable, Hashable, Identifiable {
+    public let id: ID
+    public let title: String
+    public let startAt: Date?
+    public let endAt: Date?
+    public var description: String?
+    public var locationName: String?
+    public var locationAddress: String?
+    public var instructors: [SessionDetailContent.Instructor]
+    /// The viewer's place, when the row was one of their bookings. Its card
+    /// draws at once, its actions held back until the booking has loaded.
+    public var booking: BookingStatusCard.Status?
+    /// The business's brand, when the screen the row sat on wore it, so the
+    /// page opens in its colours rather than turning branded once loaded.
+    public var brand: BrandTheme?
+    /// Whether the row's query selected the session's instructors and About
+    /// (the white-label schedule's does). When it didn't, empty means "not
+    /// known yet", and the page holds their places with placeholders rather
+    /// than drawing nothing for the session to push down.
+    public var knowsDetails: Bool
+    /// The row's list holds other dates of the same activity, so the page
+    /// will most likely offer "All dates": its row's place is held.
+    public var reservesDatesLink: Bool
+
+    public init(
+        id: ID,
+        title: String,
+        startAt: Date?,
+        endAt: Date?,
+        description: String? = nil,
+        locationName: String? = nil,
+        locationAddress: String? = nil,
+        instructors: [SessionDetailContent.Instructor] = [],
+        booking: BookingStatusCard.Status? = nil,
+        brand: BrandTheme? = nil,
+        knowsDetails: Bool = true,
+        reservesDatesLink: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.startAt = startAt
+        self.endAt = endAt
+        self.description = description
+        self.locationName = locationName
+        self.locationAddress = locationAddress
+        self.instructors = instructors
+        self.booking = booking
+        self.brand = brand
+        self.knowsDetails = knowsDetails
+        self.reservesDatesLink = reservesDatesLink
+    }
+}
+
+extension SessionDetailContent {
+    /// The page as far as a row knows it. The body draws what's here and a
+    /// placeholder for the price, the availability tag and the map, so the
+    /// loaded page lands on the same layout.
+    public init(preview: SessionDetailPreview) {
+        self.init(
+            id: preview.id,
+            title: preview.title,
+            startAt: preview.startAt,
+            endAt: preview.endAt,
+            price: nil,
+            availability: nil,
+            waitlistEnabled: false,
+            description: preview.description,
+            locationName: preview.locationName,
+            locationAddress: preview.locationAddress,
+            latitude: nil,
+            longitude: nil,
+            instructors: preview.instructors
+        )
+        isPreview = true
+        previewKnowsDetails = preview.knowsDetails
+        previewReservesDatesLink = preview.reservesDatesLink
+    }
+}
+
+extension BookingStatusCard.Status {
+    /// The card a bookings list row's status opens on: `Booking.status` as
+    /// the wire says it. Nil for a cancelled or unrecognised one, which the
+    /// page shows no card for.
+    public init?(bookingStatus: String, waitlistPosition: Int? = nil) {
+        switch bookingStatus {
+        case "confirmed": self = .confirmed
+        case "waitlisted": self = .waitlisted(position: waitlistPosition)
+        case "offered": self = .offered
+        default: return nil
+        }
+    }
+}
+
+extension SessionDetailBooking {
+    /// The viewer's place as their bookings list showed it: the status only,
+    /// with the booked-on date and calendar links to follow.
+    public init(previewing status: BookingStatusCard.Status) {
+        self.init(status: status, bookedOn: nil, calendarURL: nil, googleCalendarURL: nil, detailURL: nil)
+    }
+}
+
+/// The viewer's place on the session, for the booking-status card.
+public struct SessionDetailBooking: Sendable, Hashable {
+    public let status: BookingStatusCard.Status
+    public let bookedOn: Date?
+    public let calendarURL: URL?
+    public let googleCalendarURL: URL?
+    public let detailURL: URL?
+    /// The booking's confirmation code, for the card's chip.
+    public let confirmationCode: String?
+    /// What is still to come (`BookingTimeline.rows(justBooked: false, …)`).
+    public let timeline: [BookingTimelineRow]
+    /// What the buyer paid ("Paid $54.62"), drawn in the list price's row:
+    /// a held place no longer costs the price, it cost this.
+    public let payment: BookingPaymentLine?
+    /// What cancelling does to the payment, under the menu's Cancel
+    /// (``CancellationNotice/entryDetail(onWaitlist:preview:paidSomething:fundedByMembership:fundedByPass:money:)``).
+    public let cancelDetail: String?
+    /// The session sells buyer-picked ticket types and is worded as tickets
+    /// (a performance, not a class's price bands): the More group offers
+    /// "Get more tickets" (Update booking, adding seats) — the web's card and
+    /// Android's `getsTickets`.
+    public let sellsTickets: Bool
+
+    public init(
+        status: BookingStatusCard.Status,
+        bookedOn: Date?,
+        calendarURL: URL?,
+        googleCalendarURL: URL?,
+        detailURL: URL?,
+        confirmationCode: String? = nil,
+        timeline: [BookingTimelineRow] = [],
+        payment: BookingPaymentLine? = nil,
+        cancelDetail: String? = nil,
+        sellsTickets: Bool = false
+    ) {
+        self.status = status
+        self.bookedOn = bookedOn
+        self.calendarURL = calendarURL
+        self.googleCalendarURL = googleCalendarURL
+        self.detailURL = detailURL
+        self.confirmationCode = confirmationCode
+        self.timeline = timeline
+        self.payment = payment
+        self.cancelDetail = cancelDetail
+        self.sellsTickets = sellsTickets
+    }
+}
+
+/// One session detail body, drawn by white label inside its carousel card and
+/// by Sessions Go on a pushed page — each app keeps its own container, its
+/// own navigation and its own sticky Book bar.
+///
+/// In order, as the web's session sheet: the photo; the title and when,
+/// unless the container's header already says them; availability and the
+/// booking-status card; the instructors (each opening `StaffSheet`); the
+/// description, clamped; then the facts as one list — the price, how long,
+/// where — the door age rule, and the session's other dates as a list of
+/// their own.
+public struct SessionDetailBody: View {
+    let content: SessionDetailContent
+    /// The viewer's live place; nil when they hold none (or cancelled).
+    let booking: SessionDetailBooking?
+    /// The title and the date, for a container whose own header doesn't
+    /// already say them (the carousel card's does; a navigation bar's inline
+    /// title is too small to lead the page, so it follows the heading in).
+    let showsHeading: Bool
+    /// Told whether the heading is on screen, so a navigation bar can show the
+    /// title only once it has scrolled away.
+    let onHeadingVisibilityChange: ((Bool) -> Void)?
+    /// How far the cover photo runs up under the container's top chrome (a
+    /// navigation bar and the status bar), when the container lets it; the
+    /// photo grows by it so its own part stays the same.
+    let coverTopInset: CGFloat
+    let isWorking: Bool
+    let actionError: String?
+    let management: BookingManagementModel?
+    let onOpenInstructor: (SessionDetailContent.Instructor) -> Void
+    let onInviteGuest: () -> Void
+    let onAcceptOffer: () -> Void
+    let onCancel: () -> Void
+    /// Opens "All dates" where the app has somewhere nearer than the activity's
+    /// web page; nil opens the page.
+    let onOpenAllDates: (() -> Void)?
+    /// "Book more at <business>" under a booking's More: the business's
+    /// schedule, as the app reaches it. Nil leaves the row off.
+    let bookMore: BookMore?
+
+    public struct BookMore {
+        let businessName: String
+        /// A performance's: its schedule is shows, so the row doesn't say sessions.
+        let saysTickets: Bool
+        let action: () -> Void
+
+        public init(businessName: String, saysTickets: Bool = false, action: @escaping () -> Void) {
+            self.businessName = businessName
+            self.saysTickets = saysTickets
+            self.action = action
+        }
+    }
+
+    @Environment(\.brandTheme) private var brand
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.openURL) private var openURL
+    @Environment(\.businessVocabulary) private var vocabulary
+    /// A league fixture's own fixture, for the cover that leads the page.
+    @State private var fixtureModel: FixtureModel?
+    /// The class's full details, over the page (See more, About this class).
+    @State private var showsDetails = false
+
+    /// The booked page's About row says "show" for a performance. The
+    /// preview doesn't know the activity yet, so it goes by the business's
+    /// own vocabulary, which an all-performance business resolves to shows.
+    private var saysShow: Bool {
+        content.isPreview ? vocabulary.saysTickets : content.saysTickets
+    }
+
+    public init(
+        content: SessionDetailContent,
+        booking: SessionDetailBooking?,
+        showsHeading: Bool,
+        onHeadingVisibilityChange: ((Bool) -> Void)? = nil,
+        coverTopInset: CGFloat = 0,
+        isWorking: Bool,
+        actionError: String?,
+        management: BookingManagementModel?,
+        onOpenInstructor: @escaping (SessionDetailContent.Instructor) -> Void,
+        onInviteGuest: @escaping () -> Void,
+        onAcceptOffer: @escaping () -> Void,
+        onCancel: @escaping () -> Void,
+        onOpenAllDates: (() -> Void)? = nil,
+        bookMore: BookMore? = nil
+    ) {
+        self.content = content
+        self.booking = booking
+        self.showsHeading = showsHeading
+        self.onHeadingVisibilityChange = onHeadingVisibilityChange
+        self.coverTopInset = coverTopInset
+        self.isWorking = isWorking
+        self.actionError = actionError
+        self.management = management
+        self.onOpenInstructor = onOpenInstructor
+        self.onInviteGuest = onInviteGuest
+        self.onAcceptOffer = onAcceptOffer
+        self.onCancel = onCancel
+        self.onOpenAllDates = onOpenAllDates
+        self.bookMore = bookMore
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
+            if let fixtureModel {
+                SessionFixtureCover(model: fixtureModel)
+            }
+
+            if let cover = coverURL, content.eventDateLine != nil {
+                // An event's poster carries its own printed title and credits:
+                // the poster whole, the title and when under it.
+                SessionPhotoCover(
+                    url: cover,
+                    thumbHash: content.coverThumbHash,
+                    title: nil,
+                    dateLine: nil,
+                    topInset: coverTopInset,
+                    showsWhole: true
+                )
+                .padding(.horizontal, -SessionsSpacing.lg)
+                if showsHeading {
+                    heading
+                }
+            } else if let cover = coverURL {
+                // The photo across the page, the title and when set over it.
+                SessionPhotoCover(
+                    url: cover,
+                    thumbHash: content.coverThumbHash,
+                    title: showsHeading ? content.title : nil,
+                    dateLine: showsHeading ? dateLine : nil,
+                    topInset: coverTopInset
+                )
+                .padding(.horizontal, -SessionsSpacing.lg)
+                .modifier(HeadingVisibility(barBottom: coverTopInset, onChange: onHeadingVisibilityChange))
+            } else if showsHeading {
+                heading
+            }
+
+            if booking?.status == .confirmed {
+                // A held place: how many are left (or that it sold out) is
+                // no longer the buyer's news, as on the web's booked page.
+            } else if content.isPreview {
+                // Whether there's room is the session query's to say.
+                SkeletonText(characters: 10, font: SessionsTypography.caption)
+            } else {
+                AvailabilityTag(
+                    availability: content.availability,
+                    waitlistEnabled: content.waitlistEnabled,
+                    hasOwnPlace: booking != nil
+                )
+            }
+
+            // Offered once the page knows the viewer holds no place.
+            if booking == nil, !content.isPreview {
+                AvailabilityAlertPrompt(sessionId: content.id)
+            }
+
+            if let booking, booking.status == .confirmed, !content.isPreview {
+                // The room with the party's spots lit leads the booked view,
+                // as the web's booked sheet does.
+                BookedPartyMapArea(sessionId: content.id, management: management)
+            }
+
+            if let booking {
+                BookingStatusCard(
+                    status: booking.status,
+                    bookedOn: booking.bookedOn,
+                    calendarURL: booking.calendarURL,
+                    googleCalendarURL: booking.googleCalendarURL,
+                    // Guests can be added while the session is still upcoming.
+                    canInviteGuest: (content.startAt ?? .distantFuture) > .now,
+                    isWorking: isWorking,
+                    // One flow reached two ways: a booking that can still
+                    // grow, at a session that takes another guest, takes the
+                    // guest itself, in Update booking with their place
+                    // already added; otherwise the app books them on their own.
+                    onInviteGuest: {
+                        guard let management else { return onInviteGuest() }
+                        Task {
+                            if await !management.inviteGuest(sessionAvailability: content.availability) {
+                                onInviteGuest()
+                            }
+                        }
+                    },
+                    onAcceptOffer: onAcceptOffer,
+                    onCancel: onCancel,
+                    management: management,
+                    isPreview: content.isPreview,
+                    confirmationCode: booking.confirmationCode,
+                    timeline: booking.timeline,
+                    cancelDetail: booking.cancelDetail
+                )
+                .paidLine(booking.payment?.title, detail: booking.payment?.subtitle)
+                .receiptLink(booking.payment?.receiptLink)
+                .checkInPlace(content.locationName.map {
+                    SessionPlace(name: $0, address: content.locationAddress, latitude: content.latitude, longitude: content.longitude)
+                })
+                // A row's status draws at once; cancelling or accepting waits
+                // for the booking itself.
+                .disabled(content.isPreview)
+            }
+
+            if !content.instructors.isEmpty {
+                instructors
+            } else if content.isPreview, !content.previewKnowsDetails {
+                InstructorChipPlaceholder()
+            }
+
+            if booking?.status == .confirmed {
+                // Booked, the class is a reference: About leads the facts.
+            } else if let description = content.description, !description.isEmpty {
+                SessionDescriptionText(text: description) { showsDetails = true }
+            } else if content.isPreview, !content.previewKnowsDetails {
+                SkeletonText(characters: 40, font: SessionsTypography.rowSubtitle, lines: 4)
+                    .accessibilityHidden(true)
+            }
+
+            if !facts.isEmpty {
+                SessionFactList(facts: facts)
+            }
+
+            // Its own group: a fact list's rows carry their own padding, so the
+            // bare ID line needs the same room before the next group's caption.
+            AdmissionAgeFact(content.admissionAge)
+                .padding(.bottom, content.admissionAge.minimumAge != nil ? SessionsSpacing.md : 0)
+
+            // No "So far" section: what has happened (booked, paid) leads the
+            // booked card's timeline instead.
+
+            if !bookingMore.isEmpty {
+                SessionFactGroup(label: nil) {
+                    SessionFactList(facts: bookingMore)
+                }
+            }
+
+            if content.datesLink != nil || (!content.instructors.isEmpty && !content.isPreview) {
+                // "More like this": more dates, and more from each instructor,
+                // under their own small heading — drawn from the first frame,
+                // so the page never grows under the buyer.
+                SessionMoreSection(
+                    link: content.datesLink,
+                    instructors: content.isPreview ? [] : content.instructors,
+                    label: L10n.string("sessionDetail.moreLikeThis"),
+                    onOpenAllDates: onOpenAllDates,
+                    onOpenInstructor: onOpenInstructor
+                )
+            } else if content.isPreview, content.previewReservesDatesLink {
+                SessionFactList(facts: [SessionFact(
+                    id: "dates",
+                    systemImage: "calendar",
+                    title: Text(String(format: L10n.string("sessionDetail.moreOf %@"), content.title)),
+                    isPlaceholder: true
+                )])
+                .accessibilityHidden(true)
+            }
+
+            if let trailer = content.trailer {
+                TrailerTile(link: trailer)
+            }
+
+            if let actionError {
+                SessionsInlineError(actionError)
+            }
+        }
+        .sessionsAnimation(value: actionError)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: $showsDetails) {
+            SessionDetailsSheet(content: content, facts: detailFacts)
+                .environment(host)
+        }
+        .task(id: content.isLeagueFixture ? content.id : nil) {
+            guard content.isLeagueFixture else {
+                fixtureModel = nil
+                return
+            }
+            let model = fixtureModel?.fixtureId == content.id
+                ? fixtureModel!
+                : FixtureModel(host: host, fixtureId: content.id)
+            fixtureModel = model
+            await model.load()
+        }
+    }
+
+    /// Whether the page leads with the activity's photo, full-bleed — the
+    /// container drops its top padding (and may run the photo under its bar).
+    public static func leadsWithCover(_ content: SessionDetailContent) -> Bool {
+        !content.isLeagueFixture && content.coverImageURL != nil
+    }
+
+    private var coverURL: URL? {
+        guard Self.leadsWithCover(content) else { return nil }
+        return content.coverImageURL?.resolvingAsset(against: host.webOrigin)
+    }
+
+    /// The day alone: the time row under it says start to end and how long.
+    private var dateLine: String? {
+        content.startAt.map { content.eventDateLine ?? $0.formatted(Date.FormatStyle(timeZone: content.timeZone ?? .autoupdatingCurrent).weekday(.wide).month(.wide).day()) }
+    }
+
+    /// The title, large, and when under it — the web's hero text, for a
+    /// session with no photo to set it over.
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            Text(content.title)
+                .font(SessionsTypography.heroTitle)
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
+            if let startAt = content.startAt {
+                Text(content.eventDateLine ?? startAt.formatted(Date.FormatStyle(timeZone: content.timeZone ?? .autoupdatingCurrent).weekday(.wide).month(.wide).day()))
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(Color.sessionsSubduedText)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(HeadingVisibility(barBottom: coverTopInset, onChange: onHeadingVisibilityChange))
+    }
+
+    /// Whether the heading is on screen. A cover that runs up under the bar
+    /// takes the page under it too, and the scroll view counts that strip as
+    /// visible: a short booked page could then never scroll its heading
+    /// "away", leaving it under the back button with no title in the bar. So
+    /// there the heading counts only while a fifth of it is below the bar.
+    private struct HeadingVisibility: ViewModifier {
+        let barBottom: CGFloat
+        let onChange: ((Bool) -> Void)?
+
+        func body(content: Content) -> some View {
+            if barBottom > 0 {
+                content.onGeometryChange(for: Bool.self) { proxy in
+                    let frame = proxy.frame(in: .scrollView)
+                    return frame.maxY - frame.height * 0.2 > barBottom
+                } action: { visible in
+                    onChange?(visible)
+                }
+            } else {
+                content.onScrollVisibilityChange(threshold: 0.2) { visible in
+                    onChange?(visible)
+                }
+            }
+        }
+    }
+
+    /// The facts list's rows. Booked, the class is a reference: "About this
+    /// class" leads, its details a sheet away, with start to end and how
+    /// long under it ("10:00 PM – 6:00 AM · 8 hours", the web's About row
+    /// with the times its heading carries); where it is stays only when the
+    /// booked card's door step doesn't already show the place. Otherwise
+    /// what it costs, how long, where. A preview holds the price's row,
+    /// which only the session query can fill.
+    private var facts: [SessionFact] {
+        guard booking?.status == .confirmed else { return detailFacts + seeMore }
+        var facts: [SessionFact] = [SessionFact(
+            id: "about",
+            systemImage: "info.circle",
+            title: Text(L10n.string(saysShow ? "sessionDetail.aboutThisShow" : "sessionDetail.aboutThisClass")),
+            subtitle: SessionFact.timeLine(start: content.startAt, end: content.endAt, timeZone: content.timeZone),
+            // Drawn from the preview on (inert until it loads), so the
+            // description never swaps for the row under the buyer.
+            action: content.isPreview ? nil : { showsDetails = true }
+        )]
+        facts += detailFacts.filter { fact in
+            switch fact.id {
+            case "time", "duration": return false
+            case "place": return !cardShowsPlace
+            default: return true
+            }
+        }
+        return facts
+    }
+
+    /// Whether the booked card's door step draws the place, map and address:
+    /// then the page says where once, there.
+    private var cardShowsPlace: Bool {
+        guard let booking, booking.status == .confirmed, !content.isPreview, content.locationName != nil else { return false }
+        return booking.timeline.contains { $0.kind == .checkIn }
+    }
+
+    /// What the details sheet adds that the page doesn't ("Lineup · Details").
+    private var seeMore: [SessionFact] {
+        guard !content.isPreview, SessionDetailsSheetParts.hasMore(content) else { return [] }
+        return [SessionFact(
+            id: "see-more",
+            systemImage: "ellipsis.circle",
+            title: Text(L10n.string("sessionDetail.seeMore")),
+            subtitle: SessionDetailsSheetParts.parts(content).joined(separator: " · "),
+            action: { showsDetails = true }
+        )]
+    }
+
+    /// Every detail row, for the details sheet (and an unbooked page, before
+    /// its See more): what it costs, how long, where.
+    private var detailFacts: [SessionFact] {
+        var facts: [SessionFact] = []
+        // A confirmed place shows what it cost the buyer on the booked card,
+        // not the price as though it were still owed — the web booking
+        // page's "Paid $54.62".
+        if booking?.status == .confirmed, booking?.payment != nil {
+            // On the booked card's timeline.
+        } else if let price = content.price {
+            facts.append(.price(price))
+        } else if content.isPreview {
+            facts.append(SessionFact(id: "price", systemImage: "banknote", title: Text(verbatim: "$00.00"), isPlaceholder: true))
+        }
+        if let time = SessionFact.time(start: content.startAt, end: content.endAt, timeZone: content.timeZone), content.eventDateLine == nil {
+            facts.append(time)
+        } else if let duration = SessionFact.duration(start: content.startAt, end: content.endAt) {
+            facts.append(duration)
+        }
+        if let name = content.locationName {
+            var place = SessionPlace(
+                name: name,
+                address: content.locationAddress,
+                latitude: content.latitude,
+                longitude: content.longitude
+            ).fact(openURL: openURL)
+            // A preview's rows wait for the session before they act.
+            if content.isPreview { place.action = nil; place.menu = [] }
+            facts.append(place)
+        }
+        return facts
+    }
+
+    /// A booking's own next steps under More, before more of the class: Get
+    /// more tickets on a ticketed order that can still grow, then Book more
+    /// at the business — the web booked page's cards.
+    private var bookingMore: [SessionFact] {
+        guard let booking, booking.status == .confirmed, !content.isPreview else { return [] }
+        var facts: [SessionFact] = []
+        if booking.sellsTickets, let management, management.canUpdate {
+            facts.append(SessionFact(
+                id: "more-tickets",
+                systemImage: "ticket",
+                title: Text(L10n.string("sessionDetail.getMoreTickets")),
+                subtitle: Self.moreTicketsSubtitle(onSpotMap: management.onSpotMap),
+                // Already holding one new ticket, as the web's
+                // `moreTicketsSheet`: the fast way to get a friend in.
+                action: { management.openUpdate(addingGuest: true) }
+            ))
+        }
+        if let bookMore {
+            facts.append(SessionFact(
+                id: "book-more",
+                systemImage: "calendar.badge.plus",
+                title: Text(String(format: L10n.string("sessionDetail.bookMoreAt %@"), bookMore.businessName)),
+                subtitle: Self.bookMoreSubtitle(saysTickets: bookMore.saysTickets),
+                action: bookMore.action
+            ))
+        }
+        return facts
+    }
+
+    /// Under "Book more at <business>": a performance's schedule is shows.
+    static func bookMoreSubtitle(saysTickets: Bool) -> String {
+        L10n.string(saysTickets ? "sessionDetail.bookMoreAtSubtitleShows" : "sessionDetail.bookMoreAtSubtitle")
+    }
+
+    /// Under "Get more tickets": a seat map's order adds seats, a
+    /// general-admission night's adds tickets.
+    static func moreTicketsSubtitle(onSpotMap: Bool) -> String {
+        L10n.string(onSpotMap ? "sessionDetail.getMoreTicketsSubtitle" : "sessionDetail.getMoreTicketsSubtitleTickets")
+    }
+
+    /// "Tuesday, October 21 · 12:00 PM – 1:00 PM".
+    static func dateLine(start: Date, end: Date?) -> String {
+        let day = start.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        let from = start.formatted(date: .omitted, time: .shortened)
+        guard let end else { return "\(day) · \(from)" }
+        return "\(day) · \(from) – \(end.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// The instructors, each a chip opening their profile — where the heart
+    /// to favourite them is.
+    private var instructors: some View {
+        SessionStaffChips(instructors: content.instructors, onOpen: onOpenInstructor)
+    }
+}
+
+/// Where to go from this one date, as a group of its own after what this
+/// session is: more of the class ("More Sunrise Flow" — its schedule;
+/// "All performances" of a show — the production page over the session), and
+/// more from each instructor (their sheet, with their next sessions).
+private struct SessionMoreSection: View {
+    let link: SessionDetailContent.DatesLink?
+    let instructors: [SessionDetailContent.Instructor]
+    /// The booking's own rows, ahead of the rest.
+    var leading: [SessionFact] = []
+    /// "More", over a booking's group.
+    var label: String? = nil
+    let onOpenAllDates: (() -> Void)?
+    let onOpenInstructor: (SessionDetailContent.Instructor) -> Void
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.openURL) private var openURL
+    @State private var production: Production?
+    @State private var finding = false
+
+    var body: some View {
+        SessionFactGroup(label: label) {
+            SessionFactList(facts: leading + facts)
+        }
+            .sheet(item: $production) { production in
+                NavigationStack {
+                    ProductionView(production: production)
+                        .verticalsDestinations()
+                        .toolbar {
+                            SessionsCloseToolbarItem { self.production = nil }
+                        }
+                }
+                .environment(host)
+                .brandedSheet(brand)
+            }
+    }
+
+    private var facts: [SessionFact] {
+        var facts: [SessionFact] = []
+        if let link {
+            facts.append(SessionFact(
+                id: "dates",
+                systemImage: "calendar",
+                title: Text(title(link)),
+                action: { open(link) },
+                accessibilityLabel: accessibilityTitle(link),
+                isWorking: finding
+            ))
+        }
+        for instructor in instructors {
+            facts.append(SessionFact(
+                id: "staff-\(instructor.id.rawValue)",
+                systemImage: "person",
+                title: Text(String(format: L10n.string("sessionDetail.moreFrom %@"), instructor.name)),
+                action: { onOpenInstructor(instructor) },
+                leading: AnyView(
+                    Avatar(name: instructor.name, url: instructor.photoURL, thumbHash: instructor.photoThumbHash, size: 28)
+                )
+            ))
+        }
+        return facts
+    }
+
+    private func title(_ link: SessionDetailContent.DatesLink) -> String {
+        switch link.kind {
+        case .performances: L10n.string("session.allPerformances")
+        case .dates: String(format: L10n.string("sessionDetail.moreOf %@"), link.activityName)
+        }
+    }
+
+    /// A show's row names the show for VoiceOver; a class's already does.
+    private func accessibilityTitle(_ link: SessionDetailContent.DatesLink) -> String? {
+        switch link.kind {
+        case .performances: String(format: L10n.string("session.allPerformances.label %@"), link.activityName)
+        case .dates: nil
+        }
+    }
+
+    private func open(_ link: SessionDetailContent.DatesLink) {
+        switch link.kind {
+        case .dates:
+            if let onOpenAllDates {
+                onOpenAllDates()
+            } else if let url = link.url {
+                openURL(url)
+            }
+        case .performances:
+            finding = true
+            Task {
+                defer { finding = false }
+                // The home block is where the app holds a show's run; a show
+                // it doesn't list has its page.
+                let showtimes = ShowtimesSectionModel(host: host, handle: link.handle)
+                await showtimes.load()
+                let found = showtimes.blocks
+                    .flatMap { $0.nowPlaying + $0.comingSoon }
+                    .first { $0.id == link.activityId }
+                if let found {
+                    production = found
+                } else if let url = link.url {
+                    openURL(url)
+                }
+            }
+        }
+    }
+}
+
+/// A fact list under a small caption ("So far", "More"), as the web booked
+/// page labels its groups; no caption draws the list alone.
+private struct SessionFactGroup<Content: View>: View {
+    let label: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            if let label {
+                Text(label)
+                    .font(SessionsTypography.captionSmall.weight(.semibold))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            content
+        }
+    }
+}
+
+/// An instructor chip's place, while a preview doesn't know who teaches.
+private struct InstructorChipPlaceholder: View {
+    var body: some View {
+        HStack(spacing: SessionsSpacing.md) {
+            SkeletonView(cornerRadius: \.round)
+                .frame(width: sessionDetailLeadingColumn, height: sessionDetailLeadingColumn)
+            VStack(alignment: .leading, spacing: 2) {
+                SkeletonText(characters: 14, font: SessionsTypography.rowTitle)
+                SkeletonText(characters: 10, font: SessionsTypography.rowSubtitle)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The body's shape while the session loads: the date line, the price, the
+/// availability tag, an instructor row, the map and About.
+public struct SessionDetailBodySkeleton: View {
+    let showsHeading: Bool
+
+    public init(showsHeading: Bool) {
+        self.showsHeading = showsHeading
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
+            if showsHeading {
+                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                    SkeletonText(characters: 16, font: SessionsTypography.heroTitle)
+                    SkeletonText(characters: 26, font: SessionsTypography.rowSubtitle)
+                }
+            }
+            SkeletonText(characters: 10, font: SessionsTypography.caption)
+            InstructorChipPlaceholder()
+            SkeletonText(characters: 40, font: SessionsTypography.rowSubtitle, lines: 4)
+            SessionFactList(facts: [
+                SessionFact(id: "price", systemImage: "banknote", title: Text(verbatim: "$00.00"), isPlaceholder: true),
+                SessionFact(id: "duration", systemImage: "clock", title: Text(verbatim: "00 minutes"), isPlaceholder: true),
+                SessionFact(id: "place", systemImage: "mappin", title: Text(verbatim: "Placeholder place"), subtitle: "000 Placeholder Street", isPlaceholder: true),
+            ])
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.string("common.loading"))
+    }
+}
+
+/// The activity's photo across the top of its page, edge to edge, as the
+/// web's session sheet leads with it: a 4:3 crop (taller by whatever runs
+/// under the container's bar), its ThumbHash colour while it loads, and the
+/// title and when set over a dark fade at its foot. Without a title it is
+/// the photo alone (the carousel card's header already says them).
+struct SessionPhotoCover: View {
+    let url: URL
+    let thumbHash: String?
+    let title: String?
+    let dateLine: String?
+    var topInset: CGFloat = 0
+    /// An event's poster: drawn whole at its own shape, below the status bar
+    /// and the bar's buttons, since its printed date and wordmark run to its
+    /// top edge. A class's photo keeps the 4:3 crop up under the bar.
+    var showsWhole = false
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        if showsWhole {
+            poster
+        } else {
+            cropped
+        }
+    }
+
+    private var poster: some View {
+        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+            if case .success(let image) = phase {
+                image.resizable().scaledToFit()
+            } else {
+                // A poster's usual portrait shape until the image says its own.
+                (ThumbHash.averageColor(fromBase64: thumbHash) ?? brand.placeholderFill)
+                    .aspectRatio(4 / 5, contentMode: .fit)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+        .padding(.top, topInset)
+    }
+
+    private var cropped: some View {
+        Color.clear
+            .aspectRatio(4 / 3, contentMode: .fit)
+            .padding(.top, topInset)
+            .overlay {
+                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
+                    } else {
+                        ThumbHash.averageColor(fromBase64: thumbHash) ?? brand.placeholderFill
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .clipped()
+            .overlay(alignment: .top) {
+                // The status bar and the bar's buttons stay legible on a bright photo.
+                if topInset > 0 {
+                    LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: topInset + SessionsSpacing.xl)
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let title {
+                    // The fade sits under the text only, so the photo above keeps its colour.
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                        Text(title)
+                            .font(SessionsTypography.coverTitle)
+                            .lineLimit(3)
+                            .accessibilityAddTraits(.isHeader)
+                        if let dateLine {
+                            Text(dateLine)
+                                .font(SessionsTypography.rowSubtitle)
+                                .opacity(0.88)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, SessionsSpacing.lg)
+                    .padding(.top, SessionsSpacing.xxl * 2)
+                    .padding(.bottom, SessionsSpacing.lg)
+                    .background {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black.opacity(0.35), location: 0.35),
+                                .init(color: .black.opacity(0.78), location: 1),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .accessibilityHidden(true)
+                    }
+                    .environment(\.colorScheme, .dark)
+                }
+            }
+    }
+}

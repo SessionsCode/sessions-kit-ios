@@ -1,0 +1,357 @@
+import CoreGraphics
+import SwiftUI
+
+/// A face on a booking picture: a party member on their spot, a person in the
+/// party's capsule, the staff on a summary card, a business's mark.
+public struct BookingFace: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let url: URL?
+    public let thumbHash: String?
+
+    public init(id: String, name: String, url: URL? = nil, thumbHash: String? = nil) {
+        self.id = id
+        self.name = name
+        self.url = url
+        self.thumbHash = thumbHash
+    }
+}
+
+/// A small still picture of the room with only a party's spots in it — the
+/// web's `SpotMapPartyPreview` inside the map-only `BookedHero`.
+///
+/// Drawn by the picker's own renderer (``SpotMapCanvas``), so every reformer,
+/// bike and seat looks as it did when it was picked. The party's spots are lit
+/// in the accent, each with the face of whoever is on it (its number when
+/// nobody is named); every other spot sits in one quiet tone, because what is
+/// free or taken no longer matters once you are booked. Framed around the
+/// whole room and turned a quarter when that fills the strip better
+/// (``SpotMapPartyLayout``), at one fixed height in a rounded card. The
+/// party's faces and places ride a capsule over the corner away from their
+/// own spots, so it never covers what it describes.
+public struct SpotMapPartyPreview: View {
+    /// The room as the session's map stores it, in map units, unframed: the
+    /// spots (their `id`s in the same form as `party`'s), the stage at its
+    /// authored place and angle, and the markings around them.
+    public struct Room: Sendable, Hashable {
+        public var spots: [SpotMapSpot]
+        public var stage: SpotMapStageShape?
+        public var markings: [SpotMapMarking]
+
+        public init(spots: [SpotMapSpot], stage: SpotMapStageShape?, markings: [SpotMapMarking] = []) {
+            self.spots = spots
+            self.stage = stage
+            self.markings = markings.filter(\.isDrawn)
+        }
+    }
+
+    /// The card's height: the web's 9.5rem map-only hero, on the iPhone's
+    /// 8pt grid.
+    public static let height: CGFloat = 152
+    /// Room between the card's edge and the room, as the web's 0.75rem.
+    static let inset: CGFloat = 12
+
+    let room: Room
+    let party: Set<String>
+    let occupants: [String: BookingFace]
+    let people: [BookingFace]
+    let places: String?
+    let accessibilityLabel: String
+    /// What the capsule holds in place of the faces and places, when the host
+    /// draws its own (``capsule(_:)``).
+    private var customCapsule: AnyView?
+
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var width: CGFloat = 0
+
+    /// - Parameters:
+    ///   - party: The ids of the spots the party holds — the only ones lit.
+    ///   - occupants: Who is on which of them, by spot id; their face
+    ///     replaces the spot's number.
+    ///   - people: The party's faces for the capsule, the viewer first.
+    ///   - places: "Spot 5", "Spots 3 and 4", "5 spots" (``partyPlaces(_:seats:)``).
+    ///   - accessibilityLabel: Who sits where, for VoiceOver; the places
+    ///     when empty.
+    public init(
+        room: Room,
+        party: Set<String>,
+        occupants: [String: BookingFace] = [:],
+        people: [BookingFace] = [],
+        places: String?,
+        accessibilityLabel: String = ""
+    ) {
+        self.room = room
+        self.party = party
+        self.occupants = occupants
+        self.people = people
+        self.places = places
+        self.accessibilityLabel = accessibilityLabel
+    }
+
+    public var body: some View {
+        let box = CGSize(width: max(width - Self.inset * 2, 0), height: Self.height - Self.inset * 2)
+        let layout = width > 0 ? SpotMapPartyLayout(room: room, party: party, box: box) : nil
+        // One quiet surface and a hairline, as the booked map card settled
+        // on: the lit spots are the only accent on the card.
+        RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
+            .fill(brand.surfacePrimaryText.opacity(0.05))
+            .overlay {
+                RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
+                    .strokeBorder(brand.surfacePrimaryText.opacity(0.1), lineWidth: 1)
+            }
+            .overlay(alignment: .topLeading) {
+                if let layout {
+                    picture(layout)
+                        .padding(Self.inset)
+                        .transition(.opacity)
+                }
+            }
+            .overlay(alignment: capsuleAlignment(layout?.capsuleCorner ?? .bottomTrailing)) {
+                if customCapsule != nil || places != nil || !people.isEmpty {
+                    capsule.padding(10)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.height)
+            .clipShape(RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityLabel.isEmpty ? (places ?? "") : accessibilityLabel)
+            .accessibilityAddTraits(.isImage)
+    }
+
+    private func picture(_ layout: SpotMapPartyLayout) -> some View {
+        let scale = layout.scale
+        return SpotMapCanvas(
+            spots: layout.spots,
+            stage: layout.stage,
+            markings: layout.markings,
+            framing: layout.window,
+            accessibilityLabel: "",
+            spotAccessibilityLabel: { $0.label },
+            onTap: { _ in }
+        )
+        .allowsHitTesting(false)
+        .frame(width: layout.box.width, height: layout.box.height, alignment: .top)
+        .clipped()
+        .overlay(alignment: .topLeading) {
+            // Each member's face on their spot, in the picture's own units.
+            ZStack(alignment: .topLeading) {
+                ForEach(layout.spots.filter { occupants[$0.id] != nil }) { spot in
+                    if let face = occupants[spot.id] {
+                        let side = max(14, min(spot.cellWidth, spot.cellDepth) * scale * 0.62)
+                        Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: side)
+                            .overlay(Circle().stroke(brand.surfacePrimaryBackground, lineWidth: 1.5))
+                            .position(x: (spot.x - layout.window.minX) * scale, y: (spot.y - layout.window.minY) * scale)
+                    }
+                }
+            }
+            .frame(width: layout.box.width, height: layout.box.height, alignment: .topLeading)
+        }
+    }
+
+    /// The same card with `content` in its capsule instead of the party's
+    /// faces and places — still frosted, still on the corner away from them.
+    public func capsule<Content: View>(@ViewBuilder _ content: () -> Content) -> SpotMapPartyPreview {
+        var copy = self
+        copy.customCapsule = AnyView(content())
+        return copy
+    }
+
+    /// The party's faces (three, then "+N") and their places, frosted.
+    @ViewBuilder private var capsule: some View {
+        if let customCapsule {
+            customCapsule
+                .padding(6)
+                .background(.regularMaterial, in: Capsule())
+                .shadow(color: brand.surfacePrimaryText.opacity(0.12), radius: 8, y: 4)
+        } else {
+            partyCapsule
+        }
+    }
+
+    private var partyCapsule: some View {
+        let shown = Array(people.prefix(3))
+        return HStack(spacing: SessionsSpacing.sm) {
+            if !shown.isEmpty {
+                HStack(spacing: -8) {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, face in
+                        Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: 24)
+                            .overlay(Circle().stroke(brand.surfacePrimaryBackground, lineWidth: 1.5))
+                            .zIndex(Double(shown.count - index))
+                    }
+                    if people.count > shown.count {
+                        Text(verbatim: "+\(people.count - shown.count)")
+                            .font(SessionsTypography.captionSmall.weight(.semibold))
+                            .foregroundStyle(brand.surfacePrimaryText)
+                            .padding(.leading, 12)
+                    }
+                }
+            }
+            if let places {
+                Text(places)
+                    .font(SessionsTypography.rowSubtitle.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(brand.surfacePrimaryText)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.leading, shown.isEmpty ? 10 : 4)
+        .padding(.trailing, 10)
+        .padding(.vertical, 4)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: brand.surfacePrimaryText.opacity(0.12), radius: 8, y: 4)
+    }
+
+    /// The physical corner as SwiftUI's alignment: the picture is never
+    /// mirrored, so neither is the corner it leaves free.
+    private func capsuleAlignment(_ corner: SpotMapFraming.Corner) -> Alignment {
+        let rtl = layoutDirection == .rightToLeft
+        switch corner {
+        case .topLeading: return rtl ? .topTrailing : .topLeading
+        case .topTrailing: return rtl ? .topLeading : .topTrailing
+        case .bottomLeading: return rtl ? .bottomTrailing : .bottomLeading
+        case .bottomTrailing: return rtl ? .bottomLeading : .bottomTrailing
+        }
+    }
+}
+
+/// "Spot 5", "Spots 3 and 4" — two or fewer by name, past that "5 spots" —
+/// sorted as numbers; "Seat" for a show's seats. Nil when nothing is held.
+/// The web's `bookedPlaces` and the staff page's places line.
+public func partyPlaces(_ labels: [String], seats: Bool) -> String? {
+    guard !labels.isEmpty else { return nil }
+    let sorted = labels.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    if sorted.count > 2 {
+        return L10n.format(seats ? "partyPreview.seatCount %lld" : "partyPreview.spotCount %lld", sorted.count)
+    }
+    let list = sorted.formatted(.list(type: .and).locale(L10n.locale))
+    switch (seats, sorted.count) {
+    case (true, 1): return L10n.format("partyPreview.seat.one %@", list)
+    case (true, _): return L10n.format("partyPreview.seat.other %@", list)
+    case (false, 1): return L10n.format("partyPreview.spot.one %@", list)
+    default: return L10n.format("partyPreview.spot.other %@", list)
+    }
+}
+
+/// How ``SpotMapPartyPreview`` lays a room into its box: the room turned a
+/// quarter when that draws it markedly larger (the web's `decideTurn`), the
+/// party's spots lit and the rest quiet, the window framed around the room
+/// and widened to the box, and the corner the party's capsule takes.
+public struct SpotMapPartyLayout: Sendable, Hashable {
+    /// How much larger a turned room must draw before it is turned — the
+    /// web's `TURN_ADVANTAGE`.
+    public static let turnAdvantage = 1.15
+
+    public let spots: [SpotMapSpot]
+    public let stage: SpotMapStageShape?
+    public let markings: [SpotMapMarking]
+    /// The map units drawn, at the box's aspect.
+    public let window: CGRect
+    public let box: CGSize
+    /// Turned a quarter counter-clockwise: the authored front on the left.
+    public let turned: Bool
+    /// The corner away from the party's spots: the capsule's.
+    public let capsuleCorner: SpotMapFraming.Corner
+
+    /// Points per map unit.
+    public var scale: Double { window.width > 0 ? Double(box.width) / window.width : 0 }
+
+    public init(room: SpotMapPartyPreview.Room, party: Set<String>, box: CGSize) {
+        self.box = box
+        let upright = Self.frame(room, turned: false)
+        let turnedFrame = Self.frame(room, turned: true)
+        let turned: Bool = {
+            guard let upright, let turnedFrame, box.width > 0, box.height > 0 else { return false }
+            let a = min(Double(box.width) / upright.window.width, Double(box.height) / upright.window.height)
+            let b = min(Double(box.width) / turnedFrame.window.width, Double(box.height) / turnedFrame.window.height)
+            return b > a * Self.turnAdvantage
+        }()
+        self.turned = turned
+        let room = turned ? Self.turn(room) : room
+        let framed = turned ? turnedFrame : upright
+        var stage = framed?.stage
+        stage?.icon = room.stage?.icon
+        stage?.labelDisplay = room.stage?.labelDisplay ?? "text"
+        self.stage = stage
+        self.markings = room.markings
+        self.spots = room.spots.map { spot in
+            var spot = spot
+            spot.state = party.contains(spot.id) ? .selected : .unavailable
+            return spot
+        }
+        let whole = framed?.window ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let mine = room.spots.filter { party.contains($0.id) }
+        let focus = Self.mean(mine.isEmpty ? room.spots : mine) ?? CGPoint(x: whole.midX, y: whole.midY)
+        // The whole room in the box's shape, centred: a band cut around the
+        // party sliced the street label and the row behind them, and
+        // a room with parts cut away reads as a bug. Android and the web draw
+        // it whole too.
+        let window = box.width > 0
+            ? SpotMapFraming.crop(whole, aspect: Double(box.height / box.width), focus: focus)
+            : whole
+        self.window = window
+        self.capsuleCorner = Self.capsuleCorner(window: window, party: Self.mean(mine))
+    }
+
+    /// The corner the capsule takes: across from the half the party sits in,
+    /// both ways — the web's `data-party-x` / `data-party-y`. With no spots,
+    /// the bottom trailing corner, as the web's default.
+    public static func capsuleCorner(window: CGRect, party: CGPoint?) -> SpotMapFraming.Corner {
+        guard let party else { return .bottomTrailing }
+        let right = party.x - window.minX >= window.width / 2
+        let bottom = party.y - window.minY >= window.height / 2
+        switch (right, bottom) {
+        case (true, true): return .topLeading
+        case (true, false): return .bottomLeading
+        case (false, true): return .topTrailing
+        case (false, false): return .bottomTrailing
+        }
+    }
+
+    private static func mean(_ spots: [SpotMapSpot]) -> CGPoint? {
+        guard !spots.isEmpty else { return nil }
+        let count = Double(spots.count)
+        return CGPoint(x: spots.map(\.x).reduce(0, +) / count, y: spots.map(\.y).reduce(0, +) / count)
+    }
+
+    private static func frame(_ room: SpotMapPartyPreview.Room, turned: Bool) -> (window: CGRect, stage: SpotMapStageShape?)? {
+        let room = turned ? turn(room) : room
+        return SpotMapFraming.frame(
+            cells: room.spots.map {
+                // The block's cell along the page: across a turned row it is
+                // the row's depth.
+                let quarter = abs(Int(($0.rotation / 90).rounded())) % 2 == 1
+                return .init(x: $0.x, y: $0.y, width: quarter ? $0.cellDepth : $0.cellWidth, depth: quarter ? $0.cellWidth : $0.cellDepth)
+            },
+            stage: room.stage.map { .init(x: $0.x, y: $0.y, width: $0.width, depth: $0.depth, rotation: $0.rotation, label: $0.label) }
+        )
+    }
+
+    /// The room a quarter counter-clockwise, as the web's `turnPoint`: the
+    /// authored top on the left. Each spot turns with it; its number and any
+    /// face stay upright, as the renderer draws them.
+    static func turn(_ room: SpotMapPartyPreview.Room) -> SpotMapPartyPreview.Room {
+        SpotMapPartyPreview.Room(
+            spots: room.spots.map { spot in
+                SpotMapSpot(
+                    id: spot.id, label: spot.label, number: spot.number, x: spot.y, y: -spot.x,
+                    rotation: spot.rotation - 90, icon: spot.icon, cellWidth: spot.cellWidth, cellDepth: spot.cellDepth,
+                    wheelchair: spot.wheelchair, accessible: spot.accessible, state: spot.state
+                )
+            },
+            stage: room.stage.map { stage in
+                SpotMapStageShape(
+                    x: stage.y, y: -stage.x, width: stage.width, depth: stage.depth, label: stage.label,
+                    rotation: stage.rotation - 90, icon: stage.icon, labelDisplay: stage.labelDisplay
+                )
+            },
+            markings: room.markings.map { marking in
+                SpotMapMarking(
+                    kind: marking.kind, label: marking.label, x: marking.y, y: -marking.x,
+                    width: marking.width, height: marking.height, rotation: marking.rotation - 90
+                )
+            }
+        )
+    }
+}

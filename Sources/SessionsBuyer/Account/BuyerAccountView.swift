@@ -1,0 +1,585 @@
+#if canImport(UIKit)
+import SwiftUI
+import SessionsAccount
+import SessionsDesignSystem
+import SessionsHomeBlocks
+import SessionsVerticals
+import SessionsModels
+
+/// Destinations reachable from the account hub.
+public enum AccountRoute: Hashable, Identifiable {
+    case purchases
+    case purchase(OwnedProduct)
+    case challenges
+    case challenge(ChallengesModel.ChallengeItem)
+    /// A challenge known only by its id (the account card's).
+    case challengeID(ID)
+
+    public var id: Self { self }
+    case settings
+    case reviews
+    case alerts
+}
+
+/// The viewer's account with the business: "You at <business>", their teams,
+/// balances, passes, challenges and settings — signed out, the business's own
+/// sign-in page. The white label's Account tab and Sessions Kit's account.
+public struct BuyerAccountView: View {
+    @Environment(BuyerHost.self) private var session
+    @Environment(BusinessChromeModel.self) private var chrome
+    @Environment(BuyerRouter.self) private var router
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.buyerPresentation) private var presentation
+    @Environment(\.openURL) private var openURL
+    @Environment(CarouselPresenter.self) private var carousel
+    /// A screen opened over the account where it can't push one (Sessions Kit).
+    @State private var presentedRoute: AccountRoute?
+    @State private var model: AccountModel?
+    @State private var path = NavigationPath()
+    @State private var redeemingGiftCard = false
+    @State private var showingDeveloperSettings = false
+    /// Bumped by pull to refresh so the balances due reload with the rest.
+    @State private var refreshID = 0
+    /// The business and sign-in the current model was made for.
+    @State private var modelKey: String?
+    /// "You at <business>" without the identity row: what's next, the pass
+    /// in hand and the next milestone — Home's card, leading the account.
+    @State private var summary: HomeAccountModel?
+    @Environment(VerticalsHost.self) private var verticals
+    /// The app's developer settings, behind a gear in the bar (debug builds).
+    private let developerSettings: (() -> AnyView)?
+    /// Lists the viewer's upcoming bookings here, as the web's
+    /// `<sessions-account>` does; the white label keeps them on its Schedule
+    /// tab's My sessions instead.
+    private let showsUpcoming: Bool
+    @State private var upcoming: AccountScheduleModel?
+
+    public init(showsUpcoming: Bool = false, developerSettings: (() -> AnyView)? = nil) {
+        self.showsUpcoming = showsUpcoming
+        self.developerSettings = developerSettings
+    }
+
+    public var body: some View {
+        if presentation == .push {
+            NavigationStack(path: $path) { page }
+        } else {
+            page
+                .accountRouteSheet($presentedRoute, challenges: loadedChallenges) { await model?.load() }
+        }
+    }
+
+    /// Opens `route` the way this host can: pushed in the account's own
+    /// stack, or over the account in a sheet of its own.
+    private func open(_ route: AccountRoute) {
+        if presentation == .push {
+            path.append(route)
+        } else {
+            presentedRoute = route
+        }
+    }
+
+    /// The account's pages, at the stack's root.
+    private func show(_ route: AccountRoute) {
+        if presentation == .push {
+            path = NavigationPath([route])
+        } else {
+            presentedRoute = route
+        }
+    }
+
+    @ViewBuilder
+    private func sessionDestination(_ route: BuyerRoute) -> some View {
+        if case .session(let id, let handle, let title, let preview) = route {
+            SessionDetailView(sessionId: id, handle: handle, title: title, preview: preview.value)
+        }
+    }
+
+    private var page: some View {
+            Group {
+                switch session.phase {
+                case .launching:
+                    AccountSkeleton(businessName: chrome.chrome?.name ?? "")
+                case .anonymous:
+                    signInPrompt
+                case .signedIn:
+                    if let model {
+                        content(model)
+                    } else {
+                        loading
+                    }
+                }
+            }
+            .navigationTitle(L10n.string("account.title"))
+            .toolbar {
+                if developerSettings != nil {
+                    SessionsSettingsToolbarItem { showingDeveloperSettings = true }
+                }
+            }
+            .sheet(isPresented: $showingDeveloperSettings) {
+                developerSettings?()
+            }
+            .background(brand.surfaceSecondaryBackground)
+            .navigationDestination(for: AccountRoute.self) { route in
+                destination(route)
+            }
+            // My schedule's rows push their session. Without this the stack
+            // had no destination for `Route`, and a tap on a booking did
+            // nothing.
+            .navigationDestination(for: BuyerRoute.self) { sessionDestination($0) }
+            // A pass Home's card opened: its details, once purchases load.
+            .onChange(of: pendingHoldingKey, initial: true) { _, _ in
+                guard let id = router.pendingHoldingID, case .loaded = model?.status else { return }
+                router.pendingHoldingID = nil
+                openHolding(id)
+            }
+            // An account link the app was opened with: the screen it names,
+            // over the account. Each is the person's own, so signed out the
+            // sign-in comes first.
+            .onChange(of: router.pendingAccountRoute, initial: true) { _, route in
+                guard let route else { return }
+                router.pendingAccountRoute = nil
+                if session.isSignedIn {
+                    show(route)
+                } else {
+                    session.requestSignIn(.mySessions) { show(route) }
+                }
+            }
+            .verticalsDestinations()
+            .task(id: "\(chrome.chrome?.id.rawValue ?? "")-\(phaseID)") {
+                guard case .signedIn = session.phase, let business = chrome.chrome else {
+                    summary = nil
+                    return
+                }
+                let card = HomeAccountModel(client: session.client, businessId: business.id)
+                summary = card
+                await card.load()
+            }
+            .task(id: "\(session.handle)-\(phaseID)") {
+                guard case .signedIn = session.phase else {
+                    model = nil
+                    upcoming = nil
+                    return
+                }
+                if showsUpcoming, upcoming?.handle != session.handle {
+                    let schedule = AccountScheduleModel(client: session.client, handle: session.handle)
+                    upcoming = schedule
+                    Task { await schedule.reload() }
+                }
+                // The task runs again each time a pushed screen pops back
+                // here: keep the model (and what it shows) and refresh it in
+                // place, rather than starting over from the skeleton.
+                let key = "\(session.handle)-\(phaseID)"
+                if let model, modelKey == key {
+                    await model.load()
+                    return
+                }
+                let model = AccountModel(
+                    rootClient: session.client,
+                    businessHandle: session.handle,
+                    updatesBookingSurfaces: session.updatesBookingSurfaces
+                )
+                self.model = model
+                modelKey = key
+                await model.load()
+            }
+    }
+
+    /// Who the account is for — not their details, so a refreshed name or
+    /// photo updates the page in place instead of starting it over.
+    private var phaseID: String {
+        switch session.phase {
+        case .launching: "launching"
+        case .anonymous: "anonymous"
+        case .signedIn(let user): user.id.rawValue
+        }
+    }
+
+    private var loading: some View {
+        AccountSkeleton(businessName: chrome.chrome?.name ?? "")
+    }
+
+    @ViewBuilder
+    private func destination(_ route: AccountRoute) -> some View {
+        AccountRouteDestination(route: route, challenges: loadedChallenges) { await model?.load() }
+    }
+
+    private var loadedChallenges: [ChallengesModel.ChallengeItem] {
+        if case .loaded(let p) = model?.status { return p.challenges }
+        return []
+    }
+
+    /// Signed out: the business's own sign-in page, its mark, what an
+    /// account here holds, and its Schedule to browse instead.
+    private var signInPrompt: some View {
+        ScrollView {
+            BusinessSignInPrompt(
+                businessName: chrome.chrome?.name,
+                iconURL: chrome.chrome?.iconURL,
+                onSignIn: { session.requestSignIn(.mySessions) },
+                onBrowse: browse
+            )
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    /// The Schedule tab instead, where the host has one.
+    private var browse: (@MainActor () -> Void)? {
+        guard router.offers(.schedule) else { return nil }
+        return { router.selection = .schedule }
+    }
+
+    @ViewBuilder
+    private func content(_ model: AccountModel) -> some View {
+        LoadingView(model.status, retry: { Task { await model.load() } }) { payload in
+            ScrollView {
+                // Spacing 0: each block puts its space under itself, so the
+                // sections that hide (teams, balances, purchases, challenges)
+                // leave no gap behind.
+                VStack(alignment: .leading, spacing: 0) {
+                    summaryCard
+                        .padding(.bottom, SessionsSpacing.xl)
+                    if let upcoming {
+                        upcomingSection(upcoming)
+                            .padding(.bottom, SessionsSpacing.xl)
+                    }
+                    MyTeamsSection(businessHandle: session.handle)
+                    OutstandingBalancesSection(refreshID: refreshID)
+                    purchasesSection(payload)
+                        .modifier(SelfHidingSectionPadding())
+                    challengesSection(payload)
+                        .modifier(SelfHidingSectionPadding())
+                    linksSection
+                        .padding(.bottom, SessionsSpacing.xl)
+                    // The app and its version, as every Sessions app's
+                    // settings end.
+                    SessionsAppAbout()
+                        .sessionsCardSurface(padding: SessionsSpacing.md)
+                }
+                .selfHidingSectionSpacing(SessionsSpacing.xl)
+                .padding()
+            }
+            .refreshable {
+                refreshID += 1
+                async let account: Void = model.load()
+                async let card: Void? = summary?.load()
+                async let bookings: Void? = upcoming?.reload()
+                _ = await (account, card, bookings)
+            }
+            .toast(Binding(get: { model.notice }, set: { model.notice = $0 }))
+        } empty: {
+            EmptyView()
+        } skeleton: {
+            AccountSkeleton(businessName: chrome.chrome?.name ?? "")
+        }
+    }
+
+    /// Changes when a pass is waiting to open or the account finishes
+    /// loading, so whichever comes second opens it.
+    private var pendingHoldingKey: String {
+        let loaded = if case .loaded = model?.status { true } else { false }
+        return "\(router.pendingHoldingID?.rawValue ?? "")-\(loaded)"
+    }
+
+    /// The pass's own details, else (not loaded, or gone) the purchases.
+    private func openHolding(_ id: ID) {
+        if case .loaded(let payload) = model?.status,
+           let purchase = payload.purchases.first(where: { $0.id == id }) {
+            show(.purchase(purchase))
+        } else {
+            show(.purchases)
+        }
+    }
+
+    @ViewBuilder
+    private var summaryCard: some View {
+        if let summary, let business = chrome.chrome {
+            HomeAccountCard(
+                model: summary,
+                businessName: business.name,
+                businessIconURL: business.iconURL,
+                assetBaseURL: session.origin,
+                timeZone: TimeZone(identifier: business.timezone) ?? .current,
+                currencyCode: verticals.currencyCode,
+                actions: HomeAccountCardActions(
+                    onOpenSession: { id, title in openSession(id, title: title) },
+                    // The bookings themselves live on the Schedule tab, its
+                    // My sessions filter on — or, with no tab to switch to,
+                    // the business's page on Sessions, as the web embed's
+                    // card links without a `schedule-url`.
+                    onOpenSchedule: { showSchedule() },
+                    // This is their account: no way "back" to it.
+                    onOpenAccount: nil,
+                    onOpenPurchases: { open(.purchases) },
+                    onOpenProducts: {
+                        if router.offers(.home) { router.showProducts() } else { openOnSessions("products") }
+                    },
+                    onOpenChallenge: { id in
+                        if presentation == .push {
+                            path.append(VerticalsRoute.challenge(id: id, name: nil))
+                        } else {
+                            open(.challengeID(id))
+                        }
+                    },
+                    // Listed on this page already when it shows them.
+                    onOpenBookings: showsUpcoming ? nil : { showSchedule() },
+                    onOpenHolding: { id in openHolding(id) },
+                    onOpenSettings: { open(.settings) },
+                    onSignOut: { Task { await session.signOut() } }
+                )
+            )
+        }
+    }
+
+    /// A row that opens `route`: a link in the account's own stack, a button
+    /// that opens it over the account otherwise.
+    @ViewBuilder
+    private func routeLink(_ route: AccountRoute, @ViewBuilder label: () -> some View) -> some View {
+        if presentation == .push {
+            NavigationLink(value: route, label: label)
+        } else {
+            Button { open(route) } label: { label().contentShape(Rectangle()) }
+        }
+    }
+
+    /// A session the card names: pushed here, or in the session sheet.
+    private func openSession(_ id: ID, title: String) {
+        if presentation == .push {
+            path.append(BuyerRoute.session(id: id, handle: session.handle, title: title))
+        } else {
+            carousel.present(items: [SessionRef(id: id, handle: session.handle, title: title, startAt: .now, endAt: nil)], selection: id)
+        }
+    }
+
+    private func showSchedule() {
+        if router.offers(.schedule) { router.showMySchedule() } else { openOnSessions(nil) }
+    }
+
+    /// The business's own page on Sessions (`/@handle/<page>`).
+    private func openOnSessions(_ page: String?) {
+        var url = session.origin.appending(path: "@\(session.handle)")
+        if let page { url.append(path: page) }
+        openURL(url)
+    }
+
+    /// The viewer's upcoming bookings here, as the schedule lists them.
+    private func upcomingSection(_ schedule: AccountScheduleModel) -> some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+            MyScheduleContent(schedule: schedule, mode: .list, fixedWindow: true)
+        }
+    }
+
+    /// Always shown, as on Android and the web: with nothing bought, the
+    /// section says where passes will land rather than vanishing.
+    private func purchasesSection(_ payload: AccountModel.Payload) -> some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+            SectionHeader(L10n.string("account.products"))
+            if payload.purchases.isEmpty {
+                SessionsEmptyState(
+                    L10n.string("account.products.empty.title"),
+                    message: L10n.string("account.products.empty.message"),
+                    systemImage: "ticket",
+                    compact: true
+                )
+            } else {
+                ForEach(payload.purchases) { purchase in
+                    routeLink(AccountRoute.purchase(purchase)) {
+                        PurchaseCard(row: purchase)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func challengesSection(_ payload: AccountModel.Payload) -> some View {
+        if !payload.challenges.isEmpty {
+            VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                SectionHeader(L10n.string("account.challenges"))
+                ForEach(payload.challenges) { item in
+                    routeLink(AccountRoute.challenge(item)) {
+                        ChallengeProgressCard(item: item)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var linksSection: some View {
+        VStack(spacing: 0) {
+            // Everything bought here, live or spent, as the web's account
+            // Purchases page lists it.
+            routeLink(AccountRoute.purchases) {
+                AccountLinkRow(title: L10n.string("account.purchases"), systemImage: "bag")
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 52)
+            // A business that sells no gift cards has none to redeem.
+            if chrome.chrome?.hasGiftCards == true {
+                Button {
+                    redeemingGiftCard = true
+                } label: {
+                    AccountLinkRow(title: L10n.string("giftcard.redeem.title"), systemImage: "giftcard")
+                }
+                .buttonStyle(.plain)
+                Divider().padding(.leading, 52)
+            }
+            routeLink(AccountRoute.reviews) {
+                AccountLinkRow(title: MyReviewsView.rowTitle, systemImage: "star.bubble")
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.leading, 52)
+            routeLink(AccountRoute.alerts) {
+                AccountLinkRow(title: MyAlertsView.rowTitle, systemImage: "bell")
+            }
+            .buttonStyle(.plain)
+        }
+        .sessionsCardSurface(padding: 0)
+        .sheet(isPresented: $redeemingGiftCard) {
+            if let business = chrome.chrome {
+                RedeemGiftCardSheet(
+                    model: RedeemGiftCardModel(client: session.client, businessId: business.id),
+                    onRedeemed: { await model?.load() }
+                )
+                .brandTheme(brand)
+                .tint(brand.accentTextColor)
+            }
+        }
+    }
+}
+
+// MARK: - Cards
+
+/// The account hub while it loads: the account card's shape, in the loaded
+/// screen's stack and paddings, so nothing moves when the account arrives.
+private struct AccountSkeleton: View {
+    var businessName = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                HomeAccountCardPlaceholder(businessName: businessName)
+            }
+            .padding()
+        }
+        .scrollDisabled(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.string("common.loading"))
+    }
+}
+
+/// The shared booking-row skeleton, under the name this app's lists use.
+typealias BookingCardSkeleton = BookingRowCardSkeleton
+
+/// A booking in the account lists: the shared ``BookingRowCard`` Go draws
+/// too, so a booking reads the same in both apps.
+struct BookingCard: View {
+    let row: AccountModel.BookingRow
+
+    var body: some View {
+        BookingRowCard(
+            title: row.title,
+            startAt: row.startAt?.date,
+            locationName: row.locationName,
+            status: status,
+            matchup: row.matchup,
+            staff: row.staffFaces,
+            // The app is the business's own: its mark rides the faces
+            // without its name joining the place line.
+            mark: row.business
+        )
+    }
+
+    /// A league fixture's confirmed booking is the normal case and carries no
+    /// badge (league-match-rows.md, "The account schedule"); every other
+    /// booking keeps its status.
+    private var status: BookingRowCard.Status? {
+        // A confirmed place is the normal case, as in Go: only a waitlist
+        // or an offer is called out.
+        if row.status == "confirmed" { return nil }
+        return .init(AccountStatus.label(row.status), tone: AccountStatus.bookingTone(row.status))
+    }
+}
+
+private struct ChallengeProgressCard: View {
+    let item: ChallengesModel.ChallengeItem
+
+    var body: some View {
+        SessionsCard {
+            HStack(spacing: SessionsSpacing.md) {
+                if let progress = item.progress {
+                    ProgressRing(progress: progress.fraction, lineWidth: 6) {
+                        Text("\(Int((progress.fraction * 100).rounded()))%")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .frame(width: 48, height: 48)
+                }
+                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                    Text(item.name)
+                        .font(SessionsTypography.rowTitleStrong)
+                        .foregroundStyle(.primary)
+                    if let progress = item.progress {
+                        Text(progress.isComplete
+                            ? L10n.string("challenges.progress.complete")
+                            : "\(progress.completed) of \(item.goalSessionCount) sessions")
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+private struct AccountLinkRow: View {
+    @Environment(\.brandTheme) private var brand
+    let title: String
+    let systemImage: String
+    var tint: Color?
+
+    var body: some View {
+        HStack(spacing: SessionsSpacing.md) {
+            Image(systemName: systemImage)
+                .frame(width: 24)
+                .foregroundStyle(tint ?? brand.accentTextColor)
+            Text(title)
+                .foregroundStyle(tint ?? .primary)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.sessionsSubduedText)
+        }
+        .padding(SessionsSpacing.lg)
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Status mapping
+
+enum AccountStatus {
+    static func label(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    static func bookingTone(_ raw: String) -> StatusBadge.Tone {
+        switch raw {
+        case "confirmed": return .positive
+        case "waitlisted": return .warning
+        case "offered": return .accent
+        case "cancelled": return .neutral
+        default: return .neutral
+        }
+    }
+
+    static func purchaseTone(_ raw: String) -> StatusBadge.Tone {
+        switch raw {
+        case "active": return .positive
+        case "pastDue", "unpaid", "incomplete", "paymentActionRequired": return .critical
+        case "expired", "exhausted", "redeemed", "cancelled": return .neutral
+        default: return .neutral
+        }
+    }
+}
+#endif
