@@ -155,6 +155,8 @@ public struct BookableSession: Sendable {
     public let myConfirmationCode: String?
     public let businessId: ID
     public let businessName: String
+    /// `/@handle`: where the Lock Screen's booking opens the session again.
+    public let businessHandle: String?
     /// Whether a signed-out buyer can book as a guest.
     public let guestCheckout: GuestCheckoutPolicy
     let stripePublishableKey: String?
@@ -471,6 +473,7 @@ public struct BookableSession: Sendable {
         myConfirmationCode = data.myBooking?.confirmationCode?.nilIfBlank
         businessId = activity.business.id
         businessName = activity.business.name
+        businessHandle = activity.business.handle?.nilIfBlank
         guestCheckout = GuestCheckoutPolicy(enabled: activity.business.guestCheckoutEnabled, siteKey: botChallengeSiteKey)
         stripePublishableKey = activity.stripePublishableKey
         price = data.paymentResolution?.price ?? data.price

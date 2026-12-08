@@ -1059,6 +1059,114 @@
           }
         }
       }
+    },
+    "liveActivities.toggle": {
+      "comment": "Settings switch: show a booked class on the Lock Screen and in the Dynamic Island.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Activities"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activités en direct"
+          }
+        }
+      }
+    },
+    "liveActivities.footer": {
+      "comment": "Footer under the Live Activities switch.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your next class on the Lock Screen and in the Dynamic Island as it gets close: the time left, your spot and your check-in code."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre prochain cours sur l’écran verrouillé et dans la Dynamic Island à l’approche du début : le temps restant, votre place et votre code d’arrivée."
+          }
+        }
+      }
+    },
+    "liveActivities.footerSystemOff": {
+      "comment": "Footer when iOS itself has Live Activities off for the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Activities are off for this app in iOS Settings. Turn them on there to see your next class on the Lock Screen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les activités en direct sont désactivées pour cette app dans les Réglages d’iOS. Activez-les pour voir votre prochain cours sur l’écran verrouillé."
+          }
+        }
+      }
+    },
+    "liveActivities.openSettings": {
+      "comment": "Button that opens the app's page in the iOS Settings app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir Réglages"
+          }
+        }
+      }
+    },
+    "liveActivities.onLockScreen": {
+      "comment": "The Live Activities switch's row.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show booked classes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les cours réservés"
+          }
+        }
+      }
+    },
+    "liveActivities.off": {
+      "comment": "Row when iOS itself has Live Activities off for the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off in iOS"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivées"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -113,21 +113,18 @@ public struct SessionBookingView: View {
             if phase == .booked || phase?.isWaitlisted == true { onBooked?() }
             if phase == .booked { host.purchaseCompleted() }
             // Booked: on the Lock Screen until it starts, and on the widgets.
-            if phase == .booked, let model, var next = model.nextBooking {
+            if phase == .booked, let model, let next = model.nextBooking {
                 #if os(iOS)
-                next.accentHex = brand.accentHex
-                next.accentOnHex = brand.accentOnHex
-                BookingLiveActivity.booked(next)
+                let iconURL = model.detail?.businessIconURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+                BookingSurfaces.booked(next, brand: brand, iconURL: iconURL)
                 #endif
             }
         }
         // The confirmation code arrives a beat after the booking lands.
         .onChange(of: model?.confirmationCode) { _, code in
-            guard code != nil, model?.phase == .booked, var next = model?.nextBooking else { return }
+            guard code != nil, model?.phase == .booked, let next = model?.nextBooking else { return }
             #if os(iOS)
-            next.accentHex = brand.accentHex
-            next.accentOnHex = brand.accentOnHex
-            BookingLiveActivity.booked(next)
+            BookingSurfaces.booked(next, brand: brand, iconURL: nil)
             #endif
         }
         .sheet(isPresented: $checkingOut, onDismiss: {

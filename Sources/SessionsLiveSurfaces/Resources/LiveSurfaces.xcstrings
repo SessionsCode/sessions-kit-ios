@@ -268,6 +268,30 @@
         }
       }
     },
+    "liveSurfaces.ended": {
+      "extractionState": "manual",
+      "comment": "The booking Live Activity once its class is over, where the countdown was.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminó"
+          }
+        }
+      }
+    },
     "liveSurfaces.today %@": {
       "extractionState": "manual",
       "localizations": {
@@ -412,6 +436,234 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld personas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "liveSurfaces.checkInCode": {
+      "extractionState": "manual",
+      "comment": "VoiceOver label for the Live Activity's QR button, which opens the booking's check-in code in the app.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check-in code"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code d’arrivée"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código de llegada"
+          }
+        }
+      }
+    },
+    "liveSurfaces.seat %@": {
+      "comment": "One seat in a seated show, e.g. Seat C12.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seat %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siège %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asiento %@"
+          }
+        }
+      }
+    },
+    "liveSurfaces.seats %@": {
+      "comment": "Several seats, e.g. Seats C12, C13 and C14.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seats %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sièges %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asientos %@"
+          }
+        }
+      }
+    },
+    "liveSurfaces.seatCaps": {
+      "comment": "Over a big seat number on the card's stub.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SEAT"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SIÈGE"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ASIENTO"
+          }
+        }
+      }
+    },
+    "liveSurfaces.seatsCaps": {
+      "comment": "Over several seat numbers on the card's stub.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SEATS"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SIÈGES"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ASIENTOS"
+          }
+        }
+      }
+    },
+    "liveSurfaces.ticketsCaps": {
+      "comment": "Over the ticket count on the card's stub, for general admission.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TICKETS"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BILLETS"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ENTRADAS"
+          }
+        }
+      }
+    },
+    "liveSurfaces.peopleCaps": {
+      "comment": "The ticket stub's caption over how many people a booking is for.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PEOPLE"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PERSONNES"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PERSONAS"
+          }
+        }
+      }
+    },
+    "liveSurfaces.tickets %lld": {
+      "comment": "How many tickets a ticketed booking holds.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ticket"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tickets"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld billet"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld billets"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld entrada"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld entradas"
                 }
               }
             }

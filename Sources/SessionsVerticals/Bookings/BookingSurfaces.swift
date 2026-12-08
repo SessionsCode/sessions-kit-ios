@@ -1,5 +1,6 @@
 import Foundation
 import SessionsModels
+import SessionsDesignSystem
 import SessionsLiveSurfaces
 
 /// What the apps tell the booking Live Activity and the next-booking widget,
@@ -45,6 +46,79 @@ public enum BookingSurfaces {
         #endif
     }
 
+    /// A tap on the Lock Screen's booking, as the app hands it back: the
+    /// session's page, with its check-in code up for the QR button.
+    public struct LockScreenLink: Hashable, Sendable {
+        public let sessionId: ID
+        public let handle: String
+        public let title: String
+        public let showsCheckIn: Bool
+
+        /// Nil for any other link.
+        public init?(_ url: URL) {
+            guard let link = NextBookingLink(url) else { return nil }
+            sessionId = ID(link.sessionId)
+            handle = link.businessHandle
+            title = link.title
+            showsCheckIn = link.showsCheckIn
+        }
+    }
+
+    /// Whether Live Activities are on in the app's own Settings.
+    public static var liveActivitiesEnabled: Bool {
+        #if os(iOS)
+        BookingLiveActivity.isEnabled
+        #else
+        false
+        #endif
+    }
+
+    /// The app opened: a booking whose class is already over comes off the
+    /// Lock Screen, whichever screen the buyer opens to.
+    public static func endFinished() {
+        #if os(iOS)
+        BookingLiveActivity.endFinished()
+        #endif
+    }
+
+    #if os(iOS)
+    /// A booking just landed (or changed): on the widgets and the Lock Screen
+    /// in the business's own gradient, and with its icon once that's fetched
+    /// — a widget can't load a remote image itself.
+    static func booked(_ booking: NextBooking, brand: BrandTheme, iconURL: URL?) {
+        var booking = booking
+        booking.accentHex = brand.accentHex
+        booking.accentOnHex = brand.accentOnHex
+        booking.gradient = gradient(brand)
+        BookingLiveActivity.booked(booking)
+        guard let iconURL else { return }
+        Task {
+            guard let icon = await LiveSurfaceIcon.fetch(iconURL) else { return }
+            booking.iconData = icon
+            BookingLiveActivity.booked(booking)
+        }
+    }
+
+    /// The brand's monogram fill — its gradient, angle and the ink that
+    /// clears 4.5:1 across it — or the accent alone for a theme with no
+    /// gradient; nil for a neutral theme.
+    static func gradient(_ brand: BrandTheme) -> LiveSurfaceGradient? {
+        if let monogram = brand.monogram {
+            return LiveSurfaceGradient(
+                stops: monogram.stops.map { LiveSurfaceGradient.Stop(hex: $0.hex, offset: $0.offset) },
+                angle: monogram.angle,
+                inkHex: monogram.ink
+            )
+        }
+        guard let accent = brand.accentHex, let monogram = BrandMonogram(fromHex: accent) else { return nil }
+        return LiveSurfaceGradient(
+            stops: monogram.stops.map { LiveSurfaceGradient.Stop(hex: $0.hex, offset: $0.offset) },
+            angle: monogram.angle,
+            inkHex: brand.accentOnHex ?? monogram.ink
+        )
+    }
+    #endif
+
     /// A booking was cancelled: off the Lock Screen and the widgets.
     public static func cancelled(sessionId: ID) {
         #if os(iOS)
@@ -73,6 +147,7 @@ extension BookingSurfaces {
             sessionId: "debug-sample",
             title: "Sunrise Flow",
             businessName: "Harbour Yoga Downtown",
+            businessHandle: "harbour-yoga",
             placeName: "Harbour Street",
             address: "100 Harbour St, Ottawa",
             startAt: start,
@@ -82,7 +157,11 @@ extension BookingSurfaces {
             confirmationCode: "75CR-YCXB",
             accentHex: "#E4402F",
             accentOnHex: "#FFFFFF",
-            bookedAt: .now.addingTimeInterval(-35 * 60)
+            bookedAt: .now.addingTimeInterval(-35 * 60),
+            // A brand gradient, so the sample wears one as a real booking does.
+            gradient: BrandMonogram(fromHex: "#A6001C", toHex: "#E4402F", angle: 135).map {
+                LiveSurfaceGradient(stops: $0.stops.map { LiveSurfaceGradient.Stop(hex: $0.hex, offset: $0.offset) }, angle: $0.angle, inkHex: $0.ink)
+            }
         ))
         #endif
     }

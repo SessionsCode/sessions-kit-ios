@@ -209,6 +209,9 @@ public struct SessionPageIntents {
     /// Whether a Siri "book" intent asked for this session's booking flow,
     /// taking the request.
     public var consumeBookingRequest: @MainActor (ID) -> Bool
+    /// Whether the Lock Screen's QR button asked for this session's check-in
+    /// code, taking the request.
+    public var consumeCheckInRequest: @MainActor (ID) -> Bool
     /// The booking flow opened.
     public var startedBooking: @MainActor (SessionPageIntentInfo) -> Void
     /// The viewer's place was cancelled.
@@ -218,12 +221,14 @@ public struct SessionPageIntents {
         onscreen: @escaping @MainActor (SessionPageIntentInfo?) -> AnyView,
         viewed: @escaping @MainActor (SessionPageIntentInfo) -> Void,
         consumeBookingRequest: @escaping @MainActor (ID) -> Bool,
+        consumeCheckInRequest: @escaping @MainActor (ID) -> Bool = { _ in false },
         startedBooking: @escaping @MainActor (SessionPageIntentInfo) -> Void,
         cancelled: @escaping @MainActor (SessionPageIntentInfo, SessionPageCancelledBooking) -> Void
     ) {
         self.onscreen = onscreen
         self.viewed = viewed
         self.consumeBookingRequest = consumeBookingRequest
+        self.consumeCheckInRequest = consumeCheckInRequest
         self.startedBooking = startedBooking
         self.cancelled = cancelled
     }

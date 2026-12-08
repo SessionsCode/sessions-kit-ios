@@ -12,6 +12,9 @@ public struct NextBooking: Codable, Hashable, Sendable {
     public var title: String
     /// "Harbour Yoga Downtown".
     public var businessName: String
+    /// `harbour-yoga`: with the session's id, what opens its page again
+    /// from the Lock Screen (``NextBookingLink``).
+    public var businessHandle: String?
     /// "Studio A", the room or venue; nil when the session names none.
     public var placeName: String?
     /// The street address, for the check-in step's Directions.
@@ -22,6 +25,12 @@ public struct NextBooking: Codable, Hashable, Sendable {
     public var spots: [String]
     /// How many places the booking holds (the buyer and their guests).
     public var places: Int
+    /// The spots are seats in a seated show ("Seat C12"), not a class's
+    /// spots on the floor ("Spot 6").
+    public var seats: Bool?
+    /// A ticketed show or event: its places read as tickets ("3 tickets"),
+    /// not people.
+    public var ticketed: Bool?
     /// "75CR-YCXB", read out at the desk.
     public var confirmationCode: String?
     /// The business's accent (`#RRGGBB`) and the ink that reads on it: the
@@ -30,48 +39,95 @@ public struct NextBooking: Codable, Hashable, Sendable {
     public var accentOnHex: String?
     /// When it was booked: the Live Activity's bar fills from here to the start.
     public var bookedAt: Date?
+    /// The business's brand gradient, which fills the Live Activity's card.
+    public var gradient: LiveSurfaceGradient?
+    /// The business's icon, downsampled to a small PNG (``LiveSurfaceIcon``):
+    /// a widget can't load a remote image, so the app fetches it once.
+    public var iconData: Data?
 
     public init(
         sessionId: String,
         title: String,
         businessName: String,
+        businessHandle: String? = nil,
         placeName: String? = nil,
         address: String? = nil,
         startAt: Date,
         endAt: Date? = nil,
         spots: [String] = [],
         places: Int = 1,
+        seats: Bool? = nil,
+        ticketed: Bool? = nil,
         confirmationCode: String? = nil,
         accentHex: String? = nil,
         accentOnHex: String? = nil,
-        bookedAt: Date? = nil
+        bookedAt: Date? = nil,
+        gradient: LiveSurfaceGradient? = nil,
+        iconData: Data? = nil
     ) {
         self.sessionId = sessionId
         self.title = title
         self.businessName = businessName
+        self.businessHandle = businessHandle
         self.placeName = placeName
         self.address = address
         self.startAt = startAt
         self.endAt = endAt
         self.spots = spots
         self.places = places
+        self.seats = seats
+        self.ticketed = ticketed
         self.confirmationCode = confirmationCode
         self.accentHex = accentHex
         self.accentOnHex = accentOnHex
         self.bookedAt = bookedAt
+        self.gradient = gradient
+        self.iconData = iconData
+    }
+
+    /// What a later write for the same session doesn't know yet — the
+    /// spots, code, colours and icon a schedule row or the code's own
+    /// arrival leaves out — kept from the booking already stored.
+    func filled(from earlier: NextBooking) -> NextBooking {
+        var booking = self
+        if booking.spots.isEmpty { booking.spots = earlier.spots }
+        if booking.confirmationCode == nil { booking.confirmationCode = earlier.confirmationCode }
+        if booking.address == nil { booking.address = earlier.address }
+        if booking.accentHex == nil { booking.accentHex = earlier.accentHex; booking.accentOnHex = earlier.accentOnHex }
+        if booking.gradient == nil { booking.gradient = earlier.gradient }
+        if booking.iconData == nil { booking.iconData = earlier.iconData }
+        if booking.bookedAt == nil { booking.bookedAt = earlier.bookedAt }
+        if booking.businessName.isEmpty { booking.businessName = earlier.businessName }
+        if booking.businessHandle == nil { booking.businessHandle = earlier.businessHandle }
+        if booking.placeName == nil { booking.placeName = earlier.placeName }
+        if booking.seats == nil { booking.seats = earlier.seats }
+        if booking.ticketed == nil { booking.ticketed = earlier.ticketed }
+        booking.places = max(booking.places, earlier.places)
+        return booking
     }
 
     /// When the booking stops being "next": the end, or an hour after a start
     /// with no end.
     public var over: Date { endAt ?? startAt.addingTimeInterval(60 * 60) }
 
-    /// "Spot 5", "Spots 3, 4 and 9"; nil with no map.
+    /// The session's page in the app, or that page with its check-in code
+    /// up; nil without the business's handle to find it by.
+    public func link(showsCheckIn: Bool) -> URL? {
+        guard let businessHandle else { return nil }
+        return NextBookingLink(sessionId: sessionId, businessHandle: businessHandle, title: title, showsCheckIn: showsCheckIn).url
+    }
+
+    /// "Spot 5", "Spots 3, 4 and 9", "Seats C12 and C13"; nil with no map.
     public var spotsLabel: String? {
         guard !spots.isEmpty else { return nil }
-        let list = spots.formatted(.list(type: .and))
-        return spots.count == 1
-            ? String(format: LiveSurfacesL10n.string("liveSurfaces.spot %@"), list)
-            : String(format: LiveSurfacesL10n.string("liveSurfaces.spots %@"), list)
+        let list = spots.formatted(.list(type: .and).locale(LiveSurfacesL10n.locale))
+        let key: String.LocalizationValue = switch (seats == true, spots.count == 1) {
+        case (true, true): "liveSurfaces.seat %@"
+        case (true, false): "liveSurfaces.seats %@"
+        case (false, true): "liveSurfaces.spot %@"
+        case (false, false): "liveSurfaces.spots %@"
+        }
+        return String(format: LiveSurfacesL10n.string(key), list)
     }
 }
 
@@ -140,9 +196,20 @@ public enum NextBookingStore {
     /// Adds (or replaces, by session) one booking — the moment it lands.
     @discardableResult
     public static func upsert(_ booking: NextBooking) -> Bool {
-        var bookings = read().filter { $0.sessionId != booking.sessionId }
+        let stored = read()
+        var booking = booking
+        if let earlier = stored.first(where: { $0.sessionId == booking.sessionId }) {
+            booking = booking.filled(from: earlier)
+        }
+        var bookings = stored.filter { $0.sessionId != booking.sessionId }
         bookings.append(booking)
         return write(bookings)
+    }
+
+    /// The stored booking for one session — how the Live Activity finds the
+    /// icon it can't carry in its own (4 KB) attributes.
+    public static func booking(sessionId: String, now: Date = .now) -> NextBooking? {
+        read(now: now).first { $0.sessionId == sessionId }
     }
 
     /// Takes a cancelled booking off the widgets.
@@ -153,6 +220,17 @@ public enum NextBookingStore {
 }
 
 enum LiveSurfacesL10n {
+    /// The language the strings resolve in, with the person's region and
+    /// clock: times and lists read in the same language as the words around
+    /// them. The widget extension declares no languages of its own, so
+    /// `Locale.current` there is English even on a French phone.
+    static var locale: Locale {
+        guard let language = Bundle.module.preferredLocalizations.first else { return .current }
+        var components = Locale.Components(locale: .current)
+        components.languageComponents = Locale.Language.Components(identifier: language)
+        return Locale(components: components)
+    }
+
     static func string(_ key: String.LocalizationValue) -> String {
         String(localized: key, table: "LiveSurfaces", bundle: .module)
     }

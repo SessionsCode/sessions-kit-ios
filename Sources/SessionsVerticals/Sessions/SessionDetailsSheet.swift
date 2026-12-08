@@ -279,12 +279,15 @@ extension SessionBookingModel {
             sessionId: sessionId.rawValue,
             title: detail.title,
             businessName: detail.businessName,
+            businessHandle: detail.businessHandle,
             placeName: detail.locationName?.nilIfBlank,
             address: detail.locationAddress,
             startAt: detail.startAt,
             endAt: detail.endAt,
             spots: bookedSeatLabels.sorted { $0.localizedStandardCompare($1) == .orderedAscending },
             places: max(1, bookedAdmissions),
+            seats: detail.isTicketed && !bookedSeatLabels.isEmpty,
+            ticketed: detail.isTicketed || detail.isPerformance,
             confirmationCode: confirmationCode,
             bookedAt: .now
         )

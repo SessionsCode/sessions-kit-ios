@@ -215,6 +215,12 @@ public struct SessionDetailView: View {
                     Task { await model?.load() }
                 }
             }
+            // The Lock Screen's QR button: the code to show at the door,
+            // once the booking is in hand.
+            if let management, session.sessionIntents?.consumeCheckInRequest(sessionId) == true {
+                if management.booking == nil { await management.load() }
+                management.sheet = management.doorAction ?? .checkIn
+            }
         }
         .bookingManagementSheets(management)
     }

@@ -56,7 +56,7 @@ struct SessionBookingQuery: CachedGraphQLOperation {
           coverImage { url(width: 400) thumbhash }
           # The booked confirmation's full-width hero: the wide cover first.
           heroImage: coverImage { url(width: 1200) }
-          business { id name guestCheckoutEnabled localization { timezone } brand { icon { url(width: 96, height: 96) thumbhash } } }
+          business { id name handle guestCheckoutEnabled localization { timezone } brand { icon { url(width: 96, height: 96) thumbhash } } }
           \(registrationBlocksSelection)
         }
         registration {
@@ -199,6 +199,8 @@ struct SessionBookingQuery: CachedGraphQLOperation {
                 }
                 /// Optional so a cached answer from before it was asked still decodes.
                 let brand: Brand?
+                /// Optional so a cached answer from before it was asked still decodes.
+                let handle: String?
                 let id: ID; let name: String; let guestCheckoutEnabled: Bool }
             let id: ID
             let name: String

@@ -294,17 +294,26 @@ private struct MyAlertsContent: View {
             // load and when they fail.
             VStack(spacing: 0) {
                 PushNotificationsSection().padding([.horizontal, .top])
+                #if os(iOS)
+                LiveActivitiesSection().padding([.horizontal, .top])
+                #endif
                 MyAlertsSkeleton()
             }
         case .failed:
             VStack(spacing: 0) {
                 PushNotificationsSection().padding([.horizontal, .top])
+                #if os(iOS)
+                LiveActivitiesSection().padding([.horizontal, .top])
+                #endif
                 SessionsErrorState { Task { await model.load() } }
             }
         case .loaded:
             ScrollView {
                 VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
                     PushNotificationsSection()
+                    #if os(iOS)
+                    LiveActivitiesSection()
+                    #endif
                     AccountSection(
                         L10n.string("alerts.list.heading", table: .bookings),
                         description: L10n.string("alerts.list.descriptionNative", table: .bookings)
