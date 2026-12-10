@@ -15,15 +15,16 @@ import UIKit
 /// `brand.surfacePrimaryBackground`, `brand.radii.card`) or fall back to
 /// `brand.value(_:)` for tokens the wrapper doesn't expose directly.
 public struct BrandTheme: Sendable, Hashable {
-    public enum ColorScheme: String, Decodable, Sendable, Hashable {
+    public enum ColorScheme: String, Codable, Sendable, Hashable {
         case light
         case dark
     }
 
     /// A single `{name, value}` pair from the GraphQL `theming` array.
     /// Conforms to `Decodable` so query response structs can use it
-    /// directly.
-    public struct Token: Decodable, Sendable, Hashable {
+    /// directly, and `Encodable` so a brand can be kept on disk
+    /// (``BusinessIdentity``).
+    public struct Token: Codable, Sendable, Hashable {
         public let name: String
         public let value: String
 
@@ -38,6 +39,12 @@ public struct BrandTheme: Sendable, Hashable {
     /// ``BrandRadii``; `.neutral` resolves to ``BrandRadii/standard``.
     public let radii: BrandRadii
     private let tokens: [String: String]
+
+    /// The tokens the theme was made from, in name order: what a brand
+    /// keeps on disk to be made again (``BusinessIdentity``).
+    public var tokenList: [Token] {
+        tokens.map { Token(name: $0.key, value: $0.value) }.sorted { $0.name < $1.name }
+    }
 
     public init(colorScheme: ColorScheme, tokens: [Token]) {
         self.colorScheme = colorScheme

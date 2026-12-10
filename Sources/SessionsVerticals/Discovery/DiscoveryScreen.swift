@@ -7,7 +7,9 @@ public enum DiscoveryDestination: Hashable, Sendable {
     /// The business's page (its home is the schedule). `brand` is the card's
     /// own, so the page opens in the business's colours rather than turning
     /// branded once it loads.
-    case business(handle: String, name: String, brand: BrandTheme? = nil)
+    /// `preview` is what the card knows of the page (its mark and cover),
+    /// for the page's skeleton.
+    case business(handle: String, name: String, brand: BrandTheme? = nil, preview: BusinessPagePreview? = nil)
     /// A session's detail, over its business.
     case session(id: ID, handle: String, title: String)
     /// The business's Schedule, over its page: a favorite's "+" and Book.
@@ -294,7 +296,7 @@ private struct DiscoveryContent: View {
         .contextMenu {
             // A tap opens the schedule, so the business's own page is here, first, as on Android.
             Button {
-                open(.business(handle: business.handle, name: business.name, brand: business.brandTheme))
+                open(.business(handle: business.handle, name: business.name, brand: business.brandTheme, preview: business.pagePreview))
             } label: {
                 Label(L10n.string("favorites.view"), systemImage: "eye")
             }
@@ -376,7 +378,12 @@ private struct DiscoveryContent: View {
                         ForEach(summaries) { summary in
                             let chips = model.activityChips(summary)
                             Button {
-                                open(.business(handle: summary.business.handle, name: summary.business.name, brand: summary.business.brandTheme))
+                                open(.business(
+                                    handle: summary.business.handle,
+                                    name: summary.business.name,
+                                    brand: summary.business.brandTheme,
+                                    preview: summary.business.pagePreview
+                                ))
                             } label: {
                                 DiscoveryBusinessCard(
                                     business: summary.business,
@@ -415,7 +422,7 @@ private struct DiscoveryContent: View {
         if let session = activity.sessions?.nodes.first {
             open(.session(id: session.id, handle: business.handle, title: activity.name))
         } else {
-            open(.business(handle: business.handle, name: business.name, brand: business.brandTheme))
+            open(.business(handle: business.handle, name: business.name, brand: business.brandTheme, preview: business.pagePreview))
         }
     }
 

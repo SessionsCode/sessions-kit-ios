@@ -21,24 +21,97 @@ struct HeroBlockView: View {
     /// The host's control for the hero's top-trailing corner (Go's heart),
     /// given whether the hero's text is dark.
     var corner: ((Bool) -> AnyView)? = nil
+    /// The business's mark and name, large above the headline — set on the
+    /// page's opening cover only, which then also takes the scroll effects.
+    var identity: HeroIdentity? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    /// The business's nav, where the host has one: the profile header's name
+    /// opens it, as the bar's pill does once the header has scrolled away.
+    @Environment(\.businessNav) private var businessNav
+    @State private var navMenuOpen = false
     /// How far the hero runs up under the navigation bar: the top safe-area
     /// inset where it is the page's first block, else 0.
     @State private var topInset: CGFloat = 0
 
-    private var textIsDark: Bool { config?.resolvedTextIsDark ?? false }
-    private var foreground: Color { textIsDark ? .black : .white }
-    private var foregroundSubdued: Color { foreground.opacity(0.82) }
+    /// The page's opening cover with the business's mark and name: a
+    /// profile header, the photo alone on top and the words on the page.
+    private var isProfile: Bool { identity != nil }
+
+    /// On a profile header the words sit on the page itself, not the photo.
+    private var textIsDark: Bool {
+        isProfile ? colorScheme == .light : config?.resolvedTextIsDark ?? false
+    }
+    private var foreground: Color { isProfile ? .primary : textIsDark ? .black : .white }
+    private var foregroundSubdued: Color { isProfile ? .secondary : foreground.opacity(0.82) }
+
+    /// The cover stretches, drifts and fades with the scroll: only the
+    /// page's opening one, and never under Reduce Motion.
+    private var scrollEffects: Bool { identity != nil && !reduceMotion }
+
+    /// The bars' foot over the cover: the host's measure where it passes
+    /// one, else the hero's own top inset.
+    private var barBottom: CGFloat { max(topInset, identity?.barInset ?? 0) }
 
     var body: some View {
+        if isProfile {
+            // The cover is the photo alone; the mark rides over its foot and
+            // the name, lines and calls to action sit on the page below it,
+            // where they read on any photo.
+            VStack(alignment: .leading, spacing: 0) {
+                cover(Color.clear.frame(maxWidth: .infinity).frame(height: profileCoverHeight))
+                fadingContent
+                    .padding(.top, -Self.profileMarkSize / 2)
+                    .padding(.horizontal, SessionsSpacing.lg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            cover(
+                fadingContent
+                    .padding(SessionsSpacing.xl)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: contentAlignment)
+                    .frame(minHeight: minHeight)
+            )
+        }
+    }
+
+    static let profileMarkSize: CGFloat = 76
+
+    /// The profile header's photo: a wide band under the bars (a shorter
+    /// one for the brand's gradient, which has nothing to show).
+    private var profileCoverHeight: CGFloat {
+        Self.profileCoverHeight(hasMedia: hasMedia, barInset: barBottom)
+    }
+
+    static func profileCoverHeight(hasMedia: Bool, barInset: CGFloat) -> CGFloat {
+        (hasMedia ? 250 : 140) + barInset
+    }
+
+    private var fadingContent: some View {
         content
-            .padding(SessionsSpacing.xl)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: contentAlignment)
-            .frame(minHeight: minHeight)
+            // Under Reduce Motion the words still fade (a fade isn't motion),
+            // so they never sit at full strength behind the bar's pill.
+            .modifier(HeroContentScrollFade(enabled: identity != nil, fadeOnly: reduceMotion, barBottom: barBottom))
+            // The bar's pill names the page once the words are half gone
+            // under it — measured as the fade is, so one hands to the other.
+            .onGeometryChange(for: Bool.self) { [barBottom] proxy in
+                HeroContentScrollFade.progress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom) >= 0.5
+            } action: { underBar in
+                guard let collapsed = identity?.collapsed, collapsed.wrappedValue != underBar else { return }
+                collapsed.wrappedValue = underBar
+            }
+    }
+
+    /// The backdrop, scrim and scroll effects behind `foreground`.
+    private func cover<Foreground: View>(_ foreground: Foreground) -> some View {
+        foreground
             .overlay(alignment: .topTrailing) {
                 if let corner {
                     // The host places it clear of any bars over the cover
                     // (it knows their height; the hero, under them, doesn't).
-                    corner(textIsDark)
+                    // On the photo, so in the photo's own text colour (a
+                    // profile header's words follow the page instead).
+                    corner(config?.resolvedTextIsDark ?? false)
                         .padding(SessionsSpacing.sm)
                 }
             }
@@ -53,14 +126,20 @@ struct HeroBlockView: View {
             .background {
                 ZStack(alignment: .top) {
                     backdrop
+                        .modifier(HeroBackdropParallax(enabled: scrollEffects))
                     scrim
                     topShade
                 }
+                // Pulled down past the top, the whole cover stretches up
+                // from its foot to fill the gap rather than letting the
+                // page's background show above it.
+                .modifier(HeroStretch(enabled: scrollEffects))
                 // Clipped here rather than on the hero, so the backdrop can
                 // run up under the navigation bar (as the web's band runs
                 // under its header) while a `.fill` photo still can't spill
-                // past the sides.
-                .clipped()
+                // past the sides. Open at the top, so the stretch can grow
+                // up past the cover's edge.
+                .clipShape(OpenTopRectangle())
                 .ignoresSafeArea(.container, edges: .top)
             }
     }
@@ -102,8 +181,7 @@ struct HeroBlockView: View {
     @ViewBuilder
     private var scrim: some View {
         let level = config?.scrim ?? .none
-        let hasMedia = config?.background.kind == .image || config?.background.kind == .video
-        if hasMedia, let strength = scrimOpacity(level) {
+        if hasMedia, !isProfile, let strength = scrimOpacity(level) {
             LinearGradient(
                 stops: [
                     .init(color: scrimColor.opacity(strength * 0.15), location: 0),
@@ -170,7 +248,8 @@ struct HeroBlockView: View {
     /// which is what carries legibility over a busy photo (the band scrim
     /// alone is too diffuse). Mirrors the web `data-text-backdrop` styles.
     private var textBackdrop: HeroBlockConfig.TextBackdrop {
-        config?.resolvedTextBackdrop ?? .none
+        // A profile header's words sit on the page, never on the photo.
+        isProfile ? .none : config?.resolvedTextBackdrop ?? .none
     }
 
     /// Dark plate under light text, light plate under dark text — same flip as
@@ -179,17 +258,27 @@ struct HeroBlockView: View {
 
     private var content: some View {
         VStack(alignment: horizontalTextAlignment, spacing: SessionsSpacing.md) {
-            Text(headline)
-                // Sized to sit on a photo with its secondary line and calls
-                // to action as one compact block (the web's `HeroHeading`):
-                // the title style, 28 pt by default, growing with Dynamic
-                // Type, so it never drops below the subheadline.
-                // In the brand's own heading font where it has one, as the
-                // web's hero draws it.
-                .brandHeadingFont(.system(.title, design: .rounded, weight: .bold), style: .title, weight: .bold)
-                .tracking(-0.4)
-                .foregroundStyle(foreground)
-                .shadow(color: .black.opacity(textIsDark ? 0 : 0.25), radius: 8, y: 2)
+            if let identity {
+                identityLockup(identity)
+                if let tagline {
+                    Text(tagline)
+                        .brandHeadingFont(.system(.title3, design: .rounded, weight: .semibold), style: .title3, weight: .semibold)
+                        .foregroundStyle(foreground)
+                        .shadow(color: .black.opacity(textIsDark ? 0 : 0.25), radius: 8, y: 2)
+                }
+            } else {
+                Text(headline)
+                    // Sized to sit on a photo with its secondary line and calls
+                    // to action as one compact block (the web's `HeroHeading`):
+                    // the title style, 28 pt by default, growing with Dynamic
+                    // Type, so it never drops below the subheadline.
+                    // In the brand's own heading font where it has one, as the
+                    // web's hero draws it.
+                    .brandHeadingFont(.system(.title, design: .rounded, weight: .bold), style: .title, weight: .bold)
+                    .tracking(-0.4)
+                    .foregroundStyle(foreground)
+                    .shadow(color: .black.opacity(textIsDark ? 0 : 0.25), radius: 8, y: 2)
+            }
             if let placeSwitcher {
                 // A page with places to switch between: the secondary line
                 // names the place (the switcher, with its colour dot) and,
@@ -239,6 +328,81 @@ struct HeroBlockView: View {
                 EmptyView()
             }
         }
+    }
+
+    /// The page's own header: the business's mark, ringed in the page's
+    /// colour so it cuts out of the photo's foot, over its name at the
+    /// page's largest size. With a business nav, the name opens it.
+    private func identityLockup(_ identity: HeroIdentity) -> some View {
+        let size = Self.profileMarkSize
+        let shape = RoundedRectangle(
+            cornerRadius: Avatar.roundedCornerRadius(size: size, radii: brand.radii),
+            style: .continuous
+        )
+        return VStack(alignment: .leading, spacing: SessionsSpacing.xs + 2) {
+            Avatar(
+                name: context.businessName,
+                url: identity.iconURL,
+                thumbHash: identity.thumbHash,
+                size: size,
+                rounded: true,
+                brandFill: true
+            )
+            .overlay { shape.strokeBorder(brand.surfaceSecondaryBackground, lineWidth: 4) }
+            .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
+            .accessibilityHidden(true)
+            headerName
+        }
+    }
+
+    private var nameText: some View {
+        Text(context.businessName)
+            .brandHeadingFont(.system(.title, design: .rounded, weight: .bold), style: .title, weight: .bold)
+            .tracking(-0.5)
+            .lineLimit(3)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(foreground)
+    }
+
+    /// The name, which opens the business's nav where the host has one — so
+    /// the business's other pages are a tap away from the top of its home,
+    /// before the bar's pill has appeared (Go has no tabs for them).
+    @ViewBuilder
+    private var headerName: some View {
+        if let businessNav {
+            Button {
+                navMenuOpen = true
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs + 2) {
+                    nameText
+                    Image(systemName: "chevron.down")
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(foregroundSubdued)
+                        .accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHint(L10n.string("businessNav.hint"))
+            .businessNavMenu(businessNav, current: .home, isPresented: $navMenuOpen)
+        } else {
+            nameText
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var hasMedia: Bool {
+        config?.background.kind == .image || config?.background.kind == .video
+    }
+
+    /// With the name on the cover, the operator's own headline reads as its
+    /// tagline — unless it only repeats the name.
+    private var tagline: String? {
+        guard let value = config?.headline?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty,
+              value.localizedCaseInsensitiveCompare(context.businessName) != .orderedSame
+        else { return nil }
+        return value
     }
 
     private func subheadlineText(_ text: String) -> some View {
@@ -308,6 +472,7 @@ struct HeroBlockView: View {
     // MARK: Alignment
 
     private var contentAlignment: Alignment {
+        if isProfile { return .topLeading }
         let x = config?.align.x ?? .leading
         let y = config?.align.y ?? .bottom
         let horizontal: HorizontalAlignment = x == .leading ? .leading : x == .center ? .center : .trailing
@@ -316,6 +481,7 @@ struct HeroBlockView: View {
     }
 
     private var horizontalTextAlignment: HorizontalAlignment {
+        if isProfile { return .leading }
         switch config?.align.x ?? .leading {
         case .center: return .center
         case .trailing: return .trailing
@@ -324,11 +490,101 @@ struct HeroBlockView: View {
     }
 
     private var textMultiline: TextAlignment {
+        if isProfile { return .leading }
         switch config?.align.x ?? .leading {
         case .center: return .center
         case .trailing: return .trailing
         default: return .leading
         }
+    }
+}
+
+// MARK: - Cover scroll effects
+
+/// Pulled down past the page's top, the cover grows up from its foot to
+/// fill the gap, so the photo (and the shade under the bar) keeps meeting
+/// the screen's edge instead of the page's background showing above it.
+private struct HeroStretch: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.visualEffect { content, proxy in
+                // At rest the cover's top meets the scroll view's: anything
+                // past 0 is the pull.
+                let pull = max(0, proxy.frame(in: .scrollView(axis: .vertical)).minY)
+                let height = max(proxy.size.height, 1)
+                return content.scaleEffect((height + pull) / height, anchor: .bottom)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Scrolling away, the photo drifts at a little over half the page's speed
+/// and softens as it goes, so the cover reads as a layer behind the page
+/// rather than a picture glued to it.
+private struct HeroBackdropParallax: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.visualEffect { content, proxy in
+                let scrolled = max(0, -proxy.frame(in: .scrollView(axis: .vertical)).minY)
+                let progress = min(scrolled / max(proxy.size.height, 1), 1)
+                return content
+                    .offset(y: scrolled * 0.4)
+                    .blur(radius: progress * 10)
+                    .brightness(-progress * 0.12)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// The cover's words lift away ahead of the photo: they fade, soften and
+/// sink a touch as they near the bar, gone by the time their top reaches
+/// it, so nothing reads half-hidden behind the glass.
+private struct HeroContentScrollFade: ViewModifier {
+    let enabled: Bool
+    /// Reduce Motion: the fade alone, without the blur, shrink and sink.
+    let fadeOnly: Bool
+    /// The navigation bar's foot, in the scroll view's space.
+    let barBottom: CGFloat
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.visualEffect { [barBottom, fadeOnly] content, proxy in
+                let progress = Self.progress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom)
+                let motion = fadeOnly ? 0 : progress
+                return content
+                    .opacity(1 - progress)
+                    .blur(radius: motion * 6)
+                    .scaleEffect(1 - motion * 0.04, anchor: .bottom)
+                    .offset(y: motion * 24)
+            }
+        } else {
+            content
+        }
+    }
+
+    /// 0 while the words' top sits clear of the bar (at rest it is at least
+    /// the hero's 24 pt padding below it); 1 once it has climbed their own
+    /// height, at most 160 pt.
+    nonisolated static func progress(_ frame: CGRect, barBottom: CGFloat) -> CGFloat {
+        let start = barBottom + 16
+        let span = min(max(frame.height, 1), 160)
+        return min(max((start - frame.minY) / span, 0), 1)
+    }
+}
+
+/// A rectangle open at the top: clips the cover's sides and foot like
+/// `.clipped()`, while letting it stretch up past its own top edge.
+private struct OpenTopRectangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX, y: rect.minY - 4000, width: rect.width, height: rect.height + 4000))
     }
 }
 

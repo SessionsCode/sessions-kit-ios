@@ -1580,45 +1580,12 @@ struct HomeAccountCardContent: View {
 }
 
 public extension View {
-    /// Seats the home account card on the foot of the business's cover: in
-    /// by the page gutter, riding up over the cover, and with the cover
-    /// melting into the page behind it, so the card sits on a soft fade
-    /// rather than on the cover's hard bottom edge. `pageBackground` is the
-    /// colour the page under the cover is drawn in.
-    func homeAccountCardSeat(pageBackground: Color) -> some View {
-        modifier(HomeAccountCardSeat(pageBackground: pageBackground))
-    }
-}
-
-private struct HomeAccountCardSeat: ViewModifier {
-    let pageBackground: Color
-    /// How far the card rides up over the cover: its foot, clear of the
-    /// business's name and place line, which sit just above it.
-    private let overlap: CGFloat = SessionsSpacing.lg
-    /// The home blocks' own gap under the hero (`HomeBlocksView`'s stack),
-    /// cancelled first so the ride is measured from the cover's edge.
-    private let blockGap: CGFloat = SessionsSpacing.xl
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, SessionsSpacing.lg)
-            .background(alignment: .top) {
-                // Edge to edge, from the card's top (clear) to the cover's
-                // foot (the page): the strip of cover beside the card fades
-                // out instead of ending in a line.
-                LinearGradient(
-                    stops: [
-                        .init(color: pageBackground.opacity(0), location: 0),
-                        .init(color: pageBackground.opacity(0.85), location: 0.75),
-                        .init(color: pageBackground, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: overlap)
-                .allowsHitTesting(false)
-            }
-            .padding(.top, -(blockGap + overlap))
+    /// Seats the home account card under the business's profile header: in
+    /// by the page gutter, in the blocks' own rhythm, just below the header's
+    /// calls to action (the header's words sit on the page, so there is no
+    /// cover foot for it to ride over).
+    func homeAccountCardSeat() -> some View {
+        padding(.horizontal, SessionsSpacing.lg)
     }
 }
 

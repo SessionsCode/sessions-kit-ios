@@ -68,6 +68,8 @@ public struct BuyerScheduleView: View {
                 initialMode: initialMode,
                 onOpenSession: { row, ordered in present(row, in: ordered) }
             )
+            // The business's pill, opening its nav (where the host has one).
+            .businessNavTitle(.schedule, hasBackButton: !ownsNavigationStack, barActions: 1, namesPageInPill: true)
             .toolbar {
                 // Per-location pages: the place Home and Schedule are for. It
                 // stands in for the filter sheet's location facet.

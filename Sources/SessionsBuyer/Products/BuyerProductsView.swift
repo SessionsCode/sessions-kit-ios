@@ -45,6 +45,9 @@ public struct BuyerProductsView: View {
                 }
             }
             .navigationTitle(L10n.string("products.title"))
+            // The business's pill, opening its nav (where the host has one):
+            // the shop sits under Home.
+            .businessNavTitle(.shop, pageTitle: L10n.string("products.title"), hasBackButton: embedded, barActions: 0)
             .background(brand.surfaceSecondaryBackground)
             .task(id: session.handle) {
                 let model = BusinessCatalogModel(

@@ -42,9 +42,14 @@ public final class BusinessChromeModel {
     }
 
     public private(set) var chrome: Chrome?
-    /// Brand resolves to `.sessionsChrome` until the business loads so the UI is
-    /// always themable without optional-chaining at every call site.
-    public var brand: BrandTheme { chrome?.brand ?? .sessionsChrome }
+    /// The business as this device last saw it (or as a white-label build
+    /// baked it): its name, mark and brand, for the first frame when no
+    /// response is cached for this viewer — after a sign-in, say.
+    public private(set) var identity: BusinessIdentity?
+    /// The loaded brand, else the kept one, else `.sessionsChrome`, so the UI
+    /// is always themable without optional-chaining at every call site and
+    /// never flashes Sessions' own theme before a business it has seen.
+    public var brand: BrandTheme { chrome?.brand ?? identity?.brand ?? .sessionsChrome }
     /// `.general` until the business loads.
     public var vocabulary: BusinessVocabulary { chrome?.vocabulary ?? .general }
 
@@ -81,6 +86,7 @@ public final class BusinessChromeModel {
     public init(client: GraphQLClient, handle: String) {
         self.client = client
         self.handle = handle
+        identity = BusinessIdentityStore.load(handle: handle)
         if let cached = client.cached(BusinessChromeQuery(variables: .init(handle: handle))) {
             apply(cached)
         }
@@ -129,6 +135,10 @@ public final class BusinessChromeModel {
         )
         // The same answer again leaves every view that reads it alone.
         if next != chrome { chrome = next }
+        // Kept for the next open, whoever is signed in by then.
+        let kept = BusinessIdentity(handle: handle, name: next.name, iconURL: next.iconURL, brand: next.brand)
+        BusinessIdentityStore.save(kept)
+        if identity != kept { identity = kept }
         if let slug = pendingLocationSlug {
             pendingLocationSlug = nil
             selectLocation(slug: slug)

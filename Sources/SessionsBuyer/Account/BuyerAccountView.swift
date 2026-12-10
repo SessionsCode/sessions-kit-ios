@@ -32,6 +32,8 @@ public struct BuyerAccountView: View {
     @Environment(BuyerRouter.self) private var router
     @Environment(\.brandTheme) private var brand
     @Environment(\.buyerPresentation) private var presentation
+    /// The business's nav, when a host draws its pill over the page.
+    @Environment(\.businessNav) private var businessNav
     @Environment(\.openURL) private var openURL
     @Environment(CarouselPresenter.self) private var carousel
     /// A screen opened over the account where it can't push one (Sessions Kit).
@@ -112,9 +114,19 @@ public struct BuyerAccountView: View {
                 }
             }
             .navigationTitle(L10n.string("account.title"))
+            // The business's pill, opening its nav (where the host has one).
+            .businessNavTitle(.account, hasBackButton: presentation != .push, barActions: developerSettings == nil ? 0 : 1)
             .toolbar {
                 if developerSettings != nil {
-                    SessionsSettingsToolbarItem { showingDeveloperSettings = true }
+                    // Trailing, under a business's pill, so the pill sits at
+                    // the leading edge on every page.
+                    if businessNav != nil {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            SessionsSettingsButton { showingDeveloperSettings = true }
+                        }
+                    } else {
+                        SessionsSettingsToolbarItem { showingDeveloperSettings = true }
+                    }
                 }
             }
             .sheet(isPresented: $showingDeveloperSettings) {

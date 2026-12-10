@@ -34,6 +34,8 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
     private var heroCornerContent: ((Bool) -> AnyView)? = nil
     /// How a `locationFinder` block draws: the brand page's own picker.
     private var locationFinderContent: ((HomePageBlock) -> AnyView)? = nil
+    /// The business's mark and name, drawn large on the opening cover.
+    private var identity: HeroIdentity? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Puts the page's place switcher (`PublicPlaceSwitcher` with the
@@ -61,6 +63,33 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
     public func heroCorner<Content: View>(@ViewBuilder _ content: @escaping (_ darkText: Bool) -> Content) -> Self {
         var copy = self
         copy.heroCornerContent = { AnyView(content($0)) }
+        return copy
+    }
+
+    /// Puts the business's mark and name on the page's opening cover, large,
+    /// above its headline — the page's own header — and sets `collapsed`
+    /// while the name sits under the navigation bar, so the host can bring
+    /// ``BusinessBrandTitle`` into the bar only then
+    /// (``SwiftUI/View/businessBarTitleReveal(_:)``). The cover also takes
+    /// its scroll effects with it: it stretches when the page is pulled
+    /// down, and drifts, softens and fades as it scrolls away.
+    ///
+    /// `barInset` is the status bar and navigation bar's height — the
+    /// page's top safe area, which the host reads before its scroll view
+    /// ignores it so the cover can run up under the bars.
+    public func heroIdentity(
+        iconURL: URL?,
+        thumbHash: String? = nil,
+        barInset: CGFloat,
+        collapsed: Binding<Bool>
+    ) -> Self {
+        var copy = self
+        copy.identity = HeroIdentity(
+            iconURL: iconURL,
+            thumbHash: thumbHash,
+            barInset: barInset,
+            collapsed: collapsed
+        )
         return copy
     }
 
@@ -134,6 +163,9 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
             VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
                 ForEach(renderedBlocks) { block in
                     view(for: block, actions: actions)
+                        // Every block after the cover rises into place as it
+                        // comes up from the foot of the screen.
+                        .modifier(BlockRiseIn(enabled: block.kind != .hero && !reduceMotion))
                         .id(block.id)
                         .transition(.sessionsCollapse)
                     // Anything the host injects sits directly beneath the hero.
@@ -147,7 +179,19 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
             // A location swap folds scoped blocks in and out rather than
             // popping them.
             .sessionsAnimation(value: locationScope)
+            // The header as it drew, for the next open's skeleton.
+            .task(id: savedPreview) {
+                if let savedPreview, let handle = context.businessHandle, !handle.isEmpty {
+                    BusinessPagePreviewStore.save(savedPreview, handle: handle)
+                }
+            }
         }
+    }
+
+    /// What the page's profile header shows, once it has one.
+    private var savedPreview: BusinessPagePreview? {
+        guard let identity else { return nil }
+        return .page(blocks: renderedBlocks, context: heroContext, iconURL: identity.iconURL, iconThumbHash: identity.thumbHash)
     }
 
     /// The hero's context, naming the chosen (else primary) location.
@@ -187,7 +231,8 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
                 // St"); on one page for the whole business, its address
                 // (`HomeLocationScope.heroStreet`).
                 placeStreet: locationScope.heroStreet(subheadline: block.hero?.subheadline),
-                corner: block.id == renderedBlocks.first?.id ? heroCornerContent : nil
+                corner: block.id == renderedBlocks.first?.id ? heroCornerContent : nil,
+                identity: block.id == renderedBlocks.first?.id ? identity : nil
             )
 
         case .schedule:
@@ -369,6 +414,50 @@ public extension HomeBlocksView where HeroAccessory == EmptyView {
             heroAccessory: { EmptyView() },
             showtimesContent: showtimesContent
         )
+    }
+}
+
+/// The business's mark and name for the opening cover, and the host's flag
+/// for whether they've scrolled under the bar.
+struct HeroIdentity {
+    let iconURL: URL?
+    let thumbHash: String?
+    /// The status bar and navigation bar's height over the cover.
+    let barInset: CGFloat
+    let collapsed: Binding<Bool>
+}
+
+/// A block coming up from the foot of the screen rises a few points and
+/// fades in over its first stretch on screen, then sits still: measured
+/// from the block's top edge, so a block taller than the screen still
+/// settles as soon as its top is well in, and a short one once it's all on
+/// screen.
+private struct BlockRiseIn: ViewModifier {
+    let enabled: Bool
+    /// How far the block's top travels into the screen before it settles.
+    nonisolated private static let distance: CGFloat = 140
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.visualEffect { content, proxy in
+                let frame = proxy.frame(in: .scrollView(axis: .vertical))
+                let viewport = proxy.bounds(of: .scrollView(axis: .vertical))?.height ?? .infinity
+                let entered = viewport - frame.minY
+                // Settled once it has risen `distance`, or once the whole of
+                // a shorter block is on screen — so a short last block (the
+                // footer) never stays faded at the end of the page.
+                let span = max(1, min(Self.distance, frame.height))
+                let progress = min(max(entered / span, 0), 1)
+                let eased = 1 - pow(1 - progress, 3)
+                return content
+                    // Never fainter than readable while it comes in.
+                    .opacity(0.6 + 0.4 * eased)
+                    .scaleEffect(0.96 + 0.04 * eased, anchor: .top)
+                    .offset(y: (1 - eased) * 28)
+            }
+        } else {
+            content
+        }
     }
 }
 
