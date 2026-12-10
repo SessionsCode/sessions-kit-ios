@@ -360,9 +360,7 @@ private struct ChallengeNameSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.Challenges.nameCancel) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
             .onChange(of: model.nameError) { _, error in
                 // Below the field, a failed save is easy to miss without sight.

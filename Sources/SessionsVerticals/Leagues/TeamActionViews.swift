@@ -121,20 +121,12 @@ struct TeamAvailabilitySheet: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if model.isSaving {
-                        ProgressView()
-                    } else {
-                        Button(L10n.string("common.save")) {
-                            var toSave = draft
-                            if !hasReturn { toSave.expectedReturn = nil }
-                            Task {
-                                if await model.setAvailability(member, draft: toSave) { dismiss() }
-                            }
-                        }
+                SessionsCloseToolbarItem()
+                SessionsConfirmToolbarItem(.save, isLoading: model.isSaving) {
+                    var toSave = draft
+                    if !hasReturn { toSave.expectedReturn = nil }
+                    Task {
+                        if await model.setAvailability(member, draft: toSave) { dismiss() }
                     }
                 }
             }
@@ -247,9 +239,7 @@ struct TransferCaptaincySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel")) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
     }
@@ -319,25 +309,20 @@ struct TeamBrandingSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if model.isSaving {
-                        ProgressView()
-                    } else {
-                        Button(L10n.string("common.save")) {
-                            Task {
-                                if await model.updateBranding(
-                                    icon: icon,
-                                    abbreviation: abbreviation,
-                                    primary: primary,
-                                    homeJersey: homeJersey,
-                                    awayJersey: awayJersey
-                                ) { dismiss() }
-                            }
-                        }
-                        .disabled(!isDirty || model.isUploadingIcon)
+                SessionsCloseToolbarItem()
+                SessionsConfirmToolbarItem(
+                    .save,
+                    isLoading: model.isSaving,
+                    isEnabled: isDirty && !model.isUploadingIcon
+                ) {
+                    Task {
+                        if await model.updateBranding(
+                            icon: icon,
+                            abbreviation: abbreviation,
+                            primary: primary,
+                            homeJersey: homeJersey,
+                            awayJersey: awayJersey
+                        ) { dismiss() }
                     }
                 }
             }

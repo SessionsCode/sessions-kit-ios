@@ -12,8 +12,12 @@ import UIKit
 //   leading edge of the screen it sits on. A tab that holds settings uses
 //   `SessionsSymbol.settings` for its glyph.
 // - `SessionsCloseButton`: a sheet's X, at the top leading edge
-//   (`.cancellationAction`). A sheet that commits an edit keeps its Done or
-//   Save at the trailing edge; one that only shows something closes with this.
+//   (`.cancellationAction`), for Close, Cancel, Dismiss and Go back. Never a
+//   "Cancel" or "Close" in words.
+// - `SessionsConfirmButton`: a sheet's checkmark, at the top trailing edge
+//   (`.confirmationAction`), for Done, Save, Apply, Add and the like. Never a
+//   "Done" or "Save" in words: the verb is its VoiceOver label (`.done` when
+//   it only closes or hands a pick back, `.save` when it writes).
 // - `SessionsAppAbout`: one row at the foot of its settings: the app's icon,
 //   name, "Version 1.0" with its build code ("rally-5930") and "by Sessions".
 
@@ -69,13 +73,16 @@ public struct SessionsSettingsToolbarItem: ToolbarContent {
 // MARK: - Close
 
 /// A sheet's close X: `ButtonRole.close`, which the system draws as the
-/// standard xmark glass button in a toolbar; "Close" to VoiceOver. Without an
-/// action it dismisses the sheet it sits in.
+/// standard xmark glass button in a toolbar; "Close" to VoiceOver. It stands
+/// for Cancel and Go back too: an X, never the word. Without an action it
+/// dismisses the sheet it sits in.
 public struct SessionsCloseButton: View {
     @Environment(\.dismiss) private var dismiss
+    private let isEnabled: Bool
     private let action: (() -> Void)?
 
-    public init(action: (() -> Void)? = nil) {
+    public init(isEnabled: Bool = true, action: (() -> Void)? = nil) {
+        self.isEnabled = isEnabled
         self.action = action
     }
 
@@ -86,21 +93,111 @@ public struct SessionsCloseButton: View {
             Label(L10n.string("chrome.close"), systemImage: "xmark")
         }
         .labelStyle(.iconOnly)
+        .disabled(!isEnabled)
     }
 }
 
 /// `SessionsCloseButton` in its toolbar place: the top leading edge
 /// (`.cancellationAction`), on every sheet in every app.
 public struct SessionsCloseToolbarItem: ToolbarContent {
+    private let isEnabled: Bool
     private let action: (() -> Void)?
 
-    public init(action: (() -> Void)? = nil) {
+    public init(isEnabled: Bool = true, action: (() -> Void)? = nil) {
+        self.isEnabled = isEnabled
         self.action = action
     }
 
     public var body: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            SessionsCloseButton(action: action)
+            SessionsCloseButton(isEnabled: isEnabled, action: action)
+        }
+    }
+}
+
+// MARK: - Confirm
+
+/// What a checkmark means, for VoiceOver: the verb a text button would have
+/// said. Save writes something; Done only closes or hands a pick back.
+public enum SessionsConfirmLabel: Sendable {
+    case done
+    case save
+    /// Another plain finishing verb ("Apply", "Add", "Update"), already
+    /// localized by the caller.
+    case custom(String)
+
+    var text: String {
+        switch self {
+        case .done: L10n.string("chrome.done")
+        case .save: L10n.string("chrome.save")
+        case .custom(let text): text
+        }
+    }
+}
+
+/// A sheet's or page's checkmark: `ButtonRole.confirm`, which the system draws
+/// as the prominent glass checkmark in a toolbar; its verb ("Done", "Save") to
+/// VoiceOver. `isLoading` swaps the glyph for a spinner while a save runs and
+/// disables the button, as does `isEnabled: false`. Without an action it
+/// dismisses the sheet it sits in.
+public struct SessionsConfirmButton: View {
+    @Environment(\.dismiss) private var dismiss
+    private let label: SessionsConfirmLabel
+    private let isLoading: Bool
+    private let isEnabled: Bool
+    private let action: (() -> Void)?
+
+    public init(
+        _ label: SessionsConfirmLabel = .done,
+        isLoading: Bool = false,
+        isEnabled: Bool = true,
+        action: (() -> Void)? = nil
+    ) {
+        self.label = label
+        self.isLoading = isLoading
+        self.isEnabled = isEnabled
+        self.action = action
+    }
+
+    public var body: some View {
+        if isLoading {
+            ProgressView()
+                .accessibilityLabel(label.text)
+        } else {
+            Button(role: .confirm) {
+                if let action { action() } else { dismiss() }
+            } label: {
+                Label(label.text, systemImage: "checkmark")
+            }
+            .labelStyle(.iconOnly)
+            .disabled(!isEnabled)
+        }
+    }
+}
+
+/// `SessionsConfirmButton` in its toolbar place: the top trailing edge
+/// (`.confirmationAction`), on every sheet and page in every app.
+public struct SessionsConfirmToolbarItem: ToolbarContent {
+    private let label: SessionsConfirmLabel
+    private let isLoading: Bool
+    private let isEnabled: Bool
+    private let action: (() -> Void)?
+
+    public init(
+        _ label: SessionsConfirmLabel = .done,
+        isLoading: Bool = false,
+        isEnabled: Bool = true,
+        action: (() -> Void)? = nil
+    ) {
+        self.label = label
+        self.isLoading = isLoading
+        self.isEnabled = isEnabled
+        self.action = action
+    }
+
+    public var body: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            SessionsConfirmButton(label, isLoading: isLoading, isEnabled: isEnabled, action: action)
         }
     }
 }

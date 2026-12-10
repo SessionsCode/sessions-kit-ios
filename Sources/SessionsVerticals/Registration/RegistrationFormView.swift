@@ -204,9 +204,7 @@ struct ContractReviewSheet: View {
                 .toolbarBackground(.visible, for: .navigationBar)
                 #endif
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L10n.string("common.cancel")) { dismiss() }
-                    }
+                    SessionsCloseToolbarItem()
                 }
                 .safeAreaInset(edge: .bottom) {
                     Button {

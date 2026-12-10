@@ -437,10 +437,7 @@ struct GiftResendSheet: View {
             .navigationTitle(copy.heading)
             .accountInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) { dismiss() }
-                        .disabled(sending)
-                }
+                SessionsCloseToolbarItem(isEnabled: !sending)
             }
         }
         .presentationDetents([.medium, .large])

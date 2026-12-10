@@ -145,9 +145,7 @@ public struct ChallengeJoinSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel")) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
         .presentationDetents([.medium, .large])

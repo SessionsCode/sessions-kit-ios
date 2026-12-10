@@ -351,14 +351,13 @@ struct BookedWholeMapSheet: View {
             }
             .navigationTitle(room.places ?? L10n.string("bookedMap.heading"))
             .navigationBarTitleDisplayMode(.inline)
-            // A solid bar in the sheet's own surface: the title and Done sat
+            // A solid bar in the sheet's own surface: the title and X sat
             // on a translucent bar over the top of the map.
             .toolbarBackground(brand.surfaceSecondaryBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.done")) { dismiss() }
-                }
+                // It only shows the map: the X closes it.
+                SessionsCloseToolbarItem()
             }
         }
         // The brand's own surface and scheme, as `VerticalsRoute`'s sheets

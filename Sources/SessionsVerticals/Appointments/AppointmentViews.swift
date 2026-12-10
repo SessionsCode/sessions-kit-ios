@@ -485,15 +485,12 @@ struct AppointmentCheckoutSheet: View {
             #endif
             .toolbar {
                 if model.phase == .choosing {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L10n.string("common.cancel")) { dismiss() }
-                    }
+                    SessionsCloseToolbarItem()
                 }
-                // Booked, the sheet is finished: Done where iOS puts it.
+                // Booked, the sheet is finished: Done's checkmark where iOS
+                // puts it.
                 if model.phase.isBooked {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(L10n.string("common.done")) { dismiss() }
-                    }
+                    SessionsConfirmToolbarItem(.done)
                 }
             }
         }

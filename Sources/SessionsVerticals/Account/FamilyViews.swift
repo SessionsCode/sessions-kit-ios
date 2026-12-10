@@ -317,9 +317,7 @@ private struct FamilyMemberSheet: View {
             .navigationTitle(member.map { L10n.format("family.sheet.editHeading", table: .account, $0.name) } ?? L10n.string("family.sheet.addHeading", table: .account))
             .accountInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
     }
@@ -496,9 +494,7 @@ private struct GiveConsentSheet: View {
             .navigationTitle(L10n.format("family.giveConsent.heading", table: .account, member.name))
             .accountInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
     }
@@ -549,9 +545,7 @@ private struct FamilyEmailSheet: View {
             .navigationTitle(heading)
             .accountInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
         .presentationDetents([.medium])

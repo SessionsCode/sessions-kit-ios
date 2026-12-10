@@ -334,10 +334,7 @@ public struct ScheduleFilterSheet: View {
                     }
                     .disabled(!filters.isActive)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.string("schedule.filter.done", table: .schedule)) { dismiss() }
-                        .fontWeight(.semibold)
-                }
+                SessionsConfirmToolbarItem(.custom(L10n.string("schedule.filter.done", table: .schedule)))
             }
         }
         // Half height over the schedule, so the rows can be seen narrowing;

@@ -605,9 +605,7 @@ private struct ProfileSheet: View {
             .navigationTitle(L10n.string("profile.heading", table: .account))
             .accountInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
         .presentationDetents([.large])
@@ -838,9 +836,7 @@ private struct EmailChangeSheet: View {
             .navigationTitle(L10n.string("email.sheet.heading", table: .account))
             .accountInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
         .presentationDetents([.medium, .large])
@@ -961,13 +957,11 @@ private struct PasskeyNameSheet: View {
             .brandedSheetSurface(brand)
             .navigationTitle(naming.heading)
             .accountInlineTitle()
-            // A visible way out: Cancel top leading leaves the name as it was.
+            // A visible way out: the X top leading leaves the name as it was.
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) {
-                        committed = true
-                        dismiss()
-                    }
+                SessionsCloseToolbarItem {
+                    committed = true
+                    dismiss()
                 }
             }
         }

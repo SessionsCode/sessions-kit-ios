@@ -457,19 +457,14 @@ struct AddSubstituteSheet: View {
                             .foregroundStyle(Color.sessionsSubduedText)
                     }
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if model.isSubmitting {
-                        ProgressView()
-                    } else {
-                        Button(L10n.string("leagues.substitute.submit", table: .leagues)) {
-                            Task {
-                                if await model.addSubstitute(team: lineup, name: name, email: email) { dismiss() }
-                            }
-                        }
-                        .disabled(name.nilIfBlank == nil)
+                SessionsCloseToolbarItem()
+                SessionsConfirmToolbarItem(
+                    .custom(L10n.string("leagues.substitute.submit", table: .leagues)),
+                    isLoading: model.isSubmitting,
+                    isEnabled: name.nilIfBlank != nil
+                ) {
+                    Task {
+                        if await model.addSubstitute(team: lineup, name: name, email: email) { dismiss() }
                     }
                 }
             }
@@ -586,9 +581,7 @@ struct DisputeResultSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel")) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
     }

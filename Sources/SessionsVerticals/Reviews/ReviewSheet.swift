@@ -86,10 +86,7 @@ public struct ReviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("reviews.sheet.cancel", table: .reviews)) { dismiss() }
-                        .disabled(model.isBusy)
-                }
+                SessionsCloseToolbarItem(isEnabled: !model.isBusy)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Button {

@@ -103,10 +103,7 @@ struct BalancePaySheet: View {
             .navigationTitle(L10n.string("balance.sheetTitle", table: .commerce))
             .accountInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) { dismiss() }
-                        .disabled(payment.isPaying)
-                }
+                SessionsCloseToolbarItem(isEnabled: !payment.isPaying)
             }
         }
         .presentationDetents([.medium, .large])

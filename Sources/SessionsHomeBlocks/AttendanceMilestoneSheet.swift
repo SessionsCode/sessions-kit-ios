@@ -100,9 +100,7 @@ struct AttendanceMilestoneSheet: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.string("milestone.done")) { dismiss() }
-                }
+                SessionsConfirmToolbarItem(.done)
             }
         }
         // The ring, headline, ladder and button don't all fit at half

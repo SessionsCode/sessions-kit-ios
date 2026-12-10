@@ -503,14 +503,12 @@ struct AvailabilityAlertSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.string("common.cancel")) { dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(model.existing == nil ? L10n.string("alerts.save") : L10n.string("alerts.update")) {
-                    Task { if await model.save() { dismiss() } }
-                }
-                .disabled(!model.canSave)
+            SessionsCloseToolbarItem()
+            SessionsConfirmToolbarItem(
+                .custom(model.existing == nil ? L10n.string("alerts.save") : L10n.string("alerts.update")),
+                isEnabled: model.canSave
+            ) {
+                Task { if await model.save() { dismiss() } }
             }
         }
         .sessionsConfirmation($confirmation)

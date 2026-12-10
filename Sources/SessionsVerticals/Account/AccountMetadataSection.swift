@@ -292,9 +292,7 @@ private struct AddLinkSheet: View {
             .navigationTitle(L10n.string("metadata.addLink", table: .commerce))
             .accountInlineTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel", table: .account)) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
         .presentationDetents([.medium, .large])

@@ -39,9 +39,7 @@ struct LeagueSignUpSheet: View {
             #endif
             .toolbar {
                 if model.phase == .editing {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L10n.string("common.cancel")) { dismiss() }
-                    }
+                    SessionsCloseToolbarItem()
                 }
             }
         }
@@ -264,10 +262,9 @@ struct LeagueSignUpConfirmation: View {
         .sensoryFeedback(.success, trigger: landed)
         .onAppear { landed = true }
         .toolbar {
-            // Finished: Done where iOS puts it, not a primary button.
-            ToolbarItem(placement: .confirmationAction) {
-                Button(L10n.string("common.done"), action: onDone)
-            }
+            // Finished: Done's checkmark where iOS puts it, not a primary
+            // button.
+            SessionsConfirmToolbarItem(.done, action: onDone)
         }
         .task {
             if let teamId, team == nil { team = TeamModel(host: host, teamId: teamId) }

@@ -1723,9 +1723,7 @@ struct SessionCheckoutSheet: View {
                         }
                     }
                     if model.phase == .choosing {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(L10n.string("common.cancel")) { dismiss() }
-                        }
+                        SessionsCloseToolbarItem()
                     }
                 }
         }
@@ -2405,27 +2403,24 @@ struct BookingOutcomeView: View {
         }
         .toolbar {
             if doneOverPhoto {
-                // Its own dark capsule, not the bar's glass: glass takes on the
-                // colour under it, so over a red-lit room Done was a
-                // red pill on a red photo.
+                // The checkmark on its own dark disc, not the bar's glass:
+                // glass takes on the colour under it, so over a red-lit room
+                // Done was a red pill on a red photo.
                 ToolbarItem(placement: Self.overPhotoPlacement) {
                     Button(action: done) {
-                        Text(L10n.string("common.done"))
+                        Image(systemName: "checkmark")
                             .fontWeight(.semibold)
                             .foregroundStyle(.white)
-                            .padding(.horizontal, SessionsSpacing.md)
-                            .padding(.vertical, SessionsSpacing.sm)
-                            .background(.black.opacity(0.55), in: Capsule())
-                            .contentShape(Capsule())
+                            .frame(width: 44, height: 44)
+                            .background(.black.opacity(0.55), in: Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.string("common.done"))
                 }
                 .sharedBackgroundVisibility(.hidden)
             } else {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.string("common.done"), action: done)
-                        .fontWeight(.semibold)
-                }
+                SessionsConfirmToolbarItem(.done, action: done)
             }
         }
     }

@@ -340,16 +340,11 @@ struct ReportResultSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("common.cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.string("common.save")) {
-                        Task {
-                            if await save() { dismiss() }
-                        }
+                SessionsCloseToolbarItem()
+                SessionsConfirmToolbarItem(.save, isEnabled: canSave && !model.isSubmitting) {
+                    Task {
+                        if await save() { dismiss() }
                     }
-                    .disabled(!canSave || model.isSubmitting)
                 }
             }
         }

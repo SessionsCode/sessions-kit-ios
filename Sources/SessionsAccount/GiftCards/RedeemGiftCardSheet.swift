@@ -150,9 +150,7 @@ public struct RedeemGiftCardSheet: View {
             .navigationTitle(L10n.string("giftcard.redeem.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.string("action.cancel")) { dismiss() }
-                }
+                SessionsCloseToolbarItem()
             }
         }
     }
