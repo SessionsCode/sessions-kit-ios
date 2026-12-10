@@ -57,11 +57,13 @@ public final class VerticalsHost {
     private let payment: @MainActor (PaymentRequest) async -> PaymentPresentation
     private let makeBusinessClient: (@MainActor (String) -> GraphQLClient)?
     private let setup: @MainActor (SetupRequest) async -> PaymentPresentation
-    private let afterPurchase: (@MainActor () async -> Void)?
+    private let pushReminders: PushReminders?
 
-    /// `afterPurchase` runs once a booking or purchase has landed — the
-    /// app's moment to ask for notifications, never at launch before the
-    /// person has seen anything. Nil (the default, and the kit's) asks nothing.
+    /// `pushReminders` is how the app's notification permission stands, and
+    /// the one way to ask for it: the booked page's "Remind me before class"
+    /// step reads the one and its Turn on runs the other. Nothing asks on its
+    /// own — never at launch, never as a booking lands. Nil (the default, and
+    /// the kit's) offers no such step.
     public init(
         client: GraphQLClient,
         webOrigin: URL,
@@ -71,7 +73,7 @@ public final class VerticalsHost {
         presentPayment: @escaping @MainActor (PaymentRequest) async -> PaymentPresentation,
         presentSetup: (@MainActor (SetupRequest) async -> PaymentPresentation)? = nil,
         businessClient: (@MainActor (String) -> GraphQLClient)? = nil,
-        afterPurchase: (@MainActor () async -> Void)? = nil
+        pushReminders: PushReminders? = nil
     ) {
         self.client = client
         self.webOrigin = webOrigin
@@ -81,18 +83,20 @@ public final class VerticalsHost {
         self.payment = presentPayment
         self.setup = presentSetup ?? { _ in .failed(L10n.string("checkout.error.generic")) }
         self.makeBusinessClient = businessClient
-        self.afterPurchase = afterPurchase
+        self.pushReminders = pushReminders
     }
 
-    /// A booking or purchase just landed. A beat later, once its
-    /// confirmation is on screen, the app may ask for notifications (the
-    /// system asks only the first time).
-    public func purchaseCompleted() {
-        guard let afterPurchase else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1))
-            await afterPurchase()
-        }
+    /// How the app's notification permission stands; nil in an app that
+    /// sends no push.
+    public func pushReminderStatus() async -> PushReminderStatus? {
+        await pushReminders?.status()
+    }
+
+    /// Shows the system's notification prompt — only ever from a tap on
+    /// Turn on — and registers the device for push once it is allowed.
+    /// Answers how the permission stands afterwards.
+    public func requestPushReminders() async -> PushReminderStatus {
+        await pushReminders?.request() ?? .declined
     }
 
     /// A client for one business's `/@handle/api/graphql`, for the mutations

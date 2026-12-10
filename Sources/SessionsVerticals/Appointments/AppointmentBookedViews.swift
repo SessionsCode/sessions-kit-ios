@@ -52,6 +52,7 @@ struct AppointmentBookedView: View {
 
     @Environment(\.brandTheme) private var brand
     @ScaledMetric(relativeTo: .caption) private var chipPhoto: CGFloat = 28
+    @State private var landed = false
 
     var body: some View {
         ScrollView {
@@ -86,6 +87,7 @@ struct AppointmentBookedView: View {
                         }
                     }
                     .lead()
+                    .bookingAssemblyStep(1)
                     if requested {
                         BookingTimelineStep(systemImage: "envelope", continues: false) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -97,6 +99,7 @@ struct AppointmentBookedView: View {
                             }
                             .accessibilityElement(children: .combine)
                         }
+                        .bookingAssemblyStep(2)
                     } else {
                         BookingTimelineView(
                             rows: BookingTimeline.rows(
@@ -116,7 +119,11 @@ struct AppointmentBookedView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
-        .sensoryFeedback(.success, trigger: requested ? 0 : 1)
+        // Drawn only as the booking lands: the head, then each step, as a
+        // booked class's page arrives, with one tap of the phone.
+        .environment(\.bookingAssemblyPlays, true)
+        .sensoryFeedback(.success, trigger: landed) { _, now in now && !requested }
+        .onAppear { landed = true }
     }
 
     @ViewBuilder

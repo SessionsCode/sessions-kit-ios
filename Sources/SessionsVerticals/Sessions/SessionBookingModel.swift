@@ -833,6 +833,14 @@ public final class SessionBookingModel {
     public private(set) var partySpots: [String?] = []
     public private(set) var form = RegistrationForm(blocks: [])
     public private(set) var phase: Phase = .choosing
+    /// The booking has just landed and the pressed button is playing its
+    /// check (``BookingSuccessDisc``): the booked page waits under it for
+    /// ``BookingLanding/disc``, then takes the sheet. Never set for a
+    /// waitlist place, which has no such moment.
+    public private(set) var landing = false
+    /// The booked page has played its arrival once: drawn again (a reload
+    /// under it), it is simply there.
+    var outcomeAssembled = false
     public var error: String?
     /// The pay bar's order summary, risen out of the bar as a tray.
     public var showsOrderSummary = false
@@ -1009,6 +1017,12 @@ public final class SessionBookingModel {
     /// summary standing on it): while the places are held or the booking is
     /// made — never while Stripe's own sheet stands over it, where the buyer
     /// is choosing, not waiting.
+    /// The booking's outcome is the page: a waitlist place at once, a booked
+    /// one once its button has played the check.
+    public var showsOutcome: Bool {
+        (phase == .booked && !landing) || phase.isWaitlisted
+    }
+
     public var showsCheckoutProgress: Bool {
         (phase == .submitting && !host.isPresentingPayment) || placeHold.holding
     }
@@ -2864,6 +2878,11 @@ public final class SessionBookingModel {
                 bookedGuestCheckIn = nil
             }
             phase = .booked
+            landing = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: BookingLanding.disc)
+                withAnimation(.easeInOut(duration: 0.22)) { self?.landing = false }
+            }
             // The room this booking was made on, for the session page the
             // sheet closes onto: it draws at once, its read confirming it.
             if let room = justBookedRoom {

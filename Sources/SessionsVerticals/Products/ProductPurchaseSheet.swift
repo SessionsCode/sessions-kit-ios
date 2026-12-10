@@ -100,7 +100,6 @@ public struct ProductPurchaseSheet: View {
             if done {
                 path = []
                 onPurchased()
-                host.purchaseCompleted()
             }
         }
         // The gift is part of the basket the preview prices, so choosing it,
@@ -539,6 +538,7 @@ struct ProductPurchasedArea: View {
     let onBook: (() -> Void)?
     @Environment(\.businessVocabulary) private var vocabulary
     @Environment(\.brandTheme) private var brand
+    @State private var landed = false
 
     private var books: Bool {
         (model.product.kind == .pass || model.product.kind == .membership) && model.completed?.wasGift != true
@@ -565,6 +565,7 @@ struct ProductPurchasedArea: View {
                 .sessionsAnimation(value: completed?.confirmationCode)
             }
             .lead()
+            .bookingAssemblyStep(1)
             BookingTimelineStep(systemImage: "envelope", continues: books) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.string(completed?.wasGift == true ? "purchased.giftSent" : "purchased.confirmationSent", table: .products))
@@ -574,6 +575,7 @@ struct ProductPurchasedArea: View {
                         .foregroundStyle(Color.sessionsSubduedText)
                 }
             }
+            .bookingAssemblyStep(2)
             if books {
                 BookingTimelineStep(systemImage: "calendar", continues: false, ringed: true) {
                     VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
@@ -590,8 +592,14 @@ struct ProductPurchasedArea: View {
                         }
                     }
                 }
+                .bookingAssemblyStep(3)
             }
         }
+        // Drawn only once the purchase has landed in front of the buyer: it
+        // arrives step by step, with the tap the booked page gives.
+        .environment(\.bookingAssemblyPlays, true)
+        .sensoryFeedback(.success, trigger: landed)
+        .onAppear { landed = true }
     }
 
     /// "$446.35 on [VISA] •••• 4242", the card's mark in the text's own

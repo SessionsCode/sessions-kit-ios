@@ -39,9 +39,9 @@ public struct SessionBookingView: View {
     }
 
     /// The booking landed (or joined the waitlist): its outcome is the page.
+    /// Booked, once the pressed button has played its check.
     private var showsOutcome: Bool {
-        guard let model else { return false }
-        return model.phase == .booked || model.phase.isWaitlisted
+        model?.showsOutcome ?? false
     }
 
     /// The booked or waitlisted sheet's bar, for VoiceOver only: the session.
@@ -55,7 +55,7 @@ public struct SessionBookingView: View {
                 LoadingView(model.status, retry: { Task { await model.load() } }) { detail in
                     // The outcome belongs to this sheet: a stacked checkout
                     // closes on its own once the booking completes.
-                    if model.phase == .booked || model.phase.isWaitlisted {
+                    if model.showsOutcome {
                         // The outcome's own Done, in the bar, is the way out.
                         BookingOutcomeView(model: model, fitsSheet: onClose != nil) { dismiss() }
                     } else {
@@ -111,7 +111,6 @@ public struct SessionBookingView: View {
         }
         .onChange(of: model?.phase) { _, phase in
             if phase == .booked || phase?.isWaitlisted == true { onBooked?() }
-            if phase == .booked { host.purchaseCompleted() }
             // Booked: on the Lock Screen until it starts, and on the widgets.
             if phase == .booked, let model, let next = model.nextBooking {
                 #if os(iOS)
@@ -1807,11 +1806,11 @@ struct SessionCheckoutSheet: View {
         }
         .interactiveDismissDisabled(model.phase == .submitting)
         .task { model.schedulePreview() }
-        .onChange(of: model.phase) { _, phase in
-            guard phase == .booked || phase.isWaitlisted else { return }
-            // The outcome beneath lays out in this same turn, in another
-            // hosting controller: leave only once it has, so what this
-            // reveals is already settled.
+        .onChange(of: model.showsOutcome) { _, shows in
+            guard shows else { return }
+            // Pay has played its check here; the outcome beneath takes the
+            // sheet in this same turn, in another hosting controller, and
+            // assembles as this one leaves.
             Task {
                 await Task.yield()
                 try? await Task.sleep(for: .milliseconds(32))
@@ -2488,13 +2487,22 @@ struct CheckoutPayBar: View {
                 .lineLimit(1)
             .contentTransition(.opacity)
         }
-        // Still spinning once booked, for the beat before the sheet leaves:
-        // never back to "Book" under what it just did.
+        // Still spinning once on the waitlist, for the beat before the sheet
+        // leaves: never back to "Book" under what it just did. Booked, the
+        // check disc stands in its place.
         .buttonStyle(.sessions(
             lostAction == nil ? .primary : .secondary,
-            isLoading: model.phase == .submitting || model.phase == .booked || model.phase.isWaitlisted
+            isLoading: model.phase == .submitting || model.phase.isWaitlisted
         ))
         .disabled(lostAction == nil && !model.canSubmit)
+        // Booked: the button it was becomes the check disc, with its burst
+        // and a tap of the phone, before the booked page takes the sheet.
+        .opacity(model.phase == .booked ? 0 : 1)
+        .overlay {
+            if model.phase == .booked {
+                BookingSuccessDisc()
+            }
+        }
         .accessibilityFocused($payFocused)
         // Why the button now says what it does.
         .accessibilityHint(ending.map { ending in
@@ -2538,6 +2546,19 @@ struct BookingOutcomeView: View {
     @Environment(\.brandTheme) private var brand
     /// The whole room, opened from the booked map's close-up.
     @State private var showsWholeMap = false
+    /// The page arrives piece by piece (``BookingLanding``): only the first
+    /// time it is drawn for this booking, never on a redraw or a reload.
+    @State private var assembles: Bool
+    /// "Remind me before class", while the app can still ask; on, once the
+    /// buyer allowed it here; nil once they declined, or with nothing to ask.
+    @State private var reminder: ReminderStep?
+
+    init(model: SessionBookingModel, fitsSheet: Bool = false, done: @escaping () -> Void) {
+        self.model = model
+        self.fitsSheet = fitsSheet
+        self.done = done
+        _assembles = State(initialValue: !model.outcomeAssembled && model.phase == .booked)
+    }
 
     var body: some View {
         Group {
@@ -2545,6 +2566,14 @@ struct BookingOutcomeView: View {
                 waitlisted(position: position)
             } else {
                 confirmation
+                    .environment(\.bookingAssemblyPlays, assembles)
+                    .onAppear { model.outcomeAssembled = true }
+                    // Asked of the app once, as the page arrives: the step
+                    // drops in with the rest when there is something to ask.
+                    .task {
+                        guard reminder == nil, await host.pushReminderStatus() == .notDetermined else { return }
+                        withAnimation(SessionsMotion.reveal) { reminder = .offered }
+                    }
             }
         }
         .toolbar {
@@ -2679,13 +2708,17 @@ struct BookingOutcomeView: View {
                 timeZone: $0.timeZone,
                 // The sheet has no ··· menu to cancel from; the session
                 // page's booked card does, and says so.
-                cancelsFromMenu: false
+                cancelsFromMenu: false,
+                reminder: reminder
             )
         } ?? []
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let detail {
+                    // The booking's summary, become the page's cover: it
+                    // settles into place first.
                     hero(detail)
+                        .bookingAssemblyStep(0, settles: true)
                 }
                 VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
                     // The room with only the party's spots lit, their faces on
@@ -2701,6 +2734,7 @@ struct BookingOutcomeView: View {
                             .sheet(isPresented: $showsWholeMap) {
                                 BookedWholeMapSheet(room: room)
                             }
+                            .bookingAssemblyStep(1)
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         BookingTimelineStep(systemImage: "checkmark", emphasized: true, continues: !rows.isEmpty || !guests.isEmpty) {
@@ -2761,10 +2795,12 @@ struct BookingOutcomeView: View {
                             }
                         }
                         .lead()
+                        .bookingAssemblyStep(1)
                         // Booked only for others: their places as the session
                         // page's "Added" step, a row each with its payment card.
                         if !guests.isEmpty {
                             BookedGuestsStep(guests: guests, continues: !rows.isEmpty, saysSeats: detail?.saysTicketsForPlaces ?? false)
+                                .bookingAssemblyStep(2)
                         }
                         // The check-in step carries the guests' codes when
                         // the viewer holds none of their own. Under the
@@ -2775,10 +2811,12 @@ struct BookingOutcomeView: View {
                             detail.locationName.map {
                                 SessionPlace(name: $0, address: detail.locationAddress, latitude: detail.locationLatitude, longitude: detail.locationLongitude)
                             }
-                        }, ringsCheckIn: true, checkInCode: model.bookedGuestCheckIn)
+                        }, ringsCheckIn: true, checkInCode: model.bookedGuestCheckIn, turnOnReminders: turnOnReminders, assemblyOrder: guests.isEmpty ? 2 : 3)
                     }
+                    .sessionsAnimation(value: reminder)
                     if let detail {
                         about(detail)
+                            .bookingAssemblyStep(rows.count + 3)
                     }
                 }
                 .padding()
@@ -2801,6 +2839,23 @@ struct BookingOutcomeView: View {
 
     /// The places booked only for others, from the checkout's answer.
     private var guests: [BookedGuest] { model.bookedGuests }
+
+    /// Turn on: the system's own prompt, and only now. Allowed, the step
+    /// becomes a done one; declined, it goes.
+    private var turnOnReminders: () -> Void {
+        {
+            Task {
+                let answer = await host.requestPushReminders()
+                withAnimation(SessionsMotion.reveal) {
+                    switch answer {
+                    case .granted: reminder = .on
+                    case .declined: reminder = nil
+                    case .notDetermined: break
+                    }
+                }
+            }
+        }
+    }
 
     /// The booking has spots on a map: the map card leads.
     private var showsMap: Bool {

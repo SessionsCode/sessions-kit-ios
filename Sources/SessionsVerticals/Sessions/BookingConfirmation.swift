@@ -12,6 +12,9 @@ import UIKit
 public struct BookingTimelineRow: Identifiable, Sendable, Hashable {
     public enum Kind: String, Sendable, Hashable {
         case confirmation
+        /// "Remind me before class", while the system hasn't been asked;
+        /// "Reminders on for this class" once the buyer allowed it.
+        case reminder
         case freeCancellation
         case checkIn
     }
@@ -23,12 +26,16 @@ public struct BookingTimelineRow: Identifiable, Sendable, Hashable {
     public let time: String?
     /// A line under the time ("Cancel from the ··· menu until then").
     public let detail: String?
+    /// The reminder step still asks: Turn on at its trailing edge, and an
+    /// outlined marker, as a step still ahead.
+    var offersReminder = false
 
     public var id: String { kind.rawValue }
 
     var systemImage: String {
         switch kind {
         case .confirmation: return "envelope"
+        case .reminder: return "bell"
         case .freeCancellation: return "arrow.uturn.backward"
         case .checkIn: return "door.left.hand.open"
         }
@@ -42,6 +49,9 @@ public struct BookingTimelineRow: Identifiable, Sendable, Hashable {
 /// app makes the same decision:
 ///
 /// 1. "Confirmation sent · Today" — only right after booking.
+/// 1a. "Remind me before class" — only right after booking, while the app
+///    can still ask for notifications (`reminder`); "Reminders on for this
+///    class" once the buyer allowed them there.
 /// 2. "Free cancellation closes" — only while `freeCancellationUntil` is
 ///    still ahead.
 /// 3. "Check in at <place>" ("Check in" with no place; "Show your tickets
@@ -61,6 +71,7 @@ public enum BookingTimeline {
         placeName: String?,
         timeZone: TimeZone,
         cancelsFromMenu: Bool = true,
+        reminder: ReminderStep? = nil,
         now: Date = .now,
         locale: Locale = .current
     ) -> [BookingTimelineRow] {
@@ -71,6 +82,24 @@ public enum BookingTimeline {
                 title: ticketed ? L10n.string("booking.next.ticketsSent") : L10n.string("booking.next.confirmationSent"),
                 time: L10n.string("booking.next.today"),
                 detail: nil
+            ))
+        }
+        // Between the confirmation and the door, and only for a session still
+        // ahead: a reminder of one that has started reminds no one.
+        if justBooked, let reminder, startAt.map({ $0 > now }) ?? true {
+            let title: String
+            switch reminder {
+            case .offered:
+                title = L10n.string(ticketed ? "booking.next.remindMe.event" : "booking.next.remindMe.class")
+            case .on:
+                title = L10n.string(ticketed ? "booking.next.remindersOn.event" : "booking.next.remindersOn.class")
+            }
+            rows.append(BookingTimelineRow(
+                kind: .reminder,
+                title: title,
+                time: nil,
+                detail: nil,
+                offersReminder: reminder == .offered
             ))
         }
         if let until = freeCancellationUntil, until > now {
@@ -410,18 +439,34 @@ public struct BookingTimelineView: View {
     /// The booking whose check-in code the check-in step carries, as a ticket
     /// stub under its time (``CheckInStub``).
     var checkInCode: BookingManagementModel? = nil
+    /// The reminder step's Turn on: the system's prompt, nothing before it.
+    var turnOnReminders: (() -> Void)? = nil
+    /// The first row's place in a just-booked page's arrival
+    /// (``SwiftUI/View/bookingAssemblyStep(_:settles:)``), each row after it
+    /// the next; the steps above take the places before it.
+    var assemblyOrder = 2
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.brandTheme) private var brand
 
     public init(rows: [BookingTimelineRow]) {
         self.rows = rows
     }
 
-    init(rows: [BookingTimelineRow], place: SessionPlace?, ringsCheckIn: Bool = false, checkInCode: BookingManagementModel? = nil) {
+    init(
+        rows: [BookingTimelineRow],
+        place: SessionPlace?,
+        ringsCheckIn: Bool = false,
+        checkInCode: BookingManagementModel? = nil,
+        turnOnReminders: (() -> Void)? = nil,
+        assemblyOrder: Int = 2
+    ) {
         self.rows = rows
         self.place = place
         self.ringsCheckIn = ringsCheckIn
         self.checkInCode = checkInCode
+        self.turnOnReminders = turnOnReminders
+        self.assemblyOrder = assemblyOrder
     }
 
     public var body: some View {
@@ -469,6 +514,17 @@ public struct BookingTimelineView: View {
                         CheckInRowButtons(model: checkInCode)
                             .timelineHeadingAccessory()
                     }
+                    // Only this asks the system for notifications: nothing
+                    // pops up over the booking on its own.
+                    if row.offersReminder, let turnOnReminders {
+                        Button(L10n.string("booking.next.turnOn"), action: turnOnReminders)
+                            .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.small)
+                            .tint(brand.accentTextColor)
+                            .timelineHeadingAccessory()
+                    }
                     }
                     // With a spot, the code is a ticket stub under the step,
                     // the spot on it; a bare code is the heading's button.
@@ -483,9 +539,11 @@ public struct BookingTimelineView: View {
                     }
                 }
                 // Free cancellation closing is ahead and asks nothing yet:
-                // an outlined marker, a quieter title.
-                .upcoming(row.kind == .freeCancellation)
+                // an outlined marker, a quieter title. So is a reminder not
+                // yet turned on.
+                .upcoming(row.kind == .freeCancellation || row.offersReminder)
                 .transition(.sessionsCollapse)
+                .bookingAssemblyStep(assemblyOrder + index)
             }
         }
         .sessionsAnimation(value: rows)
@@ -494,7 +552,7 @@ public struct BookingTimelineView: View {
     /// A step's title: full strength for what's done and the door, a step
     /// quieter for what is only still to come — the web's future row.
     private func title(_ row: BookingTimelineRow) -> some View {
-        let quiet = row.kind == .freeCancellation
+        let quiet = row.kind == .freeCancellation || row.offersReminder
         return Text(row.title)
             .font(quiet ? SessionsTypography.rowTitle : SessionsTypography.rowTitleStrong)
             .foregroundStyle(quiet ? Color.sessionsSubduedText : Color.primary)
