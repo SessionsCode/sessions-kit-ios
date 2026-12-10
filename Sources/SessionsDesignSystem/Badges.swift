@@ -93,7 +93,10 @@ public struct StatusBadge: View {
     /// which a brand's themed surface can't be trusted to carry. The web
     /// sheet's and Android's booked tag.
     public static func booked(_ text: String) -> StatusBadge {
-        StatusBadge(text, tone: .neutral, systemImage: "checkmark.circle.fill", imageAtEnd: true)
+        // The web `Tag`'s `SuccessIcon`: an outlined circle with a check, in
+        // the label's own ink and weight — never a filled disc, which at a
+        // caption's size reads as a grey blot beside the word.
+        StatusBadge(text, tone: .neutral, systemImage: "checkmark.circle", imageAtEnd: true)
     }
 
     public var body: some View {
@@ -109,7 +112,10 @@ public struct StatusBadge: View {
             }
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.caption2.weight(.semibold))
+                    // Sized to the caption it sits beside, so its stroke
+                    // matches the word's rather than looking heavier.
+                    .font(SessionsTypography.caption.weight(.semibold))
+                    .imageScale(.small)
                     .foregroundStyle(ink)
                     .accessibilityHidden(true)
             } else {

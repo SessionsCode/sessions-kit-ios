@@ -53,26 +53,46 @@ struct BookedPaymentChip: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// The method and its amount on one line, the amount on the label's own
+    /// line so it never sits apart; what it has left, and the confirmation
+    /// code, under them across the card's full width, each on a single line.
     private func row(_ line: BookedPaymentChipLine, showsCode: Bool) -> some View {
         HStack(alignment: .center, spacing: SessionsSpacing.sm) {
             tile(line.method)
                 .frame(width: 32)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(line.label)
-                    .font(SessionsTypography.rowSubtitle.weight(.semibold))
-                    .foregroundStyle(.primary)
+                HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
+                    Text(line.label)
+                        .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let amount = line.amount {
+                        Text(amount)
+                            .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                            .fixedSize()
+                    }
+                }
                 if let detail = line.detail, !detail.isEmpty {
                     Text(detail)
                         .font(SessionsTypography.rowSubtitle)
                         .foregroundStyle(Color.sessionsSubduedText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 if showsCode, let code {
                     HStack(spacing: 4) {
                         if !lines.isEmpty {
                             Text(L10n.string("booking.confirmationCode.eyebrow"))
+                                .lineLimit(1)
                         }
+                        // The code itself never breaks or truncates; the
+                        // word before it gives way first.
                         Text(code)
+                            .fixedSize()
                             .textSelection(.enabled)
                             .speechSpellsOutCharacters()
                     }
@@ -84,12 +104,6 @@ struct BookedPaymentChip: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let amount = line.amount {
-                Text(amount)
-                    .font(SessionsTypography.rowSubtitle.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-            }
         }
         .frame(minHeight: 32)
     }
