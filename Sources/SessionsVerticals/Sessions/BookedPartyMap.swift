@@ -262,10 +262,7 @@ struct BookedPartyMapArea: View {
                         BookedWholeMapSheet(room: room)
                     }
             } else if holdsSpots, !loaded {
-                RoundedRectangle(cornerRadius: SessionsSpacing.md, style: .continuous)
-                    .fill(Color.primary.opacity(0.04))
-                    .frame(height: SpotMapPartyPreview.height)
-                    .accessibilityHidden(true)
+                BookedPartyMapSkeleton()
             }
         }
         .sessionsAnimation(value: room)
@@ -285,9 +282,55 @@ struct BookedPartyMapArea: View {
     }
 }
 
+/// The booked map's card while its room is read: the card's own frame, size
+/// and corners, with three rows of the shared skeleton's spots across it, as
+/// the close-up draws the party's row and a row either side. It stands in for
+/// a map, at the map's size, so the room swaps in without the page moving.
+struct BookedPartyMapSkeleton: View {
+    @Environment(\.brandTheme) private var brand
+
+    /// Rows down the card, as the close-up shows at the least.
+    private static let rows = 3
+
+    var body: some View {
+        let card = RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
+        card
+            .fill(brand.surfacePrimaryText.opacity(0.05))
+            .overlay {
+                GeometryReader { proxy in
+                    let pitch = proxy.size.height / CGFloat(Self.rows)
+                    let side = pitch * 0.78
+                    // Odd, so one column sits on the card's centre line, as
+                    // the party's spot does in the close-up.
+                    let columns = Int((proxy.size.width / pitch).rounded(.up)) | 1
+                    VStack(spacing: pitch - side) {
+                        ForEach(0..<Self.rows, id: \.self) { _ in
+                            HStack(spacing: pitch - side) {
+                                ForEach(0..<columns, id: \.self) { _ in
+                                    SkeletonView(cornerRadius: \.round)
+                                        .frame(width: side, height: side)
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                }
+            }
+            .overlay {
+                card.strokeBorder(brand.surfacePrimaryText.opacity(0.1), lineWidth: 1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: SpotMapPartyPreview.height)
+            .clipShape(card)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The whole room, read-only, with the party's spots lit: what the booked
-/// card's close-up opens. Drawn by the picker's own renderer, framed round
-/// the whole room at the height the sheet gives it.
+/// card's close-up opens. Drawn by the picker's own renderer, upright and
+/// centred, framed round the whole room at the height the sheet gives it: it
+/// fills the sheet under a solid bar, at either detent, rather than a fixed
+/// height that left a large phone's sheet half empty.
 struct BookedWholeMapSheet: View {
     let room: BookedPartyRoom
 
@@ -296,18 +339,27 @@ struct BookedWholeMapSheet: View {
 
     var body: some View {
         NavigationStack {
-            room.preview
-                .drawnHeight(420)
-                .padding(.horizontal, SessionsSpacing.lg)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.top, SessionsSpacing.md)
-                .navigationTitle(room.places ?? L10n.string("bookedMap.heading"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L10n.string("common.done")) { dismiss() }
-                    }
+            GeometryReader { proxy in
+                // Upright, as the card and the picker drew it: the sheet's
+                // box changes shape between its detents, and a room that
+                // turned with it moved the buyer's spot under their finger.
+                room.preview
+                    .upright()
+                    .drawnHeight(max(proxy.size.height - SessionsSpacing.md - SessionsSpacing.lg, SpotMapPartyPreview.height))
+                    .padding(.horizontal, SessionsSpacing.lg)
+                    .padding(.top, SessionsSpacing.md)
+            }
+            .navigationTitle(room.places ?? L10n.string("bookedMap.heading"))
+            .navigationBarTitleDisplayMode(.inline)
+            // A solid bar in the sheet's own surface: the title and Done sat
+            // on a translucent bar over the top of the map.
+            .toolbarBackground(brand.surfaceSecondaryBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.string("common.done")) { dismiss() }
                 }
+            }
         }
         // The brand's own surface and scheme, as `VerticalsRoute`'s sheets
         // take them: the system's glass read as a light grey slab over a

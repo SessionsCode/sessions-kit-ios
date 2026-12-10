@@ -170,21 +170,27 @@ public struct SessionsEmptyState<Actions: View>: View {
     private let title: String
     private let message: String?
     private let systemImage: String
+    private let symbolTint: Color?
     private let compact: Bool
     private let actions: Actions
 
     /// `compact` draws the state inside a card in a list (left-aligned with
-    /// the rows it replaces) instead of filling the screen.
+    /// the rows it replaces) instead of filling the screen. `symbolTint`
+    /// colours only the symbol, never the tile: a failed load passes
+    /// `.sessionsCriticalText`, as the web's `ErrorState` keeps its error
+    /// glyph critical on the same neutral tile.
     public init(
         _ title: String,
         message: String? = nil,
         systemImage: String,
+        symbolTint: Color? = nil,
         compact: Bool = false,
         @ViewBuilder actions: () -> Actions
     ) {
         self.title = title
         self.message = message
         self.systemImage = systemImage
+        self.symbolTint = symbolTint
         self.compact = compact
         self.actions = actions()
     }
@@ -192,7 +198,7 @@ public struct SessionsEmptyState<Actions: View>: View {
     public var body: some View {
         if compact {
             HStack(alignment: .top, spacing: SessionsSpacing.md) {
-                SessionsIconTile(systemImage: systemImage, size: SessionsIconTile.rowSize)
+                SessionsIconTile(systemImage: systemImage, size: SessionsIconTile.rowSize, tint: symbolTint)
                 VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
                     Text(title).font(SessionsTypography.rowTitle)
                     if let message {
@@ -211,7 +217,7 @@ public struct SessionsEmptyState<Actions: View>: View {
                 Label {
                     Text(title)
                 } icon: {
-                    SessionsIconTile(systemImage: systemImage)
+                    SessionsIconTile(systemImage: systemImage, tint: symbolTint)
                 }
             } description: {
                 if let message { Text(message) }

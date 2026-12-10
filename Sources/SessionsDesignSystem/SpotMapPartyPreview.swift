@@ -63,6 +63,8 @@ public struct SpotMapPartyPreview: View {
     /// A close-up of the party's corner rather than the whole room
     /// (``closeUp(opening:label:)``).
     private var closeUp = false
+    /// Whether the room may turn a quarter to fill the box (``upright()``).
+    private var turns = true
     /// What a tap on the card does: open the whole map.
     private var onOpen: (() -> Void)?
     private var openLabel: String?
@@ -139,11 +141,21 @@ public struct SpotMapPartyPreview: View {
     private func layout() -> SpotMapPartyLayout? {
         guard width > 0 else { return nil }
         if closeUp {
-            let full = SpotMapPartyLayout(room: room, party: party, box: CGSize(width: width, height: cardHeight), closeUp: true)
+            let full = SpotMapPartyLayout(room: room, party: party, box: CGSize(width: width, height: cardHeight), closeUp: true, turns: turns)
             if full.zoomed { return full }
         }
         let box = CGSize(width: max(width - Self.inset * 2, 0), height: cardHeight - Self.inset * 2)
-        return SpotMapPartyLayout(room: room, party: party, box: box)
+        return SpotMapPartyLayout(room: room, party: party, box: box, turns: turns)
+    }
+
+    /// The same picture, never turned: the room as it was picked from, front
+    /// at the top, centred in whatever box it gets. The whole map's sheet,
+    /// where a box that changes shape between detents must not turn the room
+    /// under the buyer's finger.
+    public func upright() -> SpotMapPartyPreview {
+        var copy = self
+        copy.turns = false
+        return copy
     }
 
     /// The same card as a close-up of the party's corner of the room, the
@@ -185,7 +197,7 @@ public struct SpotMapPartyPreview: View {
                     if let face = occupants[spot.id] {
                         let side = max(14, min(spot.cellWidth, spot.cellDepth) * scale * 0.62)
                         Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: side)
-                            .overlay(Circle().stroke(brand.surfacePrimaryBackground, lineWidth: 1.5))
+                            .overlay(brand.radii.roundShape.stroke(brand.surfacePrimaryBackground, lineWidth: 1.5))
                             .position(x: (spot.x - layout.window.minX) * scale, y: (spot.y - layout.window.minY) * scale)
                     }
                 }
@@ -221,7 +233,7 @@ public struct SpotMapPartyPreview: View {
                 HStack(spacing: -8) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, face in
                         Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: 24)
-                            .overlay(Circle().stroke(brand.surfacePrimaryBackground, lineWidth: 1.5))
+                            .overlay(brand.radii.roundShape.stroke(brand.surfacePrimaryBackground, lineWidth: 1.5))
                             .zIndex(Double(shown.count - index))
                     }
                     if people.count > shown.count {
@@ -307,12 +319,14 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
     ///   filling the box, rather than the whole room — the web's
     ///   `fit="party"`. The whole room stays when a close-up would draw it
     ///   barely bigger.
-    public init(room: SpotMapPartyPreview.Room, party: Set<String>, box: CGSize, closeUp: Bool = false) {
+    /// - Parameter turns: Whether the room may turn a quarter when that fills
+    ///   the box better; false keeps it as authored.
+    public init(room: SpotMapPartyPreview.Room, party: Set<String>, box: CGSize, closeUp: Bool = false, turns: Bool = true) {
         self.box = box
         let upright = Self.frame(room, turned: false)
         let turnedFrame = Self.frame(room, turned: true)
         let turned: Bool = {
-            guard let upright, let turnedFrame, box.width > 0, box.height > 0 else { return false }
+            guard turns, let upright, let turnedFrame, box.width > 0, box.height > 0 else { return false }
             let a = min(Double(box.width) / upright.window.width, Double(box.height) / upright.window.height)
             let b = min(Double(box.width) / turnedFrame.window.width, Double(box.height) / turnedFrame.window.height)
             return b > a * Self.turnAdvantage
@@ -375,7 +389,7 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
     /// fewest across and down: the web's `partyCloseUp` constants.
     static let aroundPitches = 0.5
     static let minAcrossPitches = 3.0
-    static let minDownPitches = 2.0
+    static let minDownPitches = 3.0
     /// How much larger the spots must draw before the card zooms in.
     static let minGain = 1.15
 
