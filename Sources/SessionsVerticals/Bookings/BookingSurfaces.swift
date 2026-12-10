@@ -119,6 +119,30 @@ public enum BookingSurfaces {
     }
     #endif
 
+    /// A white-label app's business, as its chrome loaded: what its widgets
+    /// wear with nothing booked, and on a booking read off the schedule,
+    /// which carries no brand of its own. Sessions Go, which spans
+    /// businesses, never calls it. The icon is fetched first, so the widgets
+    /// redraw once, in the icon, rather than in the initials and then again.
+    public static func appBrand(name: String, handle: String, brand: BrandTheme, iconURL: URL?) {
+        #if os(iOS)
+        Task {
+            let fetched: Data? = if let iconURL { await LiveSurfaceIcon.fetch(iconURL) } else { nil }
+            // Offline, the icon kept last time stands in for the same business's.
+            let kept = NextBookingStore.brand()
+            let icon = fetched ?? (iconURL != nil && kept?.handle == handle ? kept?.iconData : nil)
+            BookingLiveActivity.appBrand(LiveSurfaceBrand(
+                name: name,
+                handle: handle,
+                accentHex: brand.accentHex,
+                accentOnHex: brand.accentOnHex,
+                gradient: gradient(brand),
+                iconData: icon
+            ))
+        }
+        #endif
+    }
+
     /// A booking was cancelled: off the Lock Screen and the widgets.
     public static func cancelled(sessionId: ID) {
         #if os(iOS)

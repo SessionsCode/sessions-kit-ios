@@ -131,6 +131,79 @@ public struct NextBooking: Codable, Hashable, Sendable {
     }
 }
 
+/// The app's own business, for a white-label app (Blueprint), which is one
+/// business throughout: what its widgets wear when nothing is booked, and
+/// what a booking read off the schedule — with no colours or icon of its
+/// own — wears too. Sessions Go, which spans businesses, keeps none.
+public struct LiveSurfaceBrand: Codable, Hashable, Sendable {
+    /// "TREMBLE Ottawa".
+    public var name: String
+    public var handle: String?
+    public var accentHex: String?
+    public var accentOnHex: String?
+    public var gradient: LiveSurfaceGradient?
+    /// The business's icon as ``LiveSurfaceIcon`` shrinks it.
+    public var iconData: Data?
+
+    public init(name: String, handle: String? = nil, accentHex: String? = nil, accentOnHex: String? = nil, gradient: LiveSurfaceGradient? = nil, iconData: Data? = nil) {
+        self.name = name
+        self.handle = handle
+        self.accentHex = accentHex
+        self.accentOnHex = accentOnHex
+        self.gradient = gradient
+        self.iconData = iconData
+    }
+}
+
+extension LiveSurfaceBrand {
+    /// Sessions's own, as Sessions Go's icon wears it: Go's widget with
+    /// nothing booked.
+    static let sessions = LiveSurfaceBrand(
+        name: "Sessions",
+        accentHex: "#5747EC",
+        accentOnHex: "#FFFFFF",
+        gradient: LiveSurfaceGradient(stops: [.init(hex: "#9B8CFF", offset: 0), .init(hex: "#5747EC", offset: 0.55), .init(hex: "#2A1C9E", offset: 1)], angle: 135, inkHex: "#FFFFFF")
+    )
+}
+
+extension NextBooking {
+    /// A booking with no colours or icon of its own (read off the schedule)
+    /// in its business's, from another booking of the same business.
+    func styled(like others: [NextBooking]) -> NextBooking {
+        guard accentHex == nil, gradient == nil,
+              let source = others.first(where: { isSameBusiness(as: $0) && ($0.accentHex != nil || $0.gradient != nil) })
+        else { return self }
+        var booking = self
+        booking.accentHex = source.accentHex
+        booking.accentOnHex = source.accentOnHex
+        booking.gradient = source.gradient
+        if booking.iconData == nil { booking.iconData = source.iconData }
+        return booking
+    }
+
+    /// The same business: by handle where both have one, else by name.
+    func isSameBusiness(as other: NextBooking) -> Bool {
+        if let handle = businessHandle, let otherHandle = other.businessHandle { return handle == otherHandle }
+        return businessName == other.businessName
+    }
+
+    /// The booking in the app's business's colours and icon where it
+    /// carries none of its own: a schedule row knows neither.
+    func branded(by brand: LiveSurfaceBrand?) -> NextBooking {
+        guard let brand else { return self }
+        var booking = self
+        if booking.accentHex == nil, booking.gradient == nil {
+            booking.accentHex = brand.accentHex
+            booking.accentOnHex = brand.accentOnHex
+            booking.gradient = brand.gradient
+        }
+        if booking.iconData == nil { booking.iconData = brand.iconData }
+        if booking.businessHandle == nil { booking.businessHandle = brand.handle }
+        if booking.businessName.isEmpty { booking.businessName = brand.name }
+        return booking
+    }
+}
+
 /// Where the app leaves its next booking for its widgets: the Sessions apps'
 /// shared keychain group (already on every app and extension's entitlements,
 /// so no App Group has to be registered for each white-label build), under an
@@ -158,29 +231,54 @@ public enum NextBookingStore {
         ]
     }
 
-    /// The upcoming bookings, soonest first, with any that are over dropped.
+    /// The upcoming bookings, soonest first, with any that are over dropped,
+    /// each in the app's business's brand where it carries none of its own.
     public static func read(now: Date = .now, app: String = appIdentifier) -> [NextBooking] {
-        var query = query(app)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data,
+        guard let data = data(account: app),
               let bookings = try? JSONDecoder().decode([NextBooking].self, from: data)
         else { return [] }
-        return bookings.filter { $0.over > now }.sorted { $0.startAt < $1.startAt }
+        let brand = brand(app: app)
+        return bookings.filter { $0.over > now }.sorted { $0.startAt < $1.startAt }.map { $0.branded(by: brand) }
     }
 
     /// Replaces the stored bookings. An empty list removes the item.
     @discardableResult
     public static func write(_ bookings: [NextBooking], app: String = appIdentifier) -> Bool {
-        let base = query(app)
         let kept = Array(bookings.filter { $0.over > .now }.sorted { $0.startAt < $1.startAt }.prefix(8))
-        guard !kept.isEmpty else {
+        guard !kept.isEmpty else { return store(nil, account: app) }
+        guard let data = try? JSONEncoder().encode(kept) else { return false }
+        return store(data, account: app)
+    }
+
+    /// The app's own business (``LiveSurfaceBrand``), kept beside its
+    /// bookings; nil in Sessions Go.
+    public static func brand(app: String = appIdentifier) -> LiveSurfaceBrand? {
+        data(account: app + ".brand").flatMap { try? JSONDecoder().decode(LiveSurfaceBrand.self, from: $0) }
+    }
+
+    /// Keeps the app's business; nil removes it. False when nothing changed.
+    @discardableResult
+    public static func writeBrand(_ brand: LiveSurfaceBrand?, app: String = appIdentifier) -> Bool {
+        guard brand != self.brand(app: app) else { return false }
+        return store(brand.flatMap { try? JSONEncoder().encode($0) }, account: app + ".brand")
+    }
+
+    private static func data(account: String) -> Data? {
+        var query = query(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else { return nil }
+        return item as? Data
+    }
+
+    /// Writes one item, or removes it for nil.
+    private static func store(_ data: Data?, account: String) -> Bool {
+        let base = query(account)
+        guard let data else {
             let status = SecItemDelete(base as CFDictionary)
             return status == errSecSuccess || status == errSecItemNotFound
         }
-        guard let data = try? JSONEncoder().encode(kept) else { return false }
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,

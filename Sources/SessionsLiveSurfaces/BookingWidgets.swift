@@ -198,42 +198,66 @@ func liveSurfacesTime(_ date: Date) -> String {
 public struct NextBookingEntry: TimelineEntry {
     public let date: Date
     public let booking: NextBooking?
-    /// How many more upcoming bookings follow it.
-    public let more: Int
+    /// The upcoming bookings after it, soonest first: the large widget lists
+    /// the first few.
+    public let following: [NextBooking]
+    /// A white-label app's business: what the widget wears with nothing
+    /// booked. Nil in Sessions Go.
+    public let brand: LiveSurfaceBrand?
+    /// Sessions Go's widget: Sessions's own with nothing booked, and signed
+    /// "Sessions" along the bottom under a business's booking.
+    public let sessions: Bool
+
+    public init(date: Date, booking: NextBooking?, following: [NextBooking] = [], brand: LiveSurfaceBrand? = nil, sessions: Bool = false) {
+        self.date = date
+        self.booking = booking
+        self.following = following
+        self.brand = brand
+        self.sessions = sessions
+    }
 }
 
 public struct NextBookingProvider: TimelineProvider {
-    public init() {}
+    /// Sessions Go's: see ``NextBookingEntry/sessions``.
+    let sessions: Bool
+
+    public init(sessions: Bool = false) {
+        self.sessions = sessions
+    }
 
     public func placeholder(in context: Context) -> NextBookingEntry {
-        NextBookingEntry(date: .now, booking: .sample, more: 1)
+        NextBookingEntry(date: .now, booking: .sample, following: NextBooking.sampleFollowing, sessions: sessions)
     }
 
     public func getSnapshot(in context: Context, completion: @escaping (NextBookingEntry) -> Void) {
         let bookings = NextBookingStore.read()
+        let brand = NextBookingStore.brand()
         if bookings.isEmpty, context.isPreview {
-            completion(NextBookingEntry(date: .now, booking: .sample, more: 1))
+            // The gallery shows a booking in the app's own business's brand
+            // where it has one, not the sample's red.
+            let style = { (booking: NextBooking) in brand.map { booking.restyled(by: $0) } ?? booking }
+            completion(NextBookingEntry(date: .now, booking: style(.sample), following: NextBooking.sampleFollowing.map(style), brand: brand, sessions: sessions))
         } else {
-            completion(NextBookingEntry(date: .now, booking: bookings.first, more: max(0, bookings.count - 1)))
+            completion(NextBookingEntry(date: .now, booking: bookings.first, following: Array(bookings.dropFirst()), brand: brand, sessions: sessions))
         }
     }
 
     public func getTimeline(in context: Context, completion: @escaping (Timeline<NextBookingEntry>) -> Void) {
         let now = Date.now
         let bookings = NextBookingStore.read(now: now)
+        let brand = NextBookingStore.brand()
         // An entry now, then one as each booking ends, so the widget moves on
         // to the next without the app having to run.
-        var entries = [NextBookingEntry(date: now, booking: bookings.first, more: max(0, bookings.count - 1))]
+        var entries = [NextBookingEntry(date: now, booking: bookings.first, following: Array(bookings.dropFirst()), brand: brand, sessions: sessions)]
         for (index, booking) in bookings.enumerated() {
             // The countdown takes over from the day and time once the class
             // is within the Live Activity's window, and turns to "Now" at
             // the start.
-            let showing = NextBookingEntry(date: now, booking: booking, more: max(0, bookings.count - index - 1))
+            let following = Array(bookings.dropFirst(index + 1))
             for date in [booking.startAt.addingTimeInterval(-BookingLiveActivity.window), booking.startAt] where date > (entries.last?.date ?? now) {
-                entries.append(NextBookingEntry(date: date, booking: showing.booking, more: showing.more))
+                entries.append(NextBookingEntry(date: date, booking: booking, following: following, brand: brand, sessions: sessions))
             }
-            let rest = Array(bookings.dropFirst(index + 1))
-            entries.append(NextBookingEntry(date: booking.over, booking: rest.first, more: max(0, rest.count - 1)))
+            entries.append(NextBookingEntry(date: booking.over, booking: following.first, following: Array(following.dropFirst()), brand: brand, sessions: sessions))
         }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
@@ -242,15 +266,27 @@ public struct NextBookingProvider: TimelineProvider {
 /// The next booking on the Home Screen and the Lock Screen: what, when, where
 /// and the party's spot.
 public struct NextBookingWidget: Widget {
-    public init() {}
+    private let sessions: Bool
+
+    /// `sessions`: Sessions Go's widget, which spans businesses — Sessions's
+    /// own with nothing booked, and signed "Sessions" under a booking. A
+    /// white-label app's wears its own business throughout.
+    public init(sessions: Bool) {
+        self.sessions = sessions
+    }
+
+    /// A white-label app's.
+    public init() {
+        self.init(sessions: false)
+    }
 
     public var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "website.sessions.next-booking", provider: NextBookingProvider()) { entry in
+        StaticConfiguration(kind: "website.sessions.next-booking", provider: NextBookingProvider(sessions: sessions)) { entry in
             NextBookingView(entry: entry)
         }
         .configurationDisplayName(LiveSurfacesL10n.string("liveSurfaces.widget.name"))
         .description(LiveSurfacesL10n.string("liveSurfaces.widget.description"))
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline, .accessoryCircular])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline, .accessoryCircular])
     }
 }
 
@@ -273,18 +309,54 @@ struct NextBookingView: View {
     }
     private var holding: BookingHolding? { entry.booking.flatMap(BookingHolding.init) }
 
+    /// The booking's business's colours; with nothing booked, the app's own
+    /// business's in a white-label app, and Sessions's in Go.
     private var colors: LiveSurfaceColors {
-        LiveSurfaceColors(accentHex: entry.booking?.accentHex, accentOnHex: entry.booking?.accentOnHex, gradient: entry.booking?.gradient)
+        if let booking = entry.booking {
+            LiveSurfaceColors(accentHex: booking.accentHex, accentOnHex: booking.accentOnHex, gradient: booking.gradient)
+        } else {
+            LiveSurfaceColors(accentHex: emptyBrand?.accentHex, accentOnHex: emptyBrand?.accentOnHex, gradient: emptyBrand?.gradient)
+        }
+    }
+
+    /// What the widget wears with nothing booked.
+    private var emptyBrand: LiveSurfaceBrand? {
+        entry.brand ?? (entry.sessions ? .sessions : nil)
+    }
+
+    /// In Go, the bookings this size shows come from more than one business:
+    /// each then gets its own business's card, on the system's surface. The
+    /// medium shows the next two side by side, the large the next as a card
+    /// and the ones after it as a list.
+    private var mixed: Bool {
+        guard entry.sessions, let booking = entry.booking else { return false }
+        let shown: ArraySlice<NextBooking> = switch family {
+        case .systemMedium: entry.following.prefix(1)
+        case .systemLarge: entry.following.prefix(Self.mixedRows)
+        default: []
+        }
+        return shown.contains { !$0.isSameBusiness(as: booking) }
     }
 
     var body: some View {
-        content
+        card
             .containerBackground(for: .widget) { wash }
-            // The ink the brand's gradient was checked against, in light
-            // mode and dark alike.
-            .environment(\.colorScheme, colors.isFilled ? colors.inkScheme : colorScheme)
             // A tap opens the booking's session in the app.
             .widgetURL(entry.booking?.link(showsCheckIn: false))
+    }
+
+    /// The widget's contents, without the WidgetKit background: also each
+    /// business's card inside a mixed widget.
+    var card: some View {
+        VStack(alignment: .leading, spacing: family == .systemSmall ? 6 : 8) {
+            content
+            if entry.sessions, entry.booking != nil, !family.isAccessory {
+                SessionsSignature(ink: mixed || !colors.isFilled ? .secondary : colors.ink.opacity(0.6))
+            }
+        }
+        // The ink the brand's gradient was checked against, in light mode
+        // and dark alike; a mixed widget's surface is the system's own.
+        .environment(\.colorScheme, colors.isFilled && !mixed ? colors.inkScheme : colorScheme)
     }
 
     /// The card's own fill: the brand's gradient with its sheen, or the
@@ -293,6 +365,8 @@ struct NextBookingView: View {
     @ViewBuilder var wash: some View {
         if family.isAccessory {
             Color.clear
+        } else if mixed {
+            Color(.secondarySystemBackground)
         } else if colors.isFilled {
             BookingCardFill(colors: colors)
         } else {
@@ -312,7 +386,20 @@ struct NextBookingView: View {
             case .accessoryRectangular:
                 rectangular(booking)
             case .systemMedium:
-                medium(booking)
+                if mixed, let second = entry.following.first {
+                    HStack(spacing: 8) {
+                        businessCard(booking, .systemSmall)
+                        businessCard(second, .systemSmall)
+                    }
+                } else {
+                    medium(booking)
+                }
+            case .systemLarge:
+                if mixed {
+                    mixedLarge(booking)
+                } else {
+                    large(booking)
+                }
             default:
                 small(booking)
             }
@@ -449,31 +536,283 @@ struct NextBookingView: View {
         )
     }
 
+    /// The next booking as the medium widget draws it, then the ones after
+    /// it, a line each.
+    private func large(_ booking: NextBooking) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            medium(booking)
+                .frame(height: 150)
+            if !entry.following.isEmpty {
+                Rectangle()
+                    .fill(colors.isFilled ? colors.ink.opacity(0.22) : Color.secondary.opacity(0.3))
+                    .frame(height: 0.5)
+                // The day column as wide as its longest day, so the classes line up.
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
+                    ForEach(entry.following.prefix(Self.largeRows), id: \.sessionId) { next in
+                        FollowingRow(booking: next, now: entry.date, colors: colors)
+                    }
+                }
+                if entry.following.count > Self.largeRows {
+                    Text(LiveSurfacesL10n.string("liveSurfaces.widget.more \(entry.following.count - Self.largeRows)"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(colors.subdued)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The bookings after the next that the large widget lists.
+    static let largeRows = 3
+    /// The same, in a mixed widget's tighter list.
+    static let mixedRows = 4
+
+    /// One booking on its own business's card, inside a mixed widget: the
+    /// small or medium widget's contents, tapping through to its session.
+    @ViewBuilder private func businessCard(_ booking: NextBooking, _ inner: WidgetFamily) -> some View {
+        let view = NextBookingView(entry: NextBookingEntry(date: entry.date, booking: booking), familyOverride: inner, meterFraction: meterFraction)
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let card = ZStack {
+            view.wash
+            // Type-erased: the card is this same view, one level down.
+            AnyView(view.card)
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+        if let link = booking.link(showsCheckIn: false) {
+            Link(destination: link) { card }
+        } else {
+            card
+        }
+    }
+
+    /// Go's large widget across businesses: the next on its business's card,
+    /// then the ones after it a line each, each with its business's tile.
+    private func mixedLarge(_ booking: NextBooking) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            businessCard(booking, .systemMedium)
+                .frame(height: 140)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(entry.following.prefix(Self.mixedRows), id: \.sessionId) { next in
+                    MixedRow(booking: next.styled(like: [booking] + entry.following), now: entry.date)
+                }
+            }
+            .padding(.horizontal, 4)
+            if entry.following.count > Self.mixedRows {
+                Text(LiveSurfacesL10n.string("liveSurfaces.widget.more \(entry.following.count - Self.mixedRows)"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     @ViewBuilder private var empty: some View {
         switch family {
         case .accessoryInline:
             Label(LiveSurfacesL10n.string("liveSurfaces.widget.empty"), systemImage: "calendar")
         case .accessoryCircular:
-            Image(systemName: "calendar")
-                .font(.title2)
+            if let brand = entry.brand {
+                // The app's business's initials, as a class with no spots shows.
+                ZStack {
+                    AccessoryWidgetBackground()
+                    Text(liveSurfacesInitials(brand.name))
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .minimumScaleFactor(0.5)
+                        .padding(8)
+                }
+                .widgetAccentable()
+            } else {
+                Image(systemName: "calendar")
+                    .font(.title2)
+            }
         case .accessoryRectangular:
             VStack(alignment: .leading) {
                 Text(LiveSurfacesL10n.string("liveSurfaces.widget.empty")).font(.headline)
-                Text(LiveSurfacesL10n.string("liveSurfaces.widget.emptyDetail")).font(.caption).foregroundStyle(.secondary)
-            }
-        default:
-            VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: "calendar.badge.plus")
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                Spacer(minLength: 0)
-                Text(LiveSurfacesL10n.string("liveSurfaces.widget.empty"))
-                    .font(.headline)
-                Text(LiveSurfacesL10n.string("liveSurfaces.widget.emptyDetail"))
+                Text(entry.brand?.name ?? LiveSurfacesL10n.string("liveSurfaces.widget.emptyDetail"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        default:
+            if let brand = emptyBrand {
+                brandedEmpty(brand)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Image(systemName: "calendar.badge.plus")
+                        .font(.title2)
+                        .foregroundStyle(.tint)
+                    Spacer(minLength: 0)
+                    Text(LiveSurfacesL10n.string("liveSurfaces.widget.empty"))
+                        .font(.headline)
+                    Text(LiveSurfacesL10n.string("liveSurfaces.widget.emptyDetail"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+
+    /// Nothing booked, in a white-label app: the business's icon on its own
+    /// gradient, as a booking would wear them — its name beside the icon
+    /// where there's room.
+    private func brandedEmpty(_ brand: LiveSurfaceBrand) -> some View {
+        let ink: Color = colors.isFilled ? colors.ink : .primary
+        let roomy = family != .systemSmall
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                if entry.brand == nil {
+                    SessionsMark(size: roomy ? 44 : 36)
+                } else {
+                    BusinessTile(name: brand.name, colors: colors, icon: brand.iconData, size: roomy ? 44 : 36, onFill: colors.isFilled)
+                }
+                if roomy {
+                    Text(brand.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(colors.subdued)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
+            Text(LiveSurfacesL10n.string("liveSurfaces.widget.empty"))
+                .font(family == .systemLarge ? .title2.weight(.bold) : .headline)
+                .foregroundStyle(ink)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            Text(LiveSurfacesL10n.string("liveSurfaces.widget.emptyDetail"))
+                .font(family == .systemLarge ? .subheadline : .caption)
+                .foregroundStyle(colors.subdued)
+                .lineLimit(3)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// One booking after the next, in Go's large widget across businesses: its
+/// business's tile, the class, then the day and time and where.
+struct MixedRow: View {
+    let booking: NextBooking
+    let now: Date
+
+    var body: some View {
+        let colors = LiveSurfaceColors(accentHex: booking.accentHex, accentOnHex: booking.accentOnHex, gradient: booking.gradient)
+        HStack(spacing: 10) {
+            BusinessTile(name: booking.businessName, colors: colors, icon: booking.iconData, size: 26)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(booking.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text([liveSurfacesWhen(booking.startAt, now: now), booking.placeName ?? booking.spotsLabel].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// The Sessions mark and word, quiet along the bottom of Go's widget: the
+/// card is the business's, the widget is Sessions's.
+struct SessionsSignature: View {
+    let ink: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            SessionsMark(size: 14, field: false)
+            Text(verbatim: "Sessions")
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(ink)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "Sessions"))
+    }
+}
+
+/// The Sessions S: on Sessions Go's icon field, or bare in the foreground
+/// style. Drawn from ``SessionsMarkArt``, the widget's own copy.
+struct SessionsMark: View {
+    var size: CGFloat
+    var field = true
+
+    var body: some View {
+        if field {
+            ZStack {
+                LinearGradient(colors: SessionsMarkArt.fieldStops, startPoint: .topLeading, endPoint: .bottomTrailing)
+                RadialGradient(
+                    colors: [SessionsMarkArt.glowColor.opacity(SessionsMarkArt.glowOpacity), SessionsMarkArt.glowColor.opacity(0)],
+                    center: SessionsMarkArt.glowCenter,
+                    startRadius: 0,
+                    endRadius: size * SessionsMarkArt.glowRadius
+                )
+                lanes.foregroundStyle(.white)
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+            .accessibilityHidden(true)
+        } else {
+            // The S fills more of a bare mark's square: there's no field round it.
+            lanes
+                .scaleEffect(1.15)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var lanes: some View {
+        ZStack {
+            ForEach(SessionsMarkArt.lanes.indices, id: \.self) { index in
+                MarkLane(points: SessionsMarkArt.lanes[index])
+                    .opacity(SessionsMarkArt.laneOpacity[index])
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// One of the S's lanes, from its unit-square polygon.
+private struct MarkLane: Shape {
+    let points: [CGPoint]
+
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.addLines(points.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) })
+            path.closeSubpath()
+        }
+    }
+}
+
+/// One booking after the next, on the large widget: its day and time in the
+/// brand's emphasis, then the class and where.
+struct FollowingRow: View {
+    let booking: NextBooking
+    let now: Date
+    let colors: LiveSurfaceColors
+
+    var body: some View {
+        GridRow {
+            Text(liveSurfacesWhen(booking.startAt, now: now))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(colors.emphasis)
+                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(booking.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(colors.isFilled ? colors.ink : .primary)
+                    .lineLimit(1)
+                if let place = booking.placeName ?? booking.spotsLabel {
+                    Text(place)
+                        .font(.caption)
+                        .foregroundStyle(colors.subdued)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -491,6 +830,26 @@ extension NextBooking {
         accentHex: "#E4402F",
         accentOnHex: "#FFFFFF"
     )
+
+    /// What follows the sample on the large widget's gallery preview.
+    static var sampleFollowing: [NextBooking] {
+        [
+            NextBooking(sessionId: "sample-2", title: "Power Vinyasa", businessName: sample.businessName, placeName: "Harbour Street", startAt: .now.addingTimeInterval(26 * 60 * 60), endAt: .now.addingTimeInterval(27 * 60 * 60), accentHex: sample.accentHex, accentOnHex: sample.accentOnHex),
+            NextBooking(sessionId: "sample-3", title: "Yin & Restore", businessName: sample.businessName, placeName: "Harbour Street", startAt: .now.addingTimeInterval(74 * 60 * 60), endAt: .now.addingTimeInterval(75 * 60 * 60), accentHex: sample.accentHex, accentOnHex: sample.accentOnHex),
+        ]
+    }
+
+    /// This booking in another business's colours and icon.
+    func restyled(by brand: LiveSurfaceBrand) -> NextBooking {
+        var booking = self
+        booking.businessName = brand.name
+        booking.businessHandle = brand.handle
+        booking.accentHex = brand.accentHex
+        booking.accentOnHex = brand.accentOnHex
+        booking.gradient = brand.gradient
+        booking.iconData = brand.iconData
+        return booking
+    }
 }
 
 // MARK: - Check-in Live Activity
@@ -803,6 +1162,8 @@ struct BookingCardContent: View {
                     countdown
                 }
             }
+            // The place and the check-in code keep to the card's end.
+            .frame(maxWidth: .infinity, alignment: .leading)
             stub
         }
     }

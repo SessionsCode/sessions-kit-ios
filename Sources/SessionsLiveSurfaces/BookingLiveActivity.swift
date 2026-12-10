@@ -141,6 +141,14 @@ public enum BookingLiveActivity {
         _ = try? Activity.request(attributes: BookingActivityAttributes(booking), content: content, pushType: nil)
     }
 
+    /// A white-label app's business, as its chrome loaded: the widgets wear
+    /// it with nothing booked, and on any booking that carries no brand of
+    /// its own. Redraws them only when it changed.
+    public static func appBrand(_ brand: LiveSurfaceBrand?) {
+        guard NextBookingStore.writeBrand(brand) else { return }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     /// The booking was cancelled: off the Lock Screen and the widgets.
     public static func cancelled(sessionId: String) {
         NextBookingStore.remove(sessionId: sessionId)
