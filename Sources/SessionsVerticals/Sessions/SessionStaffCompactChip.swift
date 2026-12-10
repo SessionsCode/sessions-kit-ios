@@ -14,7 +14,7 @@ struct SessionStaffCompactChip: View {
 
     /// The faces shown before the rest go unshown: two overlap cleanly.
     private static let maxFaces = 2
-    static let faceSize: CGFloat = 24
+    static let faceSize: CGFloat = 18
 
     private var names: String {
         instructors.map(\.name).formatted(.list(type: .and))
@@ -22,7 +22,7 @@ struct SessionStaffCompactChip: View {
 
     var body: some View {
         Button(action: onOpen) {
-            HStack(spacing: SessionsSpacing.xs + 2) {
+            HStack(spacing: SessionsSpacing.xs) {
                 faces
                 Text(names)
                     .font(SessionsTypography.caption.weight(.semibold))
@@ -37,8 +37,9 @@ struct SessionStaffCompactChip: View {
             .padding(.trailing, SessionsSpacing.sm)
             .padding(.vertical, 3)
             .background(brand.surfacePrimaryText.opacity(0.06), in: Capsule())
-            // Drawn small, touched at a full 44 pt.
-            .contentShape(Capsule().inset(by: -8))
+            // Drawn 24 pt tall, no taller than the date line beside it;
+            // touched at a full 44 pt.
+            .contentShape(Capsule().inset(by: -10))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spokenNames)
@@ -67,7 +68,7 @@ struct SessionStaffCompactChip: View {
 
     /// The chip's place while a preview doesn't know who leads it.
     static var placeholder: some View {
-        HStack(spacing: SessionsSpacing.xs + 2) {
+        HStack(spacing: SessionsSpacing.xs) {
             SkeletonView(cornerRadius: \.round).frame(width: faceSize, height: faceSize)
             SkeletonText(characters: 11, font: SessionsTypography.caption)
         }
