@@ -119,14 +119,16 @@ public extension View {
 /// The summary line of a checkout's bar, over its full-width Pay: what the
 /// order is ("Vinyasa Flow", "Total") at the leading edge with the chevron
 /// beside it and an optional quiet line under it ("3 spots"), and the amount
-/// ("$59.00", "1 credit") alone at the trailing edge, flush with the bar's,
-/// with the hold's line under it. A tap raises the order summary; put it in a
+/// ("$59.00", "1 credit") alone at the trailing edge, flush with the bar's.
+/// A held place's countdown leads the quiet line (`detailAccessory`), so a
+/// hold never adds a row. A tap raises the order summary; put it in a
 /// ``SessionsActionBar``'s summary under
 /// ``sessionsSummaryTray(isPresented:isBarShown:isEnabled:isBusy:trayLabel:tray:bar:)``.
 /// The session checkout and the product checkout both use it.
-public struct SessionsSummaryToggle: View {
+public struct SessionsSummaryToggle<Accessory: View>: View {
     private let label: String
     private let detail: String?
+    private let detailAccessory: Accessory?
     private let value: String
     @Binding private var isPresented: Bool
     private let isEnabled: Bool
@@ -141,16 +143,20 @@ public struct SessionsSummaryToggle: View {
     ///   - isPresented: Whether the order summary is up.
     ///   - isEnabled: False when there is nothing to itemize: no chevron, no press.
     ///   - accessibilityHint: What a tap does ("Shows the order summary").
+    ///   - detailAccessory: What leads the quiet line, before `detail`: a
+    ///     hold's ring and time ("◔ 6 min · 3 spots"). Nil for nothing.
     public init(
         _ label: String,
         detail: String? = nil,
         value: String,
         isPresented: Binding<Bool>,
         isEnabled: Bool = true,
-        accessibilityHint: String? = nil
+        accessibilityHint: String? = nil,
+        detailAccessory: Accessory?
     ) {
         self.label = label
         self.detail = detail
+        self.detailAccessory = detailAccessory
         self.value = value
         self._isPresented = isPresented
         self.isEnabled = isEnabled
@@ -176,10 +182,23 @@ public struct SessionsSummaryToggle: View {
                                 .transition(.opacity)
                         }
                     }
-                    if let detail {
-                        Text(detail)
-                            .font(SessionsTypography.caption)
-                            .foregroundStyle(Color.sessionsSubduedText)
+                    // One quiet line, however much it carries: a hold's
+                    // countdown leads it, then "3 spots", so a hold never
+                    // makes the bar taller than a detail does.
+                    if detailAccessory != nil || detail != nil {
+                        HStack(alignment: .center, spacing: SessionsSpacing.xs) {
+                            detailAccessory
+                            if detailAccessory != nil, detail != nil {
+                                Text(verbatim: "·")
+                                    .accessibilityHidden(true)
+                            }
+                            if let detail {
+                                Text(detail)
+                                    .lineLimit(detailAccessory == nil ? nil : 1)
+                            }
+                        }
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -199,6 +218,28 @@ public struct SessionsSummaryToggle: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue(isEnabled ? Text(isPresented ? L10n.string("summaryTray.expanded") : L10n.string("summaryTray.collapsed")) : Text(""))
         .accessibilityHint(isEnabled ? accessibilityHint.map { Text($0) } ?? Text("") : Text(""))
+    }
+}
+
+public extension SessionsSummaryToggle where Accessory == EmptyView {
+    /// A summary line with nothing leading its quiet line.
+    init(
+        _ label: String,
+        detail: String? = nil,
+        value: String,
+        isPresented: Binding<Bool>,
+        isEnabled: Bool = true,
+        accessibilityHint: String? = nil
+    ) {
+        self.init(
+            label,
+            detail: detail,
+            value: value,
+            isPresented: isPresented,
+            isEnabled: isEnabled,
+            accessibilityHint: accessibilityHint,
+            detailAccessory: nil
+        )
     }
 }
 

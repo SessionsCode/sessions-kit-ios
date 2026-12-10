@@ -186,25 +186,24 @@ public struct BookingStatusCard: View {
                     HStack(alignment: .top, spacing: SessionsSpacing.xs) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(label)
-                                .font(SessionsTypography.rowTitleStrong)
+                                .font(SessionsTypography.sectionTitle)
                                 .foregroundStyle(.primary)
-                                // Level with the medallion's middle.
-                                .padding(.top, SessionsSpacing.xs)
                             if let bookedOn {
                                 Text(String(format: L10n.string("bookingCard.bookedOn %@"), bookedOn.formatted(.dateTime.month().day().year())))
-                                    .font(SessionsTypography.caption)
+                                    .font(SessionsTypography.rowSubtitle)
                                     .foregroundStyle(Color.sessionsSubduedText)
                             } else if isPreview {
                                 // The same line, its date still to come.
                                 Text(String(format: L10n.string("bookingCard.bookedOn %@"), Date.now.formatted(.dateTime.month().day().year())))
-                                    .font(SessionsTypography.caption)
+                                    .font(SessionsTypography.rowSubtitle)
                                     .skeleton()
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        trailingActions
-                            // The 44pt targets centred on the medallion.
-                            .padding(.top, -6)
+                        HStack(spacing: 0) {
+                            trailingActions
+                        }
+                        .timelineHeadingAccessory()
                     }
                     // The whole width under the title, past the buttons:
                     // what paid and the code, on one card with its own ⋯.
@@ -214,11 +213,12 @@ public struct BookingStatusCard: View {
                             code: confirmationCode,
                             receiptLink: payment?.receiptLink
                         )
-                        .padding(.top, SessionsSpacing.sm)
+                        .padding(.top, SessionsSpacing.md)
                         .transition(.sessionsCollapse)
                     }
                 }
             }
+            .lead()
             // Each guest's place, as a done step of its own: on the
             // timeline, with its receipt a tap away.
             if !isPreview, !guests.isEmpty {
@@ -405,6 +405,11 @@ struct BookedGuestsStep: View {
     var saysSeats = false
     /// A guest's booking changed from its sheet: the page rereads.
     var onChanged: @MainActor () -> Void = {}
+    /// The step heads its timeline (booked only for guests, no booked step
+    /// above it): the larger accent disc and section-sized title every
+    /// timeline's head draws. Under the viewer's own booked step it is a done
+    /// step like any other.
+    var leads = false
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
@@ -419,16 +424,14 @@ struct BookedGuestsStep: View {
     }
 
     var body: some View {
-        BookingTimelineStep(systemImage: "person.badge.plus", emphasized: true, continues: continues) {
+        BookingTimelineStep(systemImage: "person.badge.plus", emphasized: leads, continues: continues) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(BookedGuestNames.addedHeading(guests.map { $0.isNamed ? $0.name : nil }))
-                    .font(SessionsTypography.rowTitleStrong)
+                    .font(leads ? SessionsTypography.sectionTitle : SessionsTypography.rowTitleStrong)
                     .foregroundStyle(.primary)
-                    // Level with the medallion's middle, as the head's title.
-                    .padding(.top, SessionsSpacing.xs)
                 if let spots = seatsLabel(guests.compactMap(\.spotLabel), spots: !saysSeats) {
                     Text(spots)
-                        .font(SessionsTypography.caption)
+                        .font(SessionsTypography.rowSubtitle)
                         .foregroundStyle(Color.sessionsSubduedText)
                 }
                 VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
@@ -445,10 +448,11 @@ struct BookedGuestsStep: View {
                         }
                     }
                 }
-                .padding(.top, SessionsSpacing.sm)
+                .padding(.top, SessionsSpacing.md)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .lead(leads)
         .sheet(item: $opened) { opened in
             NavigationStack {
                 GuestBookingSheet(guest: opened.guest, model: opened.model, saysSeats: saysSeats)

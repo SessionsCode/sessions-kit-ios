@@ -84,8 +84,8 @@ struct AppointmentBookedView: View {
                                     .foregroundStyle(Color.sessionsSubduedText)
                             }
                         }
-                        .padding(.top, SessionsSpacing.xs)
                     }
+                    .lead()
                     if requested {
                         BookingTimelineStep(systemImage: "envelope", continues: false) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -95,7 +95,6 @@ struct AppointmentBookedView: View {
                                     .font(SessionsTypography.caption)
                                     .foregroundStyle(Color.sessionsSubduedText)
                             }
-                            .padding(.top, SessionsSpacing.xs)
                             .accessibilityElement(children: .combine)
                         }
                     } else {

@@ -551,7 +551,6 @@ struct ProductPurchasedArea: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.string("purchased.title", table: .products))
                         .font(SessionsTypography.sectionTitle)
-                        .padding(.top, SessionsSpacing.xs)
                     if let completed {
                         paidLine(completed)
                             .font(SessionsTypography.rowSubtitle)
@@ -565,6 +564,7 @@ struct ProductPurchasedArea: View {
                 }
                 .sessionsAnimation(value: completed?.confirmationCode)
             }
+            .lead()
             BookingTimelineStep(systemImage: "envelope", continues: books) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.string(completed?.wasGift == true ? "purchased.giftSent" : "purchased.confirmationSent", table: .products))
@@ -573,7 +573,6 @@ struct ProductPurchasedArea: View {
                         .font(SessionsTypography.caption)
                         .foregroundStyle(Color.sessionsSubduedText)
                 }
-                .padding(.top, SessionsSpacing.xs)
             }
             if books {
                 BookingTimelineStep(systemImage: "calendar", continues: false, ringed: true) {
@@ -590,7 +589,6 @@ struct ProductPurchasedArea: View {
                                 .padding(.top, SessionsSpacing.xs)
                         }
                     }
-                    .padding(.top, SessionsSpacing.xs)
                 }
             }
         }

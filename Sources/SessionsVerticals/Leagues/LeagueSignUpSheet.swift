@@ -267,8 +267,8 @@ struct LeagueSignUpConfirmation: View {
                             .font(SessionsTypography.caption)
                             .foregroundStyle(Color.sessionsSubduedText)
                     }
-                    .padding(.top, SessionsSpacing.xs)
                 }
+                .lead()
                 BookingTimelineStep(systemImage: "envelope", continues: teamId != nil) {
                     HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
                         Text(L10n.string("booking.next.confirmationSent"))
@@ -277,7 +277,6 @@ struct LeagueSignUpConfirmation: View {
                             .font(SessionsTypography.caption)
                             .foregroundStyle(Color.sessionsSubduedText)
                     }
-                    .padding(.top, SessionsSpacing.xs)
                     .accessibilityElement(children: .combine)
                 }
                 if teamId != nil {
@@ -291,7 +290,6 @@ struct LeagueSignUpConfirmation: View {
                                 TeamInviteButton(model: team)
                             }
                         }
-                        .padding(.top, SessionsSpacing.xs)
                     }
                 }
             }

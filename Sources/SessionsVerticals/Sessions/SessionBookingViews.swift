@@ -1578,85 +1578,59 @@ private struct AccessSwatch: View {
 
 // MARK: - Place holds
 
-/// The hold, as one quiet line of the order summary: "2 tickets held for
-/// you" beside a pie that drains across it, "9 min left" at the trailing
-/// edge, all in caution for the last minute. VoiceOver reads the fixed time it is held until instead of a
-/// ticking one. Once the hold is lost the line stays, crossfading to say so,
-/// so the bar changes height once — as the banner opens above Pay — not
-/// twice.
-struct PlaceHoldSummaryLine: View {
+/// The hold, leading the bar's quiet line under the class: a pie that drains
+/// across it and the time left, "◔ 6 min · 3 spots", in caution with seconds
+/// for the last minute. One line with an icon, never a row of its own, so a
+/// hold makes the bar no taller than "3 spots" does. VoiceOver reads the
+/// fixed time it is held until instead of a ticking one. Once the hold is
+/// lost it stays, crossfading to an empty ring and "Hold ended", so the bar
+/// changes height once — as the banner opens above Pay — not twice.
+struct PlaceHoldBadge: View {
     let placeHold: PlaceHoldModel
     let lost: Bool
 
+    /// Whether there is anything to show: a hold counting down, or one lost.
+    static func shows(_ placeHold: PlaceHoldModel, lost: Bool) -> Bool {
+        placeHold.notice != nil || lost
+    }
+
     var body: some View {
-        // Both lines share one place, so the held line fades out over the
-        // ended one fading in, on the same beat as the banner and the button.
-        ZStack {
-            line
+        // Both share one place, so the countdown fades out over the ended
+        // one fading in, on the same beat as the banner and the button.
+        ZStack(alignment: .leading) {
+            badge
                 .transition(.opacity)
         }
         .sessionsAnimation(value: lost)
     }
 
-    @ViewBuilder private var line: some View {
+    @ViewBuilder private var badge: some View {
         if let notice = placeHold.notice {
-            let tone = notice.urgent ? Color.sessionsWarningText : Color.sessionsSubduedText
-            HStack(spacing: SessionsSpacing.sm) {
+            HStack(spacing: SessionsSpacing.xs) {
                 // About 120 steps across the hold, and every second in the
                 // last minute; never frame by frame.
                 TimelineView(.periodic(from: .now, by: notice.urgent ? 1 : max(1, notice.window / 120))) { context in
                     PlaceHoldRing(left: notice.left(at: context.date), urgent: notice.urgent)
                 }
-                .frame(width: 16, height: 16)
-                // One quiet line: what is held on the leading side, the time
-                // left at the trailing edge, flush with the amount above it
-                // (whose chevron sits before it for that reason).
-                Text(notice.heldText)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(notice.text)
+                .frame(width: 12, height: 12)
+                Text(notice.time)
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize()
             }
-            .font(SessionsTypography.rowSubtitle)
-            .foregroundStyle(tone)
+            .foregroundStyle(notice.urgent ? Color.sessionsWarningText : Color.sessionsSubduedText)
             .sessionsAnimation(value: notice.urgent)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(notice.accessibleText)
         } else if lost {
-            HStack(spacing: SessionsSpacing.sm) {
+            HStack(spacing: SessionsSpacing.xs) {
                 PlaceHoldRing(left: 0, urgent: false)
-                    .frame(width: 16, height: 16)
+                    .frame(width: 12, height: 12)
                 Text(L10n.string("placeHold.holdEnded"))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(1)
             }
-            .font(SessionsTypography.rowSubtitle)
             .foregroundStyle(Color.sessionsSubduedText)
         }
-    }
-}
-
-/// A hairline along the bar's top edge, shortening toward the leading edge
-/// as the hold runs down, in caution for the last minute. Eased between the
-/// steps it is redrawn in, so it moves steadily. Decorative: the summary line
-/// says the same thing in words.
-struct PlaceHoldDrain: View {
-    let notice: PlaceHoldNotice
-
-    @Environment(\.brandTheme) private var brand
-
-    var body: some View {
-        let step = notice.urgent ? 1 : max(1, notice.window / 120)
-        TimelineView(.periodic(from: .now, by: step)) { context in
-            Rectangle()
-                .fill(notice.urgent ? Color.sessionsWarningText : brand.accentColor)
-                .frame(height: 2)
-                .scaleEffect(x: notice.left(at: context.date), y: 1, anchor: .leading)
-                .animation(.linear(duration: step), value: context.date)
-        }
-        .frame(height: 2)
-        .accessibilityHidden(true)
     }
 }
 
@@ -2328,7 +2302,7 @@ private struct BuyPassCheckBadge: View {
 }
 
 /// The priced order and Pay, pinned under whichever sheet holds the
-/// payment, with the hold's countdown as the summary's last line.
+/// payment, with the hold's countdown leading the summary's quiet line.
 struct CheckoutPayBar: View {
     @Bindable var model: SessionBookingModel
     /// A lost hold's Close.
@@ -2345,14 +2319,22 @@ struct CheckoutPayBar: View {
 
     var body: some View {
         // No hairline while the order summary stands on the bar (the two are
-        // one surface), or while the progress line or the hold's countdown
-        // takes the bar's top edge.
-        SessionsActionBar(showsHairline: !model.showsCheckoutProgress && model.placeHold.notice == nil && !model.showsOrderSummary) {
+        // one surface), or while the progress line takes the bar's top edge.
+        // Nothing else runs along that edge: the hold's countdown is the
+        // ring in the summary's quiet line, so the bar sits still until
+        // something is in flight.
+        let showsHold = PlaceHoldBadge.shows(model.placeHold, lost: model.holdLost)
+        SessionsActionBar(showsHairline: !model.showsCheckoutProgress && !model.showsOrderSummary) {
             if model.joinsWaitlist {
                 Text(L10n.string("session.waitlist.noCharge"))
                     .font(SessionsTypography.rowSubtitle)
                     .foregroundStyle(Color.sessionsSubduedText)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if showsHold {
+                    PlaceHoldBadge(placeHold: model.placeHold, lost: model.holdLost)
+                        .font(SessionsTypography.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
                 // How many places and what they come to — in credits when a
                 // pass covers them — opening the order summary line by line.
@@ -2366,11 +2348,12 @@ struct CheckoutPayBar: View {
                         ?? (model.placesCount > 1 ? model.detail?.placeCountLabel(model.placesCount) : nil),
                     value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
                     isPresented: $model.showsOrderSummary,
-                    accessibilityHint: L10n.string("booking.orderSummary.hint")
+                    accessibilityHint: L10n.string("booking.orderSummary.hint"),
+                    // The hold leads that quiet line, "◔ 6 min · 3 spots",
+                    // never a row of its own.
+                    detailAccessory: showsHold ? PlaceHoldBadge(placeHold: model.placeHold, lost: model.holdLost) : nil
                 )
             }
-            // The hold, as the summary's last line: one quiet row.
-            PlaceHoldSummaryLine(placeHold: model.placeHold, lost: model.holdLost)
         } action: {
             VStack(spacing: SessionsSpacing.md) {
                 // A lost hold opens here, above the button it turned: what
@@ -2402,14 +2385,6 @@ struct CheckoutPayBar: View {
             }
             .sessionsAnimation(value: model.holdLost)
             .sessionsAnimation(value: model.ageRuleLabel)
-        }
-        .overlay(alignment: .top) {
-            // The hold's countdown owns the bar's top edge until the booking
-            // is being made; then the summary tray's progress line runs there
-            // (or along the tray, while it is up).
-            if !model.showsCheckoutProgress, !model.showsOrderSummary, let notice = model.placeHold.notice {
-                PlaceHoldDrain(notice: notice)
-            }
         }
         // A refusal is said in the sheet under the order summary: put it
         // away so the buyer reads it.
@@ -2511,8 +2486,6 @@ struct BookingOutcomeView: View {
     @Environment(\.brandTheme) private var brand
     /// The whole room, opened from the booked map's close-up.
     @State private var showsWholeMap = false
-    /// The timeline's medallion, which the head's title line is centred on.
-    @ScaledMetric(relativeTo: .body) private var medallion: CGFloat = 32
 
     var body: some View {
         Group {
@@ -2602,9 +2575,11 @@ struct BookingOutcomeView: View {
             ? [viewer] + guests.map { ($0, nil) }
             : (detail.bookedAdmissions != nil ? [viewer] : []) + [(model.guestName.nilIfBlank, nil)] + guests.map { ($0, nil) }
         let shown = people.prefix(3)
-        return HStack(spacing: -10) {
+        // Faces the height of the line beside them (24pt), so who is coming
+        // reads as one line under the head rather than a row of its own.
+        return HStack(spacing: -8) {
             ForEach(Array(shown.enumerated()), id: \.offset) { index, person in
-                Avatar(name: person.name, url: person.url, size: 32)
+                Avatar(name: person.name, url: person.url, size: 24)
                     .overlay(Circle().stroke(brand.surfacePrimaryBackground, lineWidth: 2))
                     .zIndex(Double(shown.count - index))
             }
@@ -2678,15 +2653,15 @@ struct BookingOutcomeView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         BookingTimelineStep(systemImage: "checkmark", emphasized: true, continues: !rows.isEmpty || !guests.isEmpty) {
                             VStack(alignment: .leading, spacing: 2) {
-                                // The title's line is the medallion's height and
-                                // centred on it; the ⋯ keeps its 44pt target
-                                // without making the line taller, so the line
-                                // under the title sits right beneath it.
-                                HStack(alignment: .center) {
+                                // The head leads the timeline: a larger check
+                                // and title, the title's first line centred on
+                                // the check; the ⋯ keeps its 44pt target
+                                // centred on that line without making it taller.
+                                HStack(alignment: .top, spacing: SessionsSpacing.xs) {
                                     Text(title)
-                                        .font(SessionsTypography.heroTitle)
+                                        .font(SessionsTypography.sectionTitle)
                                         .accessibilityAddTraits(.isHeader)
-                                    Spacer(minLength: SessionsSpacing.sm)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                     // What to do with the booking — Add to
                                     // calendar — under ⋯, as on the session
                                     // page's booked card.
@@ -2701,10 +2676,9 @@ struct BookingOutcomeView: View {
                                                 .contentShape(Rectangle())
                                         }
                                         .accessibilityLabel(L10n.string("bookingCard.actions"))
-                                        .padding(.vertical, -6)
+                                        .timelineHeadingAccessory()
                                     }
                                 }
-                                .frame(minHeight: medallion)
                                 // Booked only for guests, who and what paid are
                                 // the "Added" step's rows, under this one.
                                 if guests.isEmpty {
@@ -2728,24 +2702,28 @@ struct BookingOutcomeView: View {
                                             code: model.confirmationCode,
                                             receiptLink: model.bookedReceiptLink
                                         )
-                                        .padding(.top, SessionsSpacing.sm)
+                                        .padding(.top, SessionsSpacing.md)
                                         .transition(.opacity)
                                     }
                                 }
                             }
                         }
+                        .lead()
                         // Booked only for others: their places as the session
                         // page's "Added" step, a row each with its payment card.
                         if !guests.isEmpty {
                             BookedGuestsStep(guests: guests, continues: !rows.isEmpty, saysSeats: detail?.saysTicketsForPlaces ?? false)
                         }
                         // The check-in step carries the guests' codes when
-                        // the viewer holds none of their own.
+                        // the viewer holds none of their own. Under the
+                        // filled check, the door rings in the accent, as on
+                        // the session page and the web: one filled marker,
+                        // the news.
                         BookingTimelineView(rows: rows, place: detail.flatMap { detail in
                             detail.locationName.map {
                                 SessionPlace(name: $0, address: detail.locationAddress, latitude: detail.locationLatitude, longitude: detail.locationLongitude)
                             }
-                        }, checkInCode: model.bookedGuestCheckIn)
+                        }, ringsCheckIn: true, checkInCode: model.bookedGuestCheckIn)
                     }
                     if let detail {
                         about(detail)

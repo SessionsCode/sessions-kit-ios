@@ -134,9 +134,26 @@ public enum BookingTimeline {
     }
 }
 
-/// One step of a timeline: a round icon in the leading column, joined to the
-/// next step by a rail, and the step's content beside it. `emphasized` fills
-/// the icon with the accent, for the step that is the news ("You're in!").
+/// One step of a timeline: a round marker in the leading column, joined to
+/// the next step by a rail, and the step's content beside it. `emphasized`
+/// fills the marker with the accent, for the step that is the news ("You're
+/// in!").
+///
+/// The timeline keeps one geometry, the web's `WhatHappensNext`:
+///
+/// - **One column.** Every marker centres in a 40pt column, so the rail runs
+///   straight down through all of them and every step's words start on one
+///   edge, 12pt past it.
+/// - **The head leads.** The step that is the news (``lead()``) draws a 36pt
+///   marker and a section-sized title; every other step a 28pt marker and a
+///   row title, whatever its kind.
+/// - **Done, ahead, acted on.** A step that's done is a filled disc, one
+///   still ahead an outlined one, the door an accent ring — always the same
+///   outer size, the ring drawn inside the disc.
+/// - **One rail.** 2pt, unbroken from each marker to the next.
+/// - **Titles on their markers.** The content's first line is centred on the
+///   marker, whatever it wraps to; heading buttons take
+///   ``SwiftUI/View/timelineHeadingAccessory()`` to centre on it too.
 public struct BookingTimelineStep<Content: View>: View {
     let systemImage: String
     let emphasized: Bool
@@ -150,15 +167,23 @@ public struct BookingTimelineStep<Content: View>: View {
     /// already leads with its filled check: an accent ring and glyph rather
     /// than a second filled medallion — the web booked page's door step.
     var ringed = false
+    /// A step still ahead that asks nothing yet (free cancellation closing):
+    /// an outlined marker, quieter than one that's done.
+    var upcoming = false
     /// A person's step (a guest booked on a booking of their own): their
     /// face is the medallion, ringed in the accent, so the step's title and
     /// line sit in the same column as every other step's.
     var face: BookingFace? = nil
+    /// The step that is the news: the larger marker and title.
+    var leads = false
     let content: Content
 
     @Environment(\.brandTheme) private var brand
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 32
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var column: CGFloat = BookingTimelineMetrics.column
+    @ScaledMetric(relativeTo: .body) private var leadSize: CGFloat = BookingTimelineMetrics.leadMarker
+    @ScaledMetric(relativeTo: .body) private var stepSize: CGFloat = BookingTimelineMetrics.stepMarker
     @State private var arrived = false
 
     public init(
@@ -177,69 +202,92 @@ public struct BookingTimelineStep<Content: View>: View {
         self.content = content()
     }
 
+    private var iconSize: CGFloat { leads ? leadSize : stepSize }
+
     public var body: some View {
+        let titleLine = BookingTimelineMetrics.lineHeight(leads ? .title3 : .body, dynamicTypeSize)
+        // The title's first line and the marker share one centre: whichever
+        // is shorter is let down by half the difference.
+        let titleInset = max(0, (iconSize - titleLine) / 2)
+        let markerInset = max(0, (titleLine - iconSize) / 2)
         HStack(alignment: .top, spacing: SessionsSpacing.md) {
             VStack(spacing: 0) {
-                if let face {
-                    Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: iconSize)
-                        .overlay { Circle().strokeBorder(brand.accentColor, lineWidth: 2) }
-                        .accessibilityHidden(true)
-                } else if requestSent {
-                    requestMedallion
-                } else if ringed {
-                    Image(systemName: systemImage)
-                        .font(SessionsTypography.caption.weight(.semibold))
-                        .foregroundStyle(brand.accentTextColor)
-                        .frame(width: iconSize, height: iconSize)
-                        .background(brand.surfaceTertiaryBackground, in: brand.radii.roundShape)
-                        .overlay { brand.radii.roundShape.strokeBorder(brand.accentColor, lineWidth: 1.5) }
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: systemImage)
-                        .font(SessionsTypography.caption.weight(.semibold))
-                        .foregroundStyle(emphasized ? brand.accentOnColor : brand.surfacePrimaryTextSubdued)
-                        .frame(width: iconSize, height: iconSize)
-                        .background(emphasized ? brand.accentColor : brand.surfaceTertiaryBackground, in: brand.radii.roundShape)
-                        .overlay {
-                            if !emphasized {
-                                brand.radii.roundShape.strokeBorder(brand.surfacePrimaryBorder, lineWidth: 1)
-                            }
-                        }
-                        .accessibilityHidden(true)
-                }
+                marker
+                    .padding(.top, markerInset)
                 if continues {
-                    if emphasized || requestSent {
-                        // The step that's done hands off down the rail: the
-                        // accent fading into the timeline's grey by the time it
-                        // leaves the row, the web booked card's rail.
-                        UnevenRoundedRectangle(topLeadingRadius: 1.5, topTrailingRadius: 1.5)
-                            .fill(LinearGradient(
-                                stops: [
-                                    .init(color: requestSent ? brand.accentColor.opacity(0.45) : brand.accentColor, location: 0),
-                                    .init(color: brand.surfacePrimaryBorder, location: 0.85),
-                                ],
-                                startPoint: .top, endPoint: .bottom
-                            ))
-                            .frame(width: 3)
-                            .frame(maxHeight: .infinity)
-                            .padding(.top, SessionsSpacing.xs)
-                            .accessibilityHidden(true)
-                    } else {
-                        Rectangle()
-                            .fill(brand.surfacePrimaryBorder)
-                            .frame(width: 2)
-                            .frame(maxHeight: .infinity)
-                            .padding(.vertical, SessionsSpacing.xs)
-                            .accessibilityHidden(true)
-                    }
+                    rail
                 }
             }
-            .frame(width: iconSize)
+            .frame(width: column)
             content
+                .environment(\.timelineTitleLine, titleLine)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, continues ? SessionsSpacing.lg : 0)
+                .padding(.top, titleInset)
+                .padding(.bottom, continues ? SessionsSpacing.xl : 0)
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The glyph inside a marker, a step up on the head's larger disc.
+    private var glyphFont: Font {
+        leads ? SessionsTypography.rowSubtitle.weight(.bold) : SessionsTypography.caption.weight(.semibold)
+    }
+
+    /// The step's marker: one outer size per role — a ring or a border is
+    /// drawn inside the disc, never round it.
+    @ViewBuilder private var marker: some View {
+        if let face {
+            Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: iconSize)
+                .overlay { Circle().strokeBorder(brand.accentColor, lineWidth: 1.5) }
+                .accessibilityHidden(true)
+        } else if requestSent {
+            requestMedallion
+        } else if ringed {
+            Image(systemName: systemImage)
+                .font(glyphFont)
+                .foregroundStyle(brand.accentTextColor)
+                .frame(width: iconSize, height: iconSize)
+                .background(brand.surfacePrimaryBackground, in: brand.radii.roundShape)
+                .overlay { brand.radii.roundShape.strokeBorder(brand.accentColor, lineWidth: 1.5) }
+                .accessibilityHidden(true)
+        } else if upcoming {
+            Image(systemName: systemImage)
+                .font(glyphFont)
+                .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                .frame(width: iconSize, height: iconSize)
+                .background(brand.surfacePrimaryBackground, in: brand.radii.roundShape)
+                .overlay { brand.radii.roundShape.strokeBorder(brand.surfacePrimaryTextSubdued.opacity(0.45), lineWidth: 1.5) }
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: systemImage)
+                .font(glyphFont)
+                .foregroundStyle(emphasized ? brand.accentOnColor : brand.surfacePrimaryText)
+                .frame(width: iconSize, height: iconSize)
+                // A done step's disc is a tint of the text colour (the web's
+                // `--qui-color-text-a14`), so it reads on any card surface, light
+                // or dark, where a tertiary surface fill vanished on the card.
+                .background(emphasized ? brand.accentColor : brand.surfacePrimaryText.opacity(0.1), in: brand.radii.roundShape)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The rail down to the next step's marker: one width, centred in the
+    /// column and meeting both markers. Out of a step that's done it starts
+    /// in the accent and fades into the timeline's grey by the time it
+    /// leaves the row, the web booked card's rail.
+    private var rail: some View {
+        let accented = emphasized || requestSent || face != nil
+        return Rectangle()
+            .fill(LinearGradient(
+                stops: [
+                    .init(color: accented ? (requestSent ? brand.accentColor.opacity(0.45) : brand.accentColor) : brand.surfacePrimaryBorder, location: 0),
+                    .init(color: brand.surfacePrimaryBorder, location: 0.85),
+                ],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .frame(width: BookingTimelineMetrics.railWidth)
+            .frame(maxHeight: .infinity)
+            .accessibilityHidden(true)
     }
 
     /// The medallion as a person's face rather than a glyph.
@@ -249,12 +297,32 @@ public struct BookingTimelineStep<Content: View>: View {
         return step
     }
 
+    /// The step still ahead that asks nothing yet: an outlined marker.
+    func upcoming(_ upcoming: Bool) -> Self {
+        var step = self
+        step.upcoming = upcoming
+        return step
+    }
+
+    /// The step that is the news, leading the timeline: the larger marker,
+    /// and a section-sized title (`sectionTitle`) the marker centres on.
+    public func lead() -> Self {
+        lead(true)
+    }
+
+    /// ``lead()`` when `leads` holds; a plain step otherwise.
+    func lead(_ leads: Bool) -> Self {
+        var step = self
+        step.leads = leads
+        return step
+    }
+
     /// The send mark drifts up and over into place as the medallion rises:
     /// the check's arrival, without its flourish.
     private var requestMedallion: some View {
         let shown = arrived || reduceMotion
         return Image(systemName: systemImage)
-            .font(SessionsTypography.caption.weight(.semibold))
+            .font(glyphFont)
             .foregroundStyle(brand.accentTextColor)
             .offset(x: shown ? 0 : -3, y: shown ? 0 : 3)
             .opacity(shown ? 1 : 0)
@@ -268,6 +336,64 @@ public struct BookingTimelineStep<Content: View>: View {
                 guard !arrived else { return }
                 withAnimation(.smooth(duration: 0.42).delay(0.1)) { arrived = true }
             }
+    }
+}
+
+/// The timeline's one geometry, shared by every step: the marker's size, the
+/// rail's width, and the height of the title line the marker centres on.
+public enum BookingTimelineMetrics {
+    /// The leading column every marker centres in (the web's 2.5rem), at the
+    /// default text size (each size here scales with it).
+    public static let column: CGFloat = 40
+    /// The head's marker, the step that is the news (the web's 2.25rem).
+    public static let leadMarker: CGFloat = 36
+    /// Every other step's marker, whatever its kind (the web's 1.75rem).
+    public static let stepMarker: CGFloat = 28
+    /// The rail, from every marker to the next.
+    public static let railWidth: CGFloat = 2
+
+    /// The text style of a step's first line.
+    enum TitleStyle: Sendable {
+        /// `rowTitleStrong`: every step under the head.
+        case body
+        /// `sectionTitle`: the head.
+        case title3
+    }
+
+    /// The line height of `style` at `size`: what SwiftUI lays a line of
+    /// that text out in, so the marker can centre on the first line.
+    static func lineHeight(_ style: TitleStyle, _ size: DynamicTypeSize) -> CGFloat {
+        #if canImport(UIKit)
+        let textStyle: UIFont.TextStyle = style == .title3 ? .title3 : .body
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+        return UIFont.preferredFont(forTextStyle: textStyle, compatibleWith: traits).lineHeight
+        #else
+        return style == .title3 ? 25 : 22
+        #endif
+    }
+}
+
+extension EnvironmentValues {
+    /// The height of the enclosing timeline step's title line, for the
+    /// buttons beside it to centre on (``SwiftUI/View/timelineHeadingAccessory()``).
+    @Entry var timelineTitleLine: CGFloat = 22
+}
+
+extension View {
+    /// A timeline step's heading button (a ⋯, a QR): centred on the title's
+    /// first line — and so on the step's marker — taking only that line's
+    /// height, so its 44pt target never pushes the title or the lines under
+    /// it down.
+    public func timelineHeadingAccessory() -> some View {
+        modifier(TimelineHeadingAccessory())
+    }
+}
+
+private struct TimelineHeadingAccessory: ViewModifier {
+    @Environment(\.timelineTitleLine) private var line
+
+    func body(content: Content) -> some View {
+        content.frame(height: line)
     }
 }
 
@@ -312,29 +438,27 @@ public struct BookingTimelineView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         if row.timeBesideTitle {
                             HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
-                                Text(row.title).font(SessionsTypography.rowTitleStrong)
+                                title(row)
                                 if let time = row.time {
                                     Text(time)
-                                        .font(SessionsTypography.caption)
+                                        .font(SessionsTypography.rowSubtitle)
                                         .foregroundStyle(Color.sessionsSubduedText)
                                 }
                             }
                         } else {
-                            Text(row.title).font(SessionsTypography.rowTitleStrong)
+                            title(row)
                             if let time = row.time {
                                 Text(time)
-                                    .font(SessionsTypography.caption)
+                                    .font(SessionsTypography.rowSubtitle)
                                     .foregroundStyle(Color.sessionsSubduedText)
                             }
                         }
                         if let detail = row.detail {
                             Text(detail)
-                                .font(SessionsTypography.caption)
+                                .font(SessionsTypography.rowSubtitle)
                                 .foregroundStyle(Color.sessionsSubduedText)
                         }
                     }
-                    // Level with the round icon's middle.
-                    .padding(.top, SessionsSpacing.xs)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
                     // The check-in step's heading buttons: the code as a QR
@@ -343,26 +467,37 @@ public struct BookingTimelineView: View {
                     // `CheckInRowActions`.
                     if row.kind == .checkIn, let checkInCode, checkInCode.doorAction != nil {
                         CheckInRowButtons(model: checkInCode)
-                            // The 44pt targets centred on the medallion.
-                            .padding(.top, -6)
+                            .timelineHeadingAccessory()
                     }
                     }
                     // With a spot, the code is a ticket stub under the step,
                     // the spot on it; a bare code is the heading's button.
                     if row.kind == .checkIn, let checkInCode, checkInCode.doorAction == .checkIn, checkInCode.booking?.spotLabel != nil {
                         CheckInStub(model: checkInCode)
-                            .padding(.top, SessionsSpacing.sm)
+                            .padding(.top, SessionsSpacing.md)
                     }
                     if row.kind == .checkIn, let place {
                         CheckInPlaceCard(place: place)
-                            .padding(.top, SessionsSpacing.sm)
+                            .padding(.top, SessionsSpacing.md)
                     }
                     }
                 }
+                // Free cancellation closing is ahead and asks nothing yet:
+                // an outlined marker, a quieter title.
+                .upcoming(row.kind == .freeCancellation)
                 .transition(.sessionsCollapse)
             }
         }
         .sessionsAnimation(value: rows)
+    }
+
+    /// A step's title: full strength for what's done and the door, a step
+    /// quieter for what is only still to come — the web's future row.
+    private func title(_ row: BookingTimelineRow) -> some View {
+        let quiet = row.kind == .freeCancellation
+        return Text(row.title)
+            .font(quiet ? SessionsTypography.rowTitle : SessionsTypography.rowTitleStrong)
+            .foregroundStyle(quiet ? Color.sessionsSubduedText : Color.primary)
     }
 }
 

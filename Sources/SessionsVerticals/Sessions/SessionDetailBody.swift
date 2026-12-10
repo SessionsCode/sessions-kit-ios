@@ -630,7 +630,7 @@ public struct SessionDetailBody: View {
             // the page says who is coming and opens each receipt.
             if booking?.status != .confirmed, !guests.isEmpty, !content.isPreview {
                 SessionsCard {
-                    BookedGuestsStep(guests: guests, continues: false, saysSeats: content.saysTickets, onChanged: onGuestChanged)
+                    BookedGuestsStep(guests: guests, continues: false, saysSeats: content.saysTickets, onChanged: onGuestChanged, leads: true)
                 }
                 .transition(.sessionsCollapse)
             }

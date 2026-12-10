@@ -23,6 +23,9 @@ public struct PlaceHoldNotice: Equatable, Sendable {
     public let heldText: String
     /// What a sighted buyer reads beside the ring: "9 min left", "0:45 left".
     public let text: String
+    /// The time alone, for the bar's quiet line beside the ring: "9 min",
+    /// "0:45" in the last minute.
+    public let time: String
     /// What VoiceOver reads instead — a fixed time, not a ticking one.
     public let accessibleText: String
     /// Caution in the last minute.
@@ -247,6 +250,7 @@ public final class PlaceHoldModel {
             // Above the last minute the count rounds up, so it is never under
             // 2: "Quedan 2 min", never "Quedan 1 min".
             text: String(format: L10n.string("placeHold.timeLeft %@"), timeLeft(remaining, short: true)),
+            time: timeLeft(remaining, short: true),
             accessibleText: String(
                 format: L10n.string("placeHold.payUntil %@ %@"),
                 target.expiresAt.formatted(date: .omitted, time: .shortened),
