@@ -698,9 +698,8 @@ private struct TicketPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-            // Only a performance says tickets: a class selling Member and
-            // Drop-in lists its prices.
-            SectionHeader(BookableSession.pricesHeading(saysTickets: model.detail?.saysTicketsForPlaces ?? true))
+            // No heading, as on the web: the map or the summary above says
+            // what the steppers are for, and Update booking's read the same.
             VStack(spacing: 0) {
                 // Closed types the business keeps listed sit in their place,
                 // with their price and no stepper.
@@ -805,6 +804,29 @@ private struct TicketPicker: View {
     }
 
     private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        TicketStepButton(symbol: symbol, enabled: enabled, action: action)
+    }
+
+    private func noteText(_ note: TicketSelection.Note) -> String {
+        switch note {
+        case .soldOut: L10n.string("showtimes.soldOut")
+        case .ended: L10n.string("showtimes.salesEnded")
+        case .left(let count): String(format: L10n.string("booking.left %lld"), count)
+        case .max(let count): String(format: L10n.string("showtimes.maxPerOrder %lld"), count)
+        }
+    }
+}
+
+/// A ticket stepper's round − or +, drawn at 36pt and tapped at 44pt: the
+/// booking step's, and Update booking's, which read the same.
+struct TicketStepButton: View {
+    let symbol: String
+    let enabled: Bool
+    let action: () -> Void
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
@@ -817,15 +839,6 @@ private struct TicketPicker: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-    }
-
-    private func noteText(_ note: TicketSelection.Note) -> String {
-        switch note {
-        case .soldOut: L10n.string("showtimes.soldOut")
-        case .ended: L10n.string("showtimes.salesEnded")
-        case .left(let count): String(format: L10n.string("booking.left %lld"), count)
-        case .max(let count): String(format: L10n.string("showtimes.maxPerOrder %lld"), count)
-        }
     }
 }
 
@@ -937,8 +950,10 @@ struct SeatPicker: View {
     private func seats(_ section: SeatSection?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // The party list under the map says whose each seat is; chips
-            // above it would list the same seats a second time.
-            if detail.requiresSeat, !model.picksMany, !model.showsPartyList {
+            // above it would list the same seats a second time. An addition
+            // to a booking (`picksMany`) leads with them too, so Update
+            // booking's map reads as a new booking's.
+            if model.picksMany || (detail.requiresSeat && !model.showsPartyList) {
                 SeatSelectionBar(model: model)
                     .padding(SessionsSpacing.md)
             }
@@ -972,17 +987,6 @@ struct SeatPicker: View {
                         showsCompanion: model.layout.contains { $0.kind == "companion" },
                         stage: model.seatStage
                     )
-                }
-                // No "tap the seats" over a map that failed to load.
-                if model.picksMany, model.seatsLoad != .failed {
-                    // Every seat picked, in the order they were tapped.
-                    Text(model.pickedSeats.isEmpty
-                        ? L10n.string("manage.update.pickSubheading", table: .bookings)
-                        : model.pickedSeats.count == 1
-                            ? String(format: L10n.string("showtimes.seat %@"), model.pickedSeats[0].label)
-                            : String(format: L10n.string("manage.update.seatsPicked %@", table: .bookings), model.pickedSeats.map(\.label).formatted(.list(type: .and))))
-                        .font(model.pickedSeats.isEmpty ? SessionsTypography.caption : SessionsTypography.rowTitleStrong)
-                        .foregroundStyle(model.pickedSeats.isEmpty ? Color.sessionsSubduedText : brand.surfacePrimaryText)
                 }
                 if model.seatsStillNeeded > 0, !model.heldSeatIds.isEmpty {
                     // More tickets than seats: checkout seats every ticket, so

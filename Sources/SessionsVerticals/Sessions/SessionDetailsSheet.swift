@@ -227,7 +227,9 @@ extension SessionFact {
 }
 
 extension BookingSummaryCard where Trailing == EmptyView {
-    /// The card for a session being booked, at the top of "Your booking".
+    /// The card for a session being booked, at the top of "Your booking"
+    /// and of Update booking: a show's poster (else the business's mark),
+    /// or a class's staff.
     init(detail: BookableSession, posterURL: URL?) {
         let names = detail.staff.map(\.name)
         let with = names.isEmpty ? nil : String(
@@ -244,10 +246,13 @@ extension BookingSummaryCard where Trailing == EmptyView {
                 timeZone: detail.timeZone
             ),
             detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
-            staff: detail.staff.enumerated().map { index, person in
+            // A show is the business's own: its poster leads, else the
+            // business's mark — never the host's face. A class leads with
+            // who runs it.
+            staff: detail.isPerformance ? [] : detail.staff.enumerated().map { index, person in
                 BookingFace(id: "staff-\(index)", name: person.name, url: person.imageURL)
             },
-            posterURL: posterURL,
+            posterURL: detail.isPerformance ? posterURL : nil,
             businessMark: BookingFace(id: "business", name: detail.businessName, url: detail.businessIconURL)
         )
     }

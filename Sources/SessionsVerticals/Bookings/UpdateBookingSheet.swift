@@ -159,9 +159,40 @@ final class UpdateBookingDraft {
         return ticketTypes.first { $0.id == id } ?? ticketTypes.first
     }
 
-    func setType(_ type: TicketType, for seat: Seat) {
+    /// How many of the picked seats sell at `type`.
+    func seatCount(_ type: TicketType) -> Int {
+        session.pickedSeats.filter { self.type(of: $0)?.id == type.id }.count
+    }
+
+    /// Whether a ticket type's + has a seat to pick for it.
+    var canAddSeatTicket: Bool {
+        canAdd && paidPurchase == nil && session.canPickSeatBeside
+    }
+
+    /// A ticket type's +, as on a new booking: the best free seat beside the
+    /// party, held, sold at `type`.
+    func addSeatTicket(_ type: TicketType) async {
+        prepareSeatPick()
+        guard canAddSeatTicket, let seat = await session.pickSeatBeside() else { return }
         seatTypes[seat.bareId] = type.id
         requote()
+    }
+
+    /// A ticket type's −: one fewer `type` ticket, and the seat at the
+    /// party's edge let go. When that seat sold at another type, a `type`
+    /// seat takes the type it had, so only `type`'s count goes down.
+    func removeSeatTicket(_ type: TicketType) async {
+        guard paidPurchase == nil, !session.isHolding, seatCount(type) > 0,
+              let edge = session.seatAtEdge else { return }
+        let edgeType = self.type(of: edge)
+        await session.releasePickedSeat(edge)
+        // Only once the seat has gone: a release that didn't happen changes nothing.
+        guard !session.pickedSeats.contains(where: { $0.bareId == edge.bareId }) else { return }
+        if edgeType?.id != type.id,
+           let other = session.pickedSeats.last(where: { self.type(of: $0)?.id == type.id }) {
+            seatTypes[other.bareId] = edgeType?.id
+            requote()
+        }
     }
 
     /// The map's picks changed: a seat came or went.
@@ -414,7 +445,7 @@ struct UpdateBookingSheet: View {
                     // The same step as a new booking: what it is for, the
                     // room's map, who's coming, then what it comes to.
                     if let detail = draft.session.detail {
-                        BookingSummaryCard(detail: detail, posterURL: nil)
+                        BookingSummaryCard(detail: detail, posterURL: absolutePoster(detail))
                     } else {
                         SkeletonView(cornerRadius: \.md).frame(height: 84)
                     }
@@ -424,10 +455,13 @@ struct UpdateBookingSheet: View {
                         SeatPicker(model: draft.session, detail: detail)
                             .disabled(draft.paidPurchase != nil || !draft.removing.isEmpty)
                     }
-                    party(booking, draft)
-                    if !draft.picksSeats, !draft.ticketTypes.isEmpty, draft.session.detail != nil, draft.canAdd || draft.addedCount > 0 {
+                    // The new tickets, under the map as on a new booking: a
+                    // stepper per type, no heading. At a seated show each +
+                    // picks a seat beside the party and each − lets one go.
+                    if !draft.ticketTypes.isEmpty, draft.session.detail != nil, draft.canAdd || draft.addedCount > 0 {
                         addTickets(draft)
                     }
+                    party(booking, draft)
                     if draft.chargesCard {
                         CheckoutPaymentSection(
                             testMode: draft.isTestMode,
@@ -475,15 +509,27 @@ struct UpdateBookingSheet: View {
         // itemized charge or refund from the bar.
         .sessionsSummaryTray(
             isPresented: $showsSummary,
-            title: barTitle,
-            detail: draft.flatMap(barDetail),
             isEnabled: itemizes,
-            accessibilityHint: L10n.string("booking.orderSummary.hint"),
             trayLabel: L10n.string("booking.orderSummary")
         ) {
             trayContent
-        } action: {
-            barAction
+        } bar: {
+            // The booking step's bar, one layout for both: what the change
+            // comes to over the full-width action. A tap on the summary
+            // raises the itemized charge or refund from the bar.
+            if let draft, let booking = model.booking {
+                SessionsActionBar(showsHairline: !showsSummary) {
+                    SessionsSummaryToggle(
+                        barLabel(draft, booking),
+                        value: barValue(draft, booking),
+                        isPresented: $showsSummary,
+                        isEnabled: itemizes,
+                        accessibilityHint: L10n.string("booking.orderSummary.hint")
+                    )
+                } action: {
+                    barAction
+                }
+            }
         }
         .onChange(of: draft?.session.pickedSeats.map(\.id) ?? []) { _, _ in
             draft?.seatsChanged()
@@ -512,13 +558,15 @@ struct UpdateBookingSheet: View {
                     await fresh.session.load()
                 }
             }
+            // The map's cap for this addition: the web's ten, or the room left.
+            draft?.prepareSeatPick()
             if addsGuest { draft?.stageGuestOnOpen() }
         }
     }
 
-    /// The session's name, at the bar's leading edge.
-    private var barTitle: String {
-        draft?.session.detail?.title ?? L10n.string("manage.update.title")
+    /// An activity's image URLs are host-relative; resolve them on the app's origin.
+    private func absolutePoster(_ detail: BookableSession) -> URL? {
+        detail.posterURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
     }
 
     /// Whether there is a change to itemize: places staged to add or to go.
@@ -551,12 +599,16 @@ struct UpdateBookingSheet: View {
         }
     }
 
-    /// What leads the session's line: its poster or cover, else who runs
-    /// it, else a calendar tile.
+    /// What leads the session's line, as the summary card leads: a show's
+    /// poster, else the business's mark; a class's instructor; else a
+    /// calendar tile.
     private func sessionArt(_ draft: UpdateBookingDraft) -> SessionsSummaryArt {
         let resolve = { (url: URL) in URL(string: url.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
         if let poster = draft.session.detail?.posterURL.flatMap(resolve) {
             return .photo(poster)
+        }
+        if let detail = draft.session.detail, detail.isPerformance {
+            return .person(name: detail.businessName, url: detail.businessIconURL.flatMap(resolve))
         }
         if let instructor = draft.session.detail?.instructor {
             return .person(name: instructor.name, url: instructor.imageURL.flatMap(resolve))
@@ -604,7 +656,7 @@ struct UpdateBookingSheet: View {
                     .lineLimit(1)
                     .contentTransition(.numericText())
             }
-            .buttonStyle(.sessions(draft.removing.isEmpty ? .primary : .destructive, isLoading: draft.submitting, fullWidth: false))
+            .buttonStyle(.sessions(draft.removing.isEmpty ? .primary : .destructive, isLoading: draft.submitting))
             .disabled(draft.submitting || draft.quoting || (draft.removing.isEmpty && draft.addedCount == 0))
         }
     }
@@ -626,8 +678,8 @@ struct UpdateBookingSheet: View {
     }
 
     /// Who's coming, as the booking step lists them: each place held now
-    /// (Remove, then Undo to keep it), then each place being added
-    /// ("Guest 3 · Seat F12 · Adding", Undo), then a quiet Bring a guest.
+    /// (× to mark it to go, ↺ to keep it), then each place being added
+    /// ("Guest 3 · Adult · Adding", ×), then a quiet Bring a guest.
     @ViewBuilder
     private func party(_ booking: ManagedBooking, _ draft: UpdateBookingDraft) -> some View {
         let added = addedRows(draft, booking: booking)
@@ -740,96 +792,123 @@ struct UpdateBookingSheet: View {
 
     private func addedRow(_ row: AddedRow, draft: UpdateBookingDraft, rows: [AddedRow], booking: ManagedBooking) -> some View {
         let name = guestName(row, of: rows, booking: booking)
-        let what = row.seat.map { String(format: L10n.string("showtimes.seat %@"), $0.label) } ?? row.type?.name
-        return VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-            HStack(spacing: SessionsSpacing.md) {
-                Avatar(name: name, size: 32)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(SessionsTypography.rowTitle)
-                    Text([what, L10n.string(forKey: "manage.update.adding", table: .bookings)].compactMap { $0 }.joined(separator: " · "))
-                        .font(SessionsTypography.caption)
-                        .foregroundStyle(brand.positiveColor)
-                }
-                Spacer(minLength: SessionsSpacing.sm)
-                spotPill(row.seat?.label, dimmed: false)
-                Button(L10n.string("manage.update.undo")) {
-                    if let seat = row.seat {
-                        Task { await draft.session.releasePickedSeat(seat) }
-                    } else if let type = row.type {
-                        draft.setAdding(max(0, (draft.adding[type.id] ?? 0) - 1), for: type)
-                    } else {
-                        draft.setAdding(max(0, draft.plainAdd - 1), for: nil)
-                    }
-                }
-                .font(SessionsTypography.rowSubtitle.weight(.medium))
-                .foregroundStyle(brand.accentTextColor)
-                .buttonStyle(.plain)
-                .frame(width: Self.actionSlot)
-                .frame(minHeight: 44)
-                .disabled(draft.session.isHolding || draft.paidPurchase != nil)
+        // What the place sells at; its seat is the pill, so it isn't said twice.
+        let what = row.type?.name ?? row.seat.map { String(format: L10n.string("showtimes.seat %@"), $0.label) }
+        return HStack(spacing: SessionsSpacing.md) {
+            Avatar(name: name, size: 32)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(SessionsTypography.rowTitle)
+                Text([what, L10n.string(forKey: "manage.update.adding", table: .bookings)].compactMap { $0 }.joined(separator: " · "))
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(brand.positiveColor)
             }
-            // A seat's ticket type, when the map's seats sell at more than one.
-            if let seat = row.seat, draft.ticketTypes.count > 1 {
-                ticketTypeMenu(seat, draft: draft)
-                    .padding(.leading, 32 + SessionsSpacing.md)
+            Spacer(minLength: SessionsSpacing.sm)
+            // × takes the new place off, before its pill, so every row's
+            // pill keeps one column at the trailing edge.
+            rowButton(
+                "xmark",
+                label: row.seat.map { L10n.format("manage.update.removeAddedSeat %@ %@", table: .bookings, name, $0.label) }
+                    ?? L10n.format("manage.update.removeNamed %@", table: .bookings, name)
+            ) {
+                if let seat = row.seat {
+                    Task { await draft.session.releasePickedSeat(seat) }
+                } else if let type = row.type {
+                    draft.setAdding(max(0, (draft.adding[type.id] ?? 0) - 1), for: type)
+                } else {
+                    draft.setAdding(max(0, draft.plainAdd - 1), for: nil)
+                }
             }
+            .disabled(draft.session.isHolding || draft.paidPurchase != nil)
+            spotPill(row.seat?.label, dimmed: false)
         }
         .padding(.vertical, SessionsSpacing.sm)
     }
 
-    private func ticketTypeMenu(_ seat: Seat, draft: UpdateBookingDraft) -> some View {
-        let currency = model.booking?.currency ?? "CAD"
-        let typeLabel = { (option: TicketType) in "\(option.name) · \(Money.format(option.unitPrice, currencyCode: currency))" }
-        let type = draft.type(of: seat)
-        return Menu {
-            ForEach(draft.ticketTypes) { option in
-                Button {
-                    draft.setType(option, for: seat)
-                } label: {
-                    if option.id == type?.id {
-                        Label(typeLabel(option), systemImage: "checkmark")
-                    } else {
-                        Text(typeLabel(option))
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: SessionsSpacing.xs) {
-                Text(type.map(typeLabel) ?? "")
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
-            }
-            .font(SessionsTypography.rowSubtitle.weight(.medium))
-            .foregroundStyle(brand.surfacePrimaryText)
+    /// A row's small round control before its pill: × to take a place off,
+    /// ↺ to keep one marked to go. Every row keeps its room, so the pills
+    /// line up down the list.
+    private func rowButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.sessionsSubduedText)
+                .frame(width: 28, height: 28)
+                .background(brand.surfacePrimaryText.opacity(0.06), in: Circle())
+                // Drawn at 28pt, tapped at 44pt.
+                .frame(width: Self.actionSlot, height: 44)
+                .contentShape(Rectangle())
         }
-        .disabled(draft.paidPurchase != nil)
-        .accessibilityLabel(String(format: L10n.string(forKey: "manage.update.seatTicketType %@", table: .bookings), seat.label))
-        .accessibilityValue(type.map(typeLabel) ?? "")
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
-    /// Typed tickets with no map: a stepper per type, as the booking step's
-    /// ticket picker.
+    /// The new tickets, as the booking step's ticket picker draws them: a
+    /// stepper per type, no heading. At a seated show each type counts the
+    /// seats sold at it, and its + picks one more seat beside the party.
     private func addTickets(_ draft: UpdateBookingDraft) -> some View {
-        VStack(spacing: 0) {
+        let currency = model.booking?.currency ?? "CAD"
+        // Whether a seat is free beside the party, searched once for every row.
+        let canAddSeat = draft.picksSeats && draft.canAddSeatTicket
+        return VStack(spacing: 0) {
             ForEach(draft.ticketTypes) { type in
-                stepperRow(name: type.name, price: model.booking.map { Money.format(type.unitPrice, currencyCode: $0.currency) }, value: draft.adding[type.id] ?? 0) {
-                    draft.setAdding($0, for: type)
+                let value = draft.picksSeats ? draft.seatCount(type) : draft.adding[type.id] ?? 0
+                let canAdd = draft.picksSeats
+                    ? canAddSeat
+                    : draft.canAdd && value < draft.ceiling(type)
+                HStack(spacing: SessionsSpacing.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(type.name).font(SessionsTypography.rowTitleStrong)
+                        Text(Money.format(type.unitPrice, currencyCode: currency))
+                            .font(SessionsTypography.rowSubtitle)
+                    }
+                    Spacer(minLength: 0)
+                    TicketStepButton(symbol: "minus", enabled: value > 0 && !draft.session.isHolding) {
+                        if draft.picksSeats {
+                            Task { await draft.removeSeatTicket(type) }
+                        } else {
+                            draft.setAdding(value - 1, for: type)
+                        }
+                    }
+                    .accessibilityLabel(String(format: L10n.string("showtimes.remove %@"), type.name))
+                    Text("\(value)")
+                        .font(SessionsTypography.rowTitleStrong.monospacedDigit())
+                        .frame(minWidth: 24)
+                        .contentTransition(.numericText())
+                        .accessibilityLabel(String(format: L10n.string("showtimes.quantity %@ %lld"), type.name, value))
+                    TicketStepButton(symbol: "plus", enabled: canAdd && !draft.session.isHolding) {
+                        if draft.picksSeats {
+                            Task { await draft.addSeatTicket(type) }
+                        } else {
+                            draft.setAdding(value + 1, for: type)
+                        }
+                    }
+                    .accessibilityLabel(String(format: L10n.string("showtimes.add %@"), type.name))
                 }
+                .padding(.vertical, SessionsSpacing.sm)
                 if type.id != draft.ticketTypes.last?.id { Divider() }
             }
         }
         .sessionsCardSurface(padding: SessionsSpacing.md)
         .disabled(!draft.removing.isEmpty || draft.paidPurchase != nil)
+        .sessionsAnimation(value: draft.addedCount)
     }
 
-    /// The bar's figure: what adding comes to, or what comes back.
+    /// The bar's figure, never truncated: what adding comes to (the list
+    /// price while the quote is on its way), what comes back, or nothing
+    /// before anything is staged.
     private func barValue(_ draft: UpdateBookingDraft, _ booking: ManagedBooking) -> String {
         if draft.addedCount > 0 {
-            if let addition = draft.addition, addition.charged, addition.amount > 0 {
-                return Money.format(addition.amount, currencyCode: addition.currency)
+            if let addition = draft.addition {
+                return addition.charged && addition.amount > 0
+                    ? Money.format(addition.amount, currencyCode: addition.currency)
+                    : L10n.string("manage.update.noCharge")
             }
-            return L10n.string("manage.update.noCharge")
+            let listed = draft.ticketTypes.reduce(0) { sum, type in
+                sum + type.unitPrice * (draft.picksSeats ? draft.seatCount(type) : draft.adding[type.id] ?? 0)
+            }
+            return draft.ticketTypes.isEmpty ? "" : money(listed, booking)
         }
         if !draft.removing.isEmpty, let release = draft.release {
             if release.refundAmount > 0 {
@@ -840,29 +919,28 @@ struct UpdateBookingSheet: View {
             }
             return L10n.string("manage.update.noCharge")
         }
-        return PeopleCount.string(booking.tickets.count)
+        return ""
     }
 
-    /// The bar's quiet line: seats the map holds for the buyer ("2 spots held
-    /// for you", never a countdown), else what a removal or a free addition
-    /// comes to ("$12.00 back", "No charge"), else the change in places
-    /// ("+1 guest"), else nothing — the session's name says enough on its own.
-    private func barDetail(_ draft: UpdateBookingDraft) -> String? {
-        if draft.picksSeats, !draft.session.pickedSeats.isEmpty, draft.paidPurchase == nil {
-            return String(format: L10n.string("placeHold.heldForYou %@"), L10n.string("placeHold.spots \(draft.session.pickedSeats.count)"))
-        }
-        // A removal, or an addition that costs nothing, keeps what it comes to
-        // in view ("$12.00 back", "No charge"): the button only names the
-        // places, and nobody should give up a place without seeing what
-        // comes back. A charge's amount is already on Pay.
-        if let booking = model.booking {
-            if !draft.removing.isEmpty, draft.release != nil { return barValue(draft, booking) }
-            if draft.addedCount > 0, let addition = draft.addition, !(addition.charged && addition.amount > 0) {
-                return "\(changeLabel(draft)) · \(barValue(draft, booking))"
+    /// The bar's line over its figure, as a new booking's bar names its
+    /// basket: the tickets being added ("1× Adult, 1× Student & senior"),
+    /// "+1 guest", "−2 people", or the party as it stands.
+    private func barLabel(_ draft: UpdateBookingDraft, _ booking: ManagedBooking) -> String {
+        if draft.addedCount > 0, !draft.ticketTypes.isEmpty {
+            let picked = draft.ticketTypes.compactMap { type -> (TicketType, Int)? in
+                let count = draft.picksSeats ? draft.seatCount(type) : draft.adding[type.id] ?? 0
+                return count > 0 ? (type, count) : nil
+            }
+            let named = picked.prefix(ticketBandSummaryLimit)
+                .map { L10n.format("booking.ticketLine %lld %@", $0.1, $0.0.name) }
+                .joined(separator: ", ")
+            let rest = picked.count - ticketBandSummaryLimit
+            if !named.isEmpty {
+                return rest > 0 ? L10n.string("booking.ticketBandsMore \(named) \(rest)") : named
             }
         }
         if draft.addedCount > 0 || !draft.removing.isEmpty { return changeLabel(draft) }
-        return nil
+        return PeopleCount.string(booking.tickets.count)
     }
 
     /// "+1 guest", "−2 people", or the party as it stands.
@@ -887,13 +965,14 @@ struct UpdateBookingSheet: View {
                 ? L10n.string("manage.update.lockedBooker")
                 : nil)
         let marked = draft.removing.contains(ticket.id)
+        let name = ticket.participantName ?? String(format: L10n.string("manage.update.seatUnnamed %@ %lld"), ticket.typeName ?? L10n.string("manage.update.guest"), ticket.number)
         return HStack(spacing: SessionsSpacing.md) {
             // A face on every place: the person's photo, else their initials
             // or the place's number.
             Avatar(name: ticket.participantName ?? "\(ticket.number)", url: ticket.avatarURL, thumbHash: ticket.avatarThumbHash, size: 32)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(ticket.participantName ?? String(format: L10n.string("manage.update.seatUnnamed %@ %lld"), ticket.typeName ?? L10n.string("manage.update.guest"), ticket.number))
+                Text(name)
                     .font(SessionsTypography.rowTitle)
                     .strikethrough(marked)
                 if marked {
@@ -907,57 +986,27 @@ struct UpdateBookingSheet: View {
                 }
             }
             Spacer(minLength: SessionsSpacing.sm)
+            // × marks the place to go, ↺ keeps it once marked — before the
+            // pill, in a slot every row keeps, so the pills line up at the
+            // trailing edge down the list.
+            Group {
+                if marked {
+                    rowButton("arrow.uturn.backward", label: L10n.format("manage.update.keep %@", table: .bookings, name)) {
+                        draft.toggleRemoving(ticket)
+                    }
+                } else if locked == nil {
+                    rowButton("xmark", label: L10n.format("manage.update.removeNamed %@", table: .bookings, name)) {
+                        draft.toggleRemoving(ticket)
+                    }
+                } else {
+                    Color.clear.frame(width: Self.actionSlot, height: 1)
+                }
+            }
             // The place's spot, as the booking step's pill, in the column
             // every row keeps so the numbers line up down the list.
             spotPill(ticket.spotLabel ?? ticket.seatLabel, dimmed: marked)
-            // × marks the place to go; Undo takes its place once marked —
-            // in a slot every row keeps, empty or not.
-            Group {
-                if marked {
-                    Button(L10n.string("manage.update.undo")) {
-                        draft.toggleRemoving(ticket)
-                    }
-                    .font(SessionsTypography.rowSubtitle.weight(.medium))
-                    .foregroundStyle(brand.surfacePrimaryText)
-                    .buttonStyle(.plain)
-                    .frame(minHeight: 44)
-                } else if locked == nil {
-                    Button {
-                        draft.toggleRemoving(ticket)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.sessionsSubduedText)
-                            .frame(width: 36, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L10n.string("manage.update.remove"))
-                }
-            }
-            .frame(width: Self.actionSlot)
         }
         .padding(.vertical, SessionsSpacing.sm)
-    }
-
-    private func stepperRow(name: String, price: String?, value: Int, set: @escaping (Int) -> Void) -> some View {
-        Stepper {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(SessionsTypography.rowTitle)
-                if let price {
-                    Text(price).font(SessionsTypography.caption).foregroundStyle(Color.sessionsSubduedText)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .trailing) {
-                Text("\(value)").font(SessionsTypography.rowTitleStrong).monospacedDigit()
-            }
-        } onIncrement: {
-            set(value + 1)
-        } onDecrement: {
-            set(max(0, value - 1))
-        }
-        .padding(.vertical, SessionsSpacing.xs)
     }
 
     @ViewBuilder
@@ -1198,10 +1247,10 @@ struct UpdateBookingSheet: View {
             .foregroundStyle(Color.sessionsSubduedText)
     }
 
-    /// The trailing slot every party row keeps — ×, Undo, or nothing — so
-    /// the spot pills beside it line up down the list, as the web's
+    /// The slot every party row keeps before its pill — ×, ↺, or nothing —
+    /// so the spot pills after it line up down the list, as the web's
     /// `PartyList` grid keeps them.
-    static let actionSlot: CGFloat = 56
+    static let actionSlot: CGFloat = 44
 
     /// Whether the list has a spot column at all: any place on the map.
     private var picksSpots: Bool {

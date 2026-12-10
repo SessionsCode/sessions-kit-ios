@@ -182,8 +182,12 @@ func liveSurfacesWhen(_ date: Date, now: Date = .now) -> String {
 /// "12:00 – 12:50 PM" ("12 h 00 à 12 h 50" in French), or the start alone.
 func liveSurfacesRange(_ start: Date, _ end: Date?) -> String {
     let locale = LiveSurfacesL10n.locale
-    guard let end, end > start else {
-        return start.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
+    let time = Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)
+    guard let end, end > start else { return start.formatted(time) }
+    // Across midnight, each end's own time, never the dates an interval
+    // style adds when the day changes.
+    guard Calendar.current.isDate(start, inSameDayAs: end) else {
+        return "\(start.formatted(time)) – \(end.formatted(time))"
     }
     return (start..<end).formatted(Date.IntervalFormatStyle().hour().minute().locale(locale))
 }

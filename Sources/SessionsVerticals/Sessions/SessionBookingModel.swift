@@ -327,12 +327,9 @@ public struct BookableSession: Sendable {
         } else {
             day = startAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated).month(.abbreviated).day())
         }
-        let time: String
-        if let endAt, endAt > startAt {
-            time = (startAt..<endAt).formatted(Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).hour().minute())
-        } else {
-            time = startAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
-        }
+        // Across midnight, each end's own time: an interval style adds the
+        // dates when the day changes ("2026-12-11 23:00 – 2026-12-12 00:40").
+        let time = SessionFact.timeRange(start: startAt, end: endAt, timeZone: timeZone, locale: locale)
         return "\(day), \(time)"
     }
 
@@ -344,13 +341,9 @@ public struct BookableSession: Sendable {
         timeZone: TimeZone = .autoupdatingCurrent
     ) -> String {
         let day = Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.wide).month(.wide).day()
-        let time: String
-        if let endAt, endAt > startAt {
-            let range = Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).hour().minute()
-            time = (startAt..<endAt).formatted(range)
-        } else {
-            time = startAt.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
-        }
+        // A late show that ends after midnight reads "23:00 – 00:40", never
+        // the dates an interval style adds when the day changes.
+        let time = SessionFact.timeRange(start: startAt, end: endAt, timeZone: timeZone, locale: locale)
         return [startAt.formatted(day), time, locationName?.nilIfBlank]
             .compactMap { $0 }
             .joined(separator: " · ")
@@ -1811,6 +1804,32 @@ public final class SessionBookingModel {
     func releasePickedSeat(_ seat: Seat) async {
         guard heldSeatIds.contains(seat.bareId) else { return }
         await togglePickedSeat(seat)
+    }
+
+    /// Whether an addition's ticket + has a seat to pick: room under the
+    /// cap, and a free seat beside the party.
+    var canPickSeatBeside: Bool {
+        picksMany && !isHolding && heldSeatIds.count < seatCap && nextSeatForParty != nil
+    }
+
+    /// An addition's ticket +: picks and holds the best free seat beside the
+    /// party (its own seats and those picked), as a new booking's + does.
+    /// Returns the seat once it is held; nil when none was free or the hold
+    /// was refused.
+    func pickSeatBeside() async -> Seat? {
+        guard canPickSeatBeside, let next = nextSeatForParty,
+              let seat = layout.first(where: { $0.bareId == next }) else { return nil }
+        await toggleSeat(seat)
+        return heldSeatIds.contains(next) ? pickedSeats.first { $0.bareId == next } : nil
+    }
+
+    /// The picked seat an addition's ticket − lets go: the one at the
+    /// party's edge, the rest keeping the best of the seats they have.
+    var seatAtEdge: Seat? {
+        guard picksMany, !heldSeatIds.isEmpty else { return nil }
+        let kept = keptSeats(heldSeatIds.count - 1)
+        let dropped = heldSeatIds.last { !kept.contains($0) } ?? heldSeatIds.last
+        return pickedSeats.first { $0.bareId == dropped }
     }
 
     /// The picked seats were sold to the booking: nothing to let go of.

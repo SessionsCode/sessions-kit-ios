@@ -92,29 +92,6 @@
         }
       }
     },
-    "manage.update.pickSubheading": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap the seats your new tickets go in."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touchez les places de vos nouveaux billets."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toca los asientos de tus nuevas entradas."
-          }
-        }
-      }
-    },
     "manage.update.pickDone": {
       "extractionState": "manual",
       "localizations": {
@@ -157,29 +134,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No quedan asientos para agregar"
-          }
-        }
-      }
-    },
-    "manage.update.seatsPicked %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seats %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Places %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Asientos %@"
           }
         }
       }
@@ -249,29 +203,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cambiar asientos"
-          }
-        }
-      }
-    },
-    "manage.update.seatTicketType %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ticket type for seat %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Type de billet pour la place %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tipo de entrada para el asiento %@"
           }
         }
       }
@@ -1164,6 +1095,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Désactivées"
+          }
+        }
+      }
+    },
+    "manage.update.removeAddedSeat %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %1$@’s seat %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer la place %2$@ (%1$@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar el asiento %2$@ de %1$@"
+          }
+        }
+      }
+    },
+    "manage.update.keep %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conservar %@"
+          }
+        }
+      }
+    },
+    "manage.update.removeNamed %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar a %@"
           }
         }
       }
