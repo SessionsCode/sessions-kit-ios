@@ -21,24 +21,32 @@ struct RemoteImage<Content: View>: View {
     private let url: URL
     private let pointSize: CGFloat
     private let content: (RemoteImagePhase) -> Content
+    /// Draws any size already decoded for the URL at once (a list row's
+    /// copy), for a placeholder layer under a bigger rendition.
+    private let anySize: Bool
 
     @Environment(\.displayScale) private var displayScale
     @State private var result: (key: String, image: UIImage?)?
 
     /// - Parameter pointSize: The square the image fills, in points; an SVG
     ///   is drawn to cover it.
-    init(url: URL, pointSize: CGFloat, @ViewBuilder content: @escaping (RemoteImagePhase) -> Content) {
+    init(url: URL, pointSize: CGFloat, anySize: Bool = false, @ViewBuilder content: @escaping (RemoteImagePhase) -> Content) {
         self.url = url
         self.pointSize = pointSize
+        self.anySize = anySize
         self.content = content
     }
 
     var body: some View {
         content(phase).task(id: key) {
             guard RemoteImageCache.image(for: key) == nil else { return }
+            if anySize, RemoteImageCache.image(for: anyKey) != nil { return }
             let image = await RemoteImageLoader.load(url, pixelSize: pointSize * displayScale, scale: displayScale)
             guard !Task.isCancelled else { return }
-            if let image { RemoteImageCache.store(image, for: key) }
+            if let image {
+                RemoteImageCache.store(image, for: key)
+                RemoteImageCache.store(image, for: anyKey)
+            }
             // The photo eases in over its placeholder rather than popping.
             withAnimation(.easeOut(duration: 0.2)) { result = (key, image) }
         }
@@ -46,8 +54,12 @@ struct RemoteImage<Content: View>: View {
 
     private var key: String { "\(url.absoluteString)@\(Int((pointSize * displayScale).rounded()))" }
 
+    /// The last rendition decoded for the URL, whatever its size.
+    private var anyKey: String { "\(url.absoluteString)@any" }
+
     private var phase: RemoteImagePhase {
         if let cached = RemoteImageCache.image(for: key) { return .success(Image(uiImage: cached)) }
+        if anySize, let cached = RemoteImageCache.image(for: anyKey) { return .success(Image(uiImage: cached)) }
         // A file an app kept (the signed-in person's photo) draws on the
         // first frame, not a placeholder first.
         if url.isFileURL, let image = UIImage(contentsOfFile: url.path) {

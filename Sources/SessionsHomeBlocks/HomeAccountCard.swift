@@ -84,6 +84,23 @@ public struct HomeAccountSummary: Sendable, Hashable {
         public let chips: [Chip]
         public let coverURL: String?
         public let coverThumbHash: String?
+
+        /// What the row knows of the session's page — its title, when, the
+        /// photo and the viewer's place — for its first frame.
+        public func preview(zoom: SessionZoomScope? = nil) -> SessionDetailPreview {
+            SessionDetailPreview(
+                id: sessionId,
+                title: title,
+                startAt: startAt,
+                endAt: nil,
+                booking: chips.contains(.waitlisted) ? .waitlisted(position: nil) : .confirmed,
+                knowsDetails: false,
+                // The card's document selects the activity's photo.
+                cover: coverURL.flatMap(URL.init(string:)).map { BookingRowCard.Cover(url: $0, thumbHash: coverThumbHash) },
+                knowsCover: true,
+                zoom: zoom?.source(sessionId.rawValue)
+            )
+        }
     }
 
     public struct Holding: Sendable, Hashable, Identifiable {
@@ -598,6 +615,10 @@ public struct HomeAccountCardActions {
     /// The next place's session (where the apps show the booking, its seats
     /// and tickets), with its title for the pushed page's bar.
     public var onOpenSession: (ID, String) -> Void
+    /// The same, with what the row knew of the page (its photo, when, the
+    /// viewer's place), for a host that draws it before the session loads.
+    /// Called in place of `onOpenSession` when set.
+    public var onOpenSessionPreview: ((SessionDetailPreview) -> Void)?
     public var onOpenSchedule: () -> Void
     /// Their account at this business: the name, and the menu's first item.
     /// Nil on the account itself, where it would lead nowhere new.
@@ -630,8 +651,10 @@ public struct HomeAccountCardActions {
         onOpenBookings: (() -> Void)? = nil,
         onOpenHolding: ((ID) -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil,
-        onSignOut: (() -> Void)? = nil
+        onSignOut: (() -> Void)? = nil,
+        onOpenSessionPreview: ((SessionDetailPreview) -> Void)? = nil
     ) {
+        self.onOpenSessionPreview = onOpenSessionPreview
         self.onOpenBookings = onOpenBookings
         self.onOpenHolding = onOpenHolding
         self.onOpenSession = onOpenSession
@@ -761,6 +784,8 @@ struct HomeAccountCardContent: View {
     @Environment(\.businessVocabulary) private var vocabulary
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The list's zoom into the session's page, where the host has one.
+    @Environment(\.sessionZoomScope) private var zoomScope
     @ScaledMetric(relativeTo: .body) private var band: CGFloat = 46
     @ScaledMetric(relativeTo: .body) private var scaledMedia: CGFloat = 40
     /// The photo grows with the text, up to a point, so the lines beside it keep their room.
@@ -1067,8 +1092,15 @@ struct HomeAccountCardContent: View {
                     // Each place rises in after the one before as the card
                     // grows from its skeleton to fit them.
                     ForEach(Array(summary.upcoming.prefix(maxNextRows).enumerated()), id: \.element.id) { index, booking in
-                        Button { actions.onOpenSession(booking.sessionId, booking.title) } label: { nextRow(booking) }
+                        Button {
+                            if let open = actions.onOpenSessionPreview {
+                                open(booking.preview(zoom: zoomScope))
+                            } else {
+                                actions.onOpenSession(booking.sessionId, booking.title)
+                            }
+                        } label: { nextRow(booking) }
                             .buttonStyle(.plain)
+                            .sessionZoomSource(booking.sessionId.rawValue)
                             .frame(height: band)
                             .transition(rowReveal(index))
                     }

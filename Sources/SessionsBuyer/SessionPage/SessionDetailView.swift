@@ -5,6 +5,7 @@ import MapKit
 import CoreLocation
 import SessionsDesignSystem
 import SessionsGraphQL
+import SessionsHomeBlocks
 import SessionsModels
 import SessionsVerticals
 
@@ -75,6 +76,14 @@ public struct SessionDetailView: View {
     @Environment(\.buyerSessionLinks) private var links
     /// A link the page pushed, through `links`.
     @State private var pushed: BuyerSessionLink?
+    /// The business the page belongs to, where the host names it in the
+    /// bar: its brand pill, which takes the session's title once the
+    /// page's own heading has scrolled under the bar.
+    @Environment(\.businessNav) private var businessNav
+    /// The carousel card the page sits in, which grows into a full page as
+    /// the page scrolls; the page then floats a header of its own.
+    @Environment(\.sheetCarouselCard) private var card
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A notification's deep link knows only the session's id, so it pushes
     /// with no title and takes the loaded session's.
@@ -83,18 +92,61 @@ public struct SessionDetailView: View {
         return payload.summary.title
     }
 
+    /// What the page opens on: the row's preview, else as much as the link
+    /// carried (the title, when it had one). Either way the page's own shape
+    /// draws from the first frame — the photo's band, the heading, the
+    /// facts and the button at their real sizes — and the session lands on
+    /// it, rather than a generic skeleton giving way to a different layout.
+    private var openingPreview: SessionDetailPreview {
+        preview ?? SessionDetailPreview(id: sessionId, title: title, startAt: nil, endAt: nil, knowsDetails: false)
+    }
+
+    /// "Thu, Dec 10 · 7:00 PM", on the business's clock: what the heading
+    /// says, small, for the bar's pill and a card's header once it has gone.
+    private var barWhen: String? {
+        let start: Date?
+        var zone: TimeZone? = nil
+        if case .loaded(let payload) = model?.status {
+            start = payload.summary.startAt?.date
+            zone = payload.summary.timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
+        } else {
+            start = openingPreview.startAt
+        }
+        guard let start else { return nil }
+        let zoneNow = zone ?? chrome.chrome.flatMap { TimeZone(identifier: $0.timezone) } ?? .autoupdatingCurrent
+        let day = start.formatted(Date.FormatStyle(timeZone: zoneNow).weekday(.abbreviated).month(.abbreviated).day())
+        let time = start.formatted(Date.FormatStyle(timeZone: zoneNow).hour().minute())
+        return "\(day) · \(time)"
+    }
+
+    /// The bar names the page: with a business nav, the pill (whose second
+    /// line is the session once its heading has gone); without, the
+    /// session's title, once the heading has.
+    private var barTitle: String {
+        businessNav != nil || !(pageDrawsHeading && headingVisible) ? navigationTitle : ""
+    }
+
     public var body: some View {
         Group {
             if let model {
                 content(model)
-            } else if let preview {
-                // Before `.task` has made the model: the row, not a skeleton.
-                page(shown(preview: preview), model: nil)
             } else {
-                skeleton
+                // Before `.task` has made the model: the row, not a skeleton.
+                page(shown(preview: openingPreview), model: nil)
             }
         }
-        .modifier(NavTitleIf(show: showsNavigationTitle, title: pageDrawsHeading && headingVisible ? "" : navigationTitle))
+        .modifier(NavTitleIf(show: showsNavigationTitle, title: barTitle))
+        // The business's pill at the bar's leading edge, as on every page
+        // of the business; the session's title rises into it as the
+        // heading under the photo goes under the bar. One bar action: Share.
+        .modifier(SessionBusinessPill(
+            enabled: showsNavigationTitle && businessNav != nil,
+            title: navigationTitle,
+            when: barWhen,
+            headingGone: !(pageDrawsHeading && headingVisible)
+        ))
+        // Opened from a row whose list zooms: the row grows into the page.
+        .sessionZoomDestination(showsNavigationTitle ? preview?.zoom : nil)
         .sessionsConfirmation($confirmation)
         // Siri can act on "this session" while it's on screen.
         .background { session.sessionIntents?.onscreen(intentEntity) }
@@ -116,17 +168,33 @@ public struct SessionDetailView: View {
                 }
             }
         }
+        // In a card, once its heading has gone: the card's own floating
+        // header — close, the business's pill with the session as its
+        // second line, Share — the pushed page's bar, in a card.
+        .overlay(alignment: .top) {
+            if let card, !showsNavigationTitle, !(pageDrawsHeading && headingVisible) {
+                CardFloatingHeader(
+                    topInset: card.topSafeArea * card.expansion,
+                    businessName: chrome.chrome?.name,
+                    iconURL: chrome.chrome?.iconURL,
+                    title: navigationTitle,
+                    when: barWhen,
+                    onShare: sharePayload == nil ? nil : { sharing = true },
+                    onClose: card.dismiss
+                )
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .sessionsAnimation(.smooth(duration: 0.3), value: card != nil && !(pageDrawsHeading && headingVisible))
         .overlay(alignment: .topTrailing) {
-            if !showsNavigationTitle, sharePayload != nil {
-                Button { sharing = true } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 36, height: 36)
-                        .background(.regularMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(LinkShareSheet.actionLabel)
-                .padding(SessionsSpacing.md)
+            // In a card, whose card has no bar: Share at the card's top
+            // corner, the same glass circle in the same place as the
+            // header's Share that takes over once the heading has gone.
+            if !showsNavigationTitle, sharePayload != nil, card == nil || (pageDrawsHeading && headingVisible) {
+                CardHeaderButton(LinkShareSheet.actionLabel, systemImage: "square.and.arrow.up") { sharing = true }
+                    .padding(.trailing, SessionsSpacing.lg)
+                    // Clear of the status bar once the card has grown over it.
+                    .padding(.top, (card.map { $0.topSafeArea * $0.expansion } ?? 0) + SessionsSpacing.md)
             }
         }
         .sheet(isPresented: $sharing) {
@@ -146,7 +214,7 @@ public struct SessionDetailView: View {
                     sessionId: sessionId,
                     handle: handle,
                     merchantName: chrome.chrome?.name ?? "Sessions",
-                    preview: preview
+                    preview: openingPreview
                 )
                 model = m
             }
@@ -312,8 +380,12 @@ public struct SessionDetailView: View {
     }
 
     private func shown(_ payload: SessionDetailModel.Payload) -> Shown {
-        Shown(
-            content: detailContent(payload.summary),
+        var content = detailContent(payload.summary)
+        // The row's smaller copy of the photo stays under the page's own
+        // until that has loaded.
+        content.coverPlaceholderURL = preview?.cover?.url
+        return Shown(
+            content: content,
             booking: detailBooking(payload),
             payload: payload,
             instructors: payload.summary.instructorDetails
@@ -346,7 +418,7 @@ public struct SessionDetailView: View {
     /// so its heading says the title. A skeleton, a failure or an empty page
     /// has none, and the bar keeps the title.
     private var pageDrawsHeading: Bool {
-        guard let model else { return preview != nil }
+        guard let model else { return true }
         if case .loaded = model.status { return true }
         return openedOnRow(model) != nil
     }
@@ -368,6 +440,10 @@ public struct SessionDetailView: View {
             }
         }
     }
+
+    /// How far past the photo a page scrolls at least: the heading's height
+    /// and the fade's span, so it has gone under the bar.
+    private static let headingRunway: CGFloat = 32
 
     /// `model` is nil only for the frame before `.task` makes it, when the
     /// row's preview is drawn and nothing on it acts yet.
@@ -401,6 +477,10 @@ public struct SessionDetailView: View {
                 showsHeading: true,
                 onHeadingVisibilityChange: { headingVisible = $0 },
                 coverTopInset: leadsWithCover && showsNavigationTitle ? geometry.safeAreaInsets.top : 0,
+                coverStretches: showsNavigationTitle,
+                // In a card, the heading hands over to the card's floating
+                // header where that header's foot is.
+                headingBarBottom: showsNavigationTitle ? nil : card.map { $0.topSafeArea * $0.expansion + CardFloatingHeader.height },
                 isWorking: model?.isWorking ?? false,
                 actionError: model?.actionError,
                 management: management,
@@ -436,7 +516,7 @@ public struct SessionDetailView: View {
                         router.showSchedule(filteredByActivity: link.activityId)
                     }
                 },
-                // "Book more at <business>": the app is the business, so its
+                // "More from <business>": the app is the business, so its
                 // schedule, from today.
                 bookMore: chrome.chrome.flatMap { chrome in
                     // A host that pushes its own pages: the business's page.
@@ -453,7 +533,11 @@ public struct SessionDetailView: View {
                 },
                 guests: payload.map { bookedGuests($0) } ?? [],
                 // A guest's booking changed from its sheet: the page rereads.
-                onGuestChanged: { Task { await model?.load() } }
+                onGuestChanged: { Task { await model?.load() } },
+                // Its mark leads the heading and the business's More rows.
+                business: chrome.chrome.map {
+                    BookingRowCard.Business(name: $0.name, iconURL: $0.iconURL)
+                }
             )
             .padding(.horizontal, SessionsSpacing.lg)
             .padding(.bottom, SessionsSpacing.lg)
@@ -462,9 +546,28 @@ public struct SessionDetailView: View {
             .padding(.top, leadsWithCover ? 0 : showsNavigationTitle ? SessionsSpacing.md : SessionsSpacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
           }
+          // Room for the heading to reach the bar on a short page, so the
+          // bar (or a card's floating header) always takes the title over
+          // and a card can always grow into a page: the screen (with what
+          // runs under the bar), plus the photo and the heading's own height.
+          .frame(
+              minHeight: geometry.size.height + geometry.safeAreaInsets.top + (leadsWithCover ? geometry.size.width * 3 / 4 : 0) + Self.headingRunway,
+              alignment: .top
+          )
           }
           .ignoresSafeArea(.container, edges: leadsWithCover && showsNavigationTitle ? .top : [])
+          // In a card: how far the page has scrolled, which grows the card
+          // into a full page.
+          .onScrollGeometryChange(for: CGFloat.self) { geometry in
+              geometry.contentOffset.y + geometry.contentInsets.top
+          } action: { _, offset in
+              if !showsNavigationTitle { card?.reportScroll(offset) }
+          }
         }
+        // Over the photo, the bar is the photo's, with a soft wash behind
+        // the clock; the brand's backdrop (and the scroll edge's blur) comes
+        // in with the bar's title — the business home's bar.
+        .modifier(SessionBar(enabled: showsNavigationTitle, overPhoto: leadsWithCover, headingShown: pageDrawsHeading && headingVisible))
         // Standalone push keeps pull-to-refresh; the carousel drops it (it
         // read as a stray spinner and the body pull now dismisses instead).
         .modifier(RefreshIfStandalone(
@@ -494,11 +597,10 @@ public struct SessionDetailView: View {
         }
     }
 
-    /// The shared body's shape while the session loads, in the loaded paddings.
+    /// The page while the session loads: the page itself, drawn from what
+    /// opened it (see `openingPreview`).
     private var skeleton: some View {
-        SessionDetailBodySkeleton(showsHeading: true)
-            .padding(.horizontal)
-            .padding(.top, showsNavigationTitle ? SessionsSpacing.md : SessionsSpacing.xl)
+        page(shown(preview: openingPreview), model: nil)
     }
 
     private func detailContent(_ summary: SessionDetailModel.Summary) -> SessionDetailContent {
@@ -725,6 +827,197 @@ private struct LinkDestinations: ViewModifier {
     func body(content: Content) -> some View {
         if let links {
             content.navigationDestination(item: $pushed) { links.destination($0) }
+        } else {
+            content
+        }
+    }
+}
+
+/// The business's brand pill in a pushed page's bar (``businessNavTitle``),
+/// as a session under its Schedule: the session's title becomes its second
+/// line once the page's heading has gone under the bar.
+private struct SessionBusinessPill: ViewModifier {
+    let enabled: Bool
+    let title: String
+    /// The session's day and time, under its title once the heading has gone.
+    let when: String?
+    let headingGone: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.businessNavTitle(
+                // The menu marks it under Schedule, by its own title.
+                BusinessNavPage(id: "session", title: title, systemImage: "clock", parentID: BusinessNavPage.schedule.id),
+                pageTitle: title.isEmpty ? nil : title,
+                // Out of the bar while the page's own heading says it all:
+                // it comes in, over the bar's backdrop, as the title leaves.
+                shown: headingGone,
+                barActions: 1,
+                headingGone: headingGone,
+                pageSubtitle: when
+            )
+        } else {
+            content
+        }
+    }
+}
+
+/// A session page's header in a carousel card, once its heading has scrolled
+/// away: what the pushed page's bar holds — the business's pill naming the
+/// session, and Share — with the card's close button leading, since a card
+/// scrolled down can no longer be pulled away. Over a wash of the page's
+/// surface, as the business home's bar.
+private struct CardFloatingHeader: View {
+    /// The header's height under the status bar: a bar's.
+    static let height: CGFloat = 60
+    /// The pill's height (``BusinessBrandTitle``'s minimum), centred on the
+    /// buttons' row so the buttons sit where the card's own Share sat.
+    static let pillHeight: CGFloat = 44
+
+    /// The status bar's height once the card has grown over it.
+    let topInset: CGFloat
+    let businessName: String?
+    let iconURL: URL?
+    let title: String
+    let when: String?
+    let onShare: (() -> Void)?
+    let onClose: () -> Void
+
+    @Environment(\.brandTheme) private var brand
+    @State private var width: CGFloat = 0
+
+    /// Room for the pill: the row less the two buttons, their gaps and margins.
+    private var pillCap: CGFloat {
+        max(120, width - 2 * (CardHeaderButton.size + SessionsSpacing.sm) - 2 * SessionsSpacing.lg)
+    }
+
+    var body: some View {
+        HStack(spacing: SessionsSpacing.sm) {
+            CardHeaderButton(SessionsCloseButton.label, systemImage: "xmark", action: onClose)
+            if let businessName, !title.isEmpty {
+                // The session in small, in the business's mark: its title,
+                // and its day and time under it.
+                BusinessBrandTitle(name: title, iconURL: iconURL, maxWidth: pillCap, subtitle: when)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel([businessName, title, when].compactMap { $0 }.joined(separator: ", "))
+            } else {
+                Text(title)
+                    .font(SessionsTypography.rowTitleStrong)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 0)
+            if let onShare {
+                CardHeaderButton(LinkShareSheet.actionLabel, systemImage: "square.and.arrow.up", action: onShare)
+            }
+        }
+        .padding(.horizontal, SessionsSpacing.lg)
+        .padding(.top, topInset + SessionsSpacing.md - (Self.pillHeight - CardHeaderButton.size) / 2)
+        // Under the status bar once the card has grown over it.
+        .frame(height: topInset + Self.height, alignment: .top)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .background {
+            // The page's surface behind the clock and the buttons, easing
+            // out just below them, so nothing scrolls legibly under the header.
+            brand.surfaceSecondaryBackground
+                .overlay(alignment: .bottom) {
+                    LinearGradient(
+                        colors: [brand.surfaceSecondaryBackground, brand.surfaceSecondaryBackground.opacity(0)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 24)
+                    .offset(y: 24)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A round glass button at a card's top: Share at rest, then close and
+/// Share in its floating header — one size and one place, so nothing jumps
+/// or grows as the header takes over. Drawn at a compact 36 pt, touched at
+/// a full 44 pt.
+private struct CardHeaderButton: View {
+    static let size: CGFloat = 36
+
+    let label: String
+    let systemImage: String
+    let action: () -> Void
+
+    @Environment(\.brandTheme) private var brand
+
+    init(_ label: String, systemImage: String, action: @escaping () -> Void) {
+        self.label = label
+        self.systemImage = systemImage
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(brand.surfacePrimaryText)
+                .frame(width: Self.size, height: Self.size)
+                .glassEffect(.regular.tint(brand.surfacePrimaryBackground.opacity(0.55)).interactive(), in: Circle())
+                .contentShape(Circle().inset(by: -4))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The pushed page's bar. While the heading is on screen the bar is
+/// nothing but its buttons — over the photo, a soft wash behind the clock
+/// so it reads on any picture. Once the heading has gone and the bar takes
+/// the title, the page's own surface comes in behind it, opaque to the
+/// bar's foot and easing out just below, so the pill never sits on the
+/// photo or on text scrolling under it.
+private struct SessionBar: ViewModifier {
+    @Environment(\.brandTheme) private var brand
+    let enabled: Bool
+    let overPhoto: Bool
+    let headingShown: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                .scrollEdgeEffectHidden(true, for: .top)
+                .overlay(alignment: .top) {
+                    GeometryReader { proxy in
+                        let barFoot = proxy.safeAreaInsets.top
+                        ZStack(alignment: .top) {
+                            if !headingShown {
+                                VStack(spacing: 0) {
+                                    brand.surfaceSecondaryBackground
+                                        .frame(height: barFoot)
+                                    LinearGradient(
+                                        colors: [brand.surfaceSecondaryBackground, brand.surfaceSecondaryBackground.opacity(0)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                    .frame(height: SessionsSpacing.md)
+                                }
+                                .transition(.opacity)
+                            } else if overPhoto {
+                                LinearGradient(
+                                    colors: [brand.surfaceSecondaryBackground.opacity(0.7), brand.surfaceSecondaryBackground.opacity(0)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                                .frame(height: barFoot * 0.55)
+                                .transition(.opacity)
+                            }
+                        }
+                        .ignoresSafeArea(edges: .top)
+                    }
+                    .sessionsAnimation(.smooth(duration: 0.25), value: headingShown)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
         } else {
             content
         }

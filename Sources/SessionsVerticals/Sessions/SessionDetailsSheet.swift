@@ -8,88 +8,6 @@ import SessionsLiveSurfaces
 // whole description, every detail row, and the lineup as its own section —
 // presented over the page with large detents, never a page pushed in place.
 
-/// The instructors as compact two-line chips under the title: the photo, the
-/// name, and under it their pronouns and role. One horizontal row that
-/// scrolls past what fits, rather than a list row per person.
-struct SessionStaffChips: View {
-    let instructors: [SessionDetailContent.Instructor]
-    let onOpen: (SessionDetailContent.Instructor) -> Void
-
-    /// A role draws under a name only when the instructors' roles differ —
-    /// two instructors who are both "Instructor" don't need it said twice.
-    private var showsRoles: Bool {
-        Set(instructors.map { $0.role ?? "" }).count > 1 || instructors.count == 1
-    }
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: SessionsSpacing.sm) {
-                ForEach(instructors) { instructor in
-                    SessionStaffChip(
-                        instructor: instructor,
-                        role: showsRoles
-                            ? SessionStaffRole.label(role: instructor.role, pronouns: instructor.pronouns)
-                            : nil
-                    ) { onOpen(instructor) }
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned)
-        .scrollClipDisabled()
-    }
-}
-
-private struct SessionStaffChip: View {
-    let instructor: SessionDetailContent.Instructor
-    let role: String?
-    let onOpen: () -> Void
-
-    @Environment(\.brandTheme) private var brand
-
-    private var subtitle: String? {
-        let parts = [instructor.pronouns, role].compactMap { $0 }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    var body: some View {
-        Button(action: onOpen) {
-            HStack(spacing: SessionsSpacing.sm) {
-                Avatar(
-                    name: instructor.name,
-                    url: instructor.photoURL,
-                    thumbHash: instructor.photoThumbHash,
-                    size: 32
-                )
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(instructor.name)
-                        .font(SessionsTypography.rowSubtitle.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    // Always two lines tall, so a chip with no pronouns sits
-                    // level with one that has them.
-                    Text(subtitle ?? " ")
-                        .font(SessionsTypography.captionSmall)
-                        .foregroundStyle(Color.sessionsSubduedText)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.leading, 4)
-            .padding(.trailing, SessionsSpacing.md)
-            .padding(.vertical, 4)
-            .frame(minHeight: 44)
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([instructor.name] + [subtitle].compactMap { $0 }).joined(separator: ", "))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint(Text(L10n.string("sessionDetail.staffChip.hint")))
-    }
-}
-
 /// What the details sheet holds that the page doesn't — "Lineup · Trailer" —
 /// for the See more row's subtitle. Empty when it would only repeat the page.
 enum SessionDetailsSheetParts {
@@ -130,8 +48,6 @@ struct SessionDetailsSheet: View {
                         SessionPhotoCover(
                             url: coverURL,
                             thumbHash: content.coverThumbHash,
-                            title: nil,
-                            dateLine: nil,
                             showsWhole: content.eventDateLine != nil
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

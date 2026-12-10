@@ -132,20 +132,20 @@ struct HeroBlockView: View {
             .background {
                 ZStack(alignment: .top) {
                     backdrop
-                        .modifier(HeroBackdropParallax(enabled: scrollEffects))
+                        .coverParallax(scrollEffects)
                     scrim
                     topShade
                 }
                 // Pulled down past the top, the whole cover stretches up
                 // from its foot to fill the gap rather than letting the
                 // page's background show above it.
-                .modifier(HeroStretch(enabled: scrollEffects))
+                .coverStretch(scrollEffects)
                 // Clipped here rather than on the hero, so the backdrop can
                 // run up under the navigation bar (as the web's band runs
                 // under its header) while a `.fill` photo still can't spill
                 // past the sides. Open at the top, so the stretch can grow
                 // up past the cover's edge.
-                .clipShape(OpenTopRectangle())
+                .clipShape(CoverClipShape())
                 .ignoresSafeArea(.container, edges: .top)
             }
     }
@@ -509,48 +509,8 @@ struct HeroBlockView: View {
 
 // MARK: - Cover scroll effects
 
-/// Pulled down past the page's top, the cover grows up from its foot to
-/// fill the gap, so the photo (and the shade under the bar) keeps meeting
-/// the screen's edge instead of the page's background showing above it.
-private struct HeroStretch: ViewModifier {
-    let enabled: Bool
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.visualEffect { content, proxy in
-                // At rest the cover's top meets the scroll view's: anything
-                // past 0 is the pull.
-                let pull = max(0, proxy.frame(in: .scrollView(axis: .vertical)).minY)
-                let height = max(proxy.size.height, 1)
-                return content.scaleEffect((height + pull) / height, anchor: .bottom)
-            }
-        } else {
-            content
-        }
-    }
-}
-
-/// Scrolling away, the photo drifts at a little over half the page's speed
-/// and softens as it goes, so the cover reads as a layer behind the page
-/// rather than a picture glued to it.
-private struct HeroBackdropParallax: ViewModifier {
-    let enabled: Bool
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.visualEffect { content, proxy in
-                let scrolled = max(0, -proxy.frame(in: .scrollView(axis: .vertical)).minY)
-                let progress = min(scrolled / max(proxy.size.height, 1), 1)
-                return content
-                    .offset(y: scrolled * 0.4)
-                    .blur(radius: progress * 10)
-                    .brightness(-progress * 0.12)
-            }
-        } else {
-            content
-        }
-    }
-}
+// The cover's stretch and parallax are shared with the session page
+// (`CoverScrollEffects` in the design system).
 
 /// The header's words scroll with the page, solid, until they reach the
 /// bar; then they fade (and soften a touch) as they pass under it, gone as
@@ -594,14 +554,6 @@ private struct HeroContentScrollFade: ViewModifier {
 
     /// The name's top below the words' top: the mark (76) and its gap.
     nonisolated private static let nameTop: CGFloat = 76 + 6
-}
-
-/// A rectangle open at the top: clips the cover's sides and foot like
-/// `.clipped()`, while letting it stretch up past its own top edge.
-private struct OpenTopRectangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path(CGRect(x: rect.minX, y: rect.minY - 4000, width: rect.width, height: rect.height + 4000))
-    }
 }
 
 // MARK: - Hero CTA button style

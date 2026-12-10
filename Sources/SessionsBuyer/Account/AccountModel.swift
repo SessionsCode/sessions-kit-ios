@@ -83,7 +83,10 @@ final class AccountModel {
                 instructors: instructors,
                 booking: BookingStatusCard.Status(bookingStatus: status),
                 knowsDetails: knowsDetails,
-                reservesDatesLink: isRecurring
+                reservesDatesLink: isRecurring,
+                cover: cover,
+                // My schedule's query selects the photo with the details.
+                knowsCover: knowsDetails
             )
         }
     }

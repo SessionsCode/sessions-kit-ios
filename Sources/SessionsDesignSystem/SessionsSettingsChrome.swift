@@ -77,6 +77,9 @@ public struct SessionsSettingsToolbarItem: ToolbarContent {
 /// for Cancel and Go back too: an X, never the word. Without an action it
 /// dismisses the sheet it sits in.
 public struct SessionsCloseButton: View {
+    /// "Close", for a control drawn its own way that does the same.
+    public static var label: String { L10n.string("chrome.close") }
+
     @Environment(\.dismiss) private var dismiss
     private let isEnabled: Bool
     private let action: (() -> Void)?

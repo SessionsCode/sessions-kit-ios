@@ -20,6 +20,33 @@ public struct SheetCarouselHeader: Sendable {
     var showsTitle: Bool { !title.isEmpty }
 }
 
+/// What a ``SheetCarousel`` tells the card body it hosts, and what the body
+/// tells it back. A body that reports its scroll (`reportScroll`) grows into
+/// a full-screen page as it scrolls — Apple Sports' cards: the side margins,
+/// the gap under the status bar and the corners all go, and the neighbours
+/// fade — and can draw a floating header of its own once it has (the
+/// business's pill, the title, a close button: `dismiss`). A body that
+/// doesn't report stays a card.
+public struct SheetCarouselCard {
+    /// How far the card has grown into a page, 0 (a card) to 1 (the screen).
+    public var expansion: CGFloat
+    /// The screen's top safe area, which the card covers once grown: a
+    /// floating header clears it by `topSafeArea * expansion`.
+    public var topSafeArea: CGFloat
+    /// The body's vertical scroll offset, from its top.
+    public var reportScroll: (CGFloat) -> Void
+    /// Closes the carousel the way its backdrop and pull do.
+    public var dismiss: () -> Void
+
+    /// How far a body scrolls before its card is a page.
+    public static let expansionDistance: CGFloat = 140
+}
+
+public extension EnvironmentValues {
+    /// The carousel card the view sits in, if any (see ``SheetCarouselCard``).
+    @Entry var sheetCarouselCard: SheetCarouselCard? = nil
+}
+
 /// App-wide presenter for a ``SheetCarousel``. Hoist it above the `TabView` (as an
 /// `@State` + `.environment(...)`) so the carousel overlay can cover the whole
 /// screen (incl. the tab bar) and run its own layered animation, rather than
@@ -94,6 +121,10 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
     /// Downward drag distance from a card header or body pull (drives the sheet
     /// offset).
     @State private var dragOffset: CGFloat = 0
+    /// Each card's growth into a page (``SheetCarouselCard``), from its
+    /// body's scroll; only a body that reports one grows.
+    @State private var expansion: [Item.ID: CGFloat] = [:]
+    @State private var topSafeArea: CGFloat = 0
 
     /// Side margin for the centred card — small, so each card is nearly full-width
     /// and only a sliver of the neighbours peeks at the edges.
@@ -144,6 +175,10 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
                     .ignoresSafeArea(.container, edges: .bottom)
                     .offset(y: appeared ? dragOffset : offscreen)
             }
+            // VoiceOver's two-finger scrub closes it, as the pull does.
+            .accessibilityAction(.escape) { dismiss(offscreen: offscreen) }
+            .onAppear { topSafeArea = geo.safeAreaInsets.top }
+            .onChange(of: geo.safeAreaInsets.top) { _, top in topSafeArea = top }
         }
         .onAppear {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
@@ -171,11 +206,16 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
                             // Off-centre neighbours drop down and fade, animating into
                             // place as they centre. No scale — that pulls their edges
                             // inward and kills the peek at the screen sides.
-                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                            .scrollTransition(.interactive, axis: .horizontal) { [front = frontExpansion] content, phase in
                                 content
-                                    .opacity(phase.isIdentity ? 1 : peeks ? 0.55 : 0)
+                                    // The front card's growth into a page
+                                    // takes the neighbours' peek away.
+                                    .opacity(phase.isIdentity ? 1 : (peeks ? 0.55 : 0) * (1 - front))
                                     .offset(y: phase.isIdentity ? 0 : 28)
                             }
+                            // Grown into a page, the neighbours are gone from
+                            // sight, and from VoiceOver with them.
+                            .accessibilityHidden(item.id != selection && frontExpansion > 0)
                             .id(item.id)
                     }
                 }
@@ -185,14 +225,23 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $selection)
             .scrollIndicators(.hidden)
+            // A card grown into a page runs past the scroll view's top, up
+            // under the status bar: the paging mustn't clip it.
+            .scrollClipDisabled()
             // `scrollPosition(id:)` alone ignores its initial value, which left the
             // carousel on the first item rather than the one that was tapped.
             .onAppear { proxy.scrollTo(initialSelection, anchor: .center) }
         }
     }
 
+    /// The centred card's growth into a page.
+    private var frontExpansion: CGFloat {
+        selection.flatMap { expansion[$0] } ?? 0
+    }
+
     private func cardChrome(_ item: Item, bottomInset: CGFloat, offscreen: CGFloat) -> some View {
         let header = header(item)
+        let grown = expansion[item.id] ?? 0
         // A grabber-only header floats over the body, so a body that opens on
         // its own full-bleed heading runs edge to edge under the grabber.
         let layout = header.showsTitle ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(ZStackLayout(alignment: .top))
@@ -218,16 +267,35 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.sheetCarouselCard, SheetCarouselCard(
+                expansion: grown,
+                topSafeArea: topSafeArea,
+                reportScroll: { offset in
+                    let next = min(max(offset / SheetCarouselCard.expansionDistance, 0), 1)
+                    // Only a change the eye could see, so a long scroll past
+                    // the page's top doesn't redraw the carousel each frame.
+                    guard abs(next - (expansion[item.id] ?? 0)) > 0.002 || (next != expansion[item.id] && (next == 0 || next == 1)) else { return }
+                    expansion[item.id] = next
+                },
+                dismiss: { dismiss(offscreen: offscreen) }
+            ))
             if !header.showsTitle {
                 cardHeader(header, offscreen: offscreen)
+                    // A page has no grabber: its own header takes the top.
+                    .opacity(1 - grown)
             }
         }
         .background(brand.surfaceSecondaryBackground)
         // Top corners only — the bottom runs off the screen edge so there's no
-        // visible rounded bottom border.
+        // visible rounded bottom border. They stay rounded as the card grows:
+        // grown, they sit inside the screen's own rounded corners, so the
+        // card never turns into a square-cornered slab partway.
         .clipShape(topRoundedShape)
-        .overlay { topRoundedShape.stroke(brand.surfacePrimaryBorder.opacity(0.6), lineWidth: 0.5) }
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        .overlay { topRoundedShape.stroke(brand.surfacePrimaryBorder.opacity(0.6 * (1 - grown)), lineWidth: 0.5) }
+        .shadow(color: .black.opacity(0.18 * (1 - grown)), radius: 12, y: 4)
+        // Grown, it covers the peek margins and runs up under the status bar.
+        .padding(.horizontal, -peek * grown)
+        .padding(.top, -(topInset + topSafeArea) * grown)
     }
 
     /// Horizontal room kept for the × (and a matching gap on the other side).

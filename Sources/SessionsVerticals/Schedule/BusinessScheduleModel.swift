@@ -81,7 +81,9 @@ public struct ScheduleSession: Identifiable, Sendable, Hashable {
     /// instructors, the place and About, all of which the schedule query
     /// selected. The "All dates" row's place is held for a repeating
     /// activity, or when the list holds another of its dates.
-    public func preview(brand: BrandTheme? = nil, hasOtherDates: Bool = false) -> SessionDetailPreview {
+    /// `zoom` is the list the row sat in, when it zooms into the page
+    /// (``SessionZoomScope``).
+    public func preview(brand: BrandTheme? = nil, hasOtherDates: Bool = false, zoom: SessionZoomScope? = nil) -> SessionDetailPreview {
         SessionDetailPreview(
             id: id,
             title: title,
@@ -93,7 +95,11 @@ public struct ScheduleSession: Identifiable, Sendable, Hashable {
             instructors: instructors,
             booking: booking,
             brand: brand,
-            reservesDatesLink: isRecurring || hasOtherDates
+            reservesDatesLink: isRecurring || hasOtherDates,
+            cover: cover,
+            // The schedule's query selects the activity's photo.
+            knowsCover: true,
+            zoom: zoom?.source(id.rawValue)
         )
     }
 

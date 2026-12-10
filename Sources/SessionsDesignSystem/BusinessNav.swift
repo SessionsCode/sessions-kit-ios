@@ -167,6 +167,13 @@ public extension View {
     /// `namesPageInPill` is for a page whose search box is pinned in the
     /// bar (Schedule): it keeps an inline bar with no large title to hand
     /// over from, so the pill carries the page's name from the start.
+    ///
+    /// `headingGone` is for a page that draws its own heading in its body
+    /// rather than a bar's large title (a session's page, whose title sits
+    /// under its photo): the bar stays inline, and once the page says its
+    /// heading has gone under the bar the pill becomes the page's in small —
+    /// the business's mark, the page's title, and `pageSubtitle` under it
+    /// (a session's day and time) — and still opens the business's nav.
     func businessNavTitle(
         _ current: BusinessNavPage,
         pageTitle: String? = nil,
@@ -174,6 +181,8 @@ public extension View {
         hasBackButton: Bool = true,
         barActions: Int = 1,
         namesPageInPill: Bool = false,
+        headingGone: Bool? = nil,
+        pageSubtitle: String? = nil,
         onReselect: (@MainActor () -> Void)? = nil
     ) -> some View {
         modifier(BusinessNavTitle(
@@ -183,6 +192,8 @@ public extension View {
             hasBackButton: hasBackButton,
             barActions: barActions,
             namesPageInPill: namesPageInPill,
+            headingGone: headingGone,
+            pageSubtitle: pageSubtitle,
             onReselect: onReselect
         ))
     }
@@ -222,6 +233,8 @@ private struct BusinessNavTitle: ViewModifier {
     let hasBackButton: Bool
     let barActions: Int
     let namesPageInPill: Bool
+    let headingGone: Bool?
+    let pageSubtitle: String?
     let onReselect: (@MainActor () -> Void)?
     /// The page's nav menu: opened from the bar's pill, or from the profile
     /// header's name (which reads it from the environment).
@@ -237,8 +250,19 @@ private struct BusinessNavTitle: ViewModifier {
         return BusinessNavBar.pillCap(width: pageWidth, hasBackButton: hasBackButton, barActions: barActions)
     }
 
+    /// A page that draws its own heading shows itself in the pill once
+    /// that heading has gone: its title over its subtitle.
+    private var showsPageItself: Bool {
+        headingGone == true && pageTitle != nil
+    }
+
+    private func pillName(_ nav: BusinessNav) -> String {
+        showsPageItself ? pageTitle ?? nav.name : nav.name
+    }
+
     private var subtitle: String? {
-        current == .home || !(scrolled || namesPageInPill) ? nil : pageTitle ?? current.title
+        if headingGone != nil { return showsPageItself ? pageSubtitle : nil }
+        return current == .home || !(scrolled || namesPageInPill) ? nil : pageTitle ?? current.title
     }
 
     func body(content: Content) -> some View {
@@ -254,7 +278,7 @@ private struct BusinessNavTitle: ViewModifier {
                         scrolled = isScrolled
                     }
                 }
-                .modifier(PageTitleInPill(enabled: current != .home, large: !namesPageInPill))
+                .modifier(PageTitleInPill(enabled: current != .home, large: !namesPageInPill && headingGone == nil))
                 .environment(\.businessNavMenuState, menu)
                 .overlay {
                     BusinessNavDropdownLayer(nav: nav, state: menu)
@@ -262,7 +286,7 @@ private struct BusinessNavTitle: ViewModifier {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         BusinessBrandTitle(
-                            name: nav.name,
+                            name: pillName(nav),
                             iconURL: nav.iconURL,
                             iconThumbHash: nav.iconThumbHash,
                             maxWidth: cap,
@@ -274,10 +298,26 @@ private struct BusinessNavTitle: ViewModifier {
                         }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pillFrame = $0 }
                         .navBrand(nav.brand)
+                        // Showing the page, it still opens the business's
+                        // pages: VoiceOver hears whose.
+                        .modifier(PillSpokenName(name: showsPageItself ? [nav.name, pageTitle, pageSubtitle].compactMap { $0 }.joined(separator: ", ") : nil))
                         .businessBarTitleReveal(shown)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
+        } else {
+            content
+        }
+    }
+}
+
+/// The pill's spoken name, when what it shows doesn't say the business.
+private struct PillSpokenName: ViewModifier {
+    let name: String?
+
+    func body(content: Content) -> some View {
+        if let name {
+            content.accessibilityLabel(name)
         } else {
             content
         }

@@ -110,6 +110,10 @@ public struct SessionDetailContent: Sendable, Hashable {
     public fileprivate(set) var previewKnowsDetails = true
     /// A preview holding the "All dates" row's place.
     public fileprivate(set) var previewReservesDatesLink = false
+    /// A preview whose row didn't say whether the activity has a photo (a
+    /// link, Siri, a staff member's list): the cover's band is held, since
+    /// most sessions open on one, so the title lands where it will stay.
+    public fileprivate(set) var previewHoldsCover = false
     /// A league fixture's session: the page leads with the match
     /// (``SessionFixtureCover``) — the session's `match`, two-sided.
     public let isLeagueFixture: Bool
@@ -120,6 +124,10 @@ public struct SessionDetailContent: Sendable, Hashable {
     /// none. Host-relative as the API sends it.
     public let coverImageURL: URL?
     public let coverThumbHash: String?
+    /// The row's own smaller copy of the cover, drawn under the page's until
+    /// that loads, so the photo the buyer tapped never steps back to its
+    /// ThumbHash on the way in.
+    public var coverPlaceholderURL: URL? = nil
     /// The business's clock: the time row says start–end on it, as the web does.
     public var timeZone: TimeZone? = nil
     /// The activity's catalog fields ("Level" → "Intermediate"), drawn as
@@ -229,6 +237,15 @@ public struct SessionDetailPreview: Sendable, Hashable, Identifiable {
     /// The row's list holds other dates of the same activity, so the page
     /// will most likely offer "All dates": its row's place is held.
     public var reservesDatesLink: Bool
+    /// The activity's cover as the row drew it (host-relative, often a
+    /// small rendition), so the page opens on the photo the buyer tapped.
+    public var cover: BookingRowCard.Cover?
+    /// Whether the row's query selected the cover: then a nil `cover` means
+    /// the session has no photo and the page opens on its title. When it
+    /// didn't, the page holds the cover's band.
+    public var knowsCover: Bool
+    /// The row the page zooms out of, when its list zooms (``SessionZoomScope``).
+    public var zoom: SessionZoomSource?
 
     public init(
         id: ID,
@@ -242,7 +259,10 @@ public struct SessionDetailPreview: Sendable, Hashable, Identifiable {
         booking: BookingStatusCard.Status? = nil,
         brand: BrandTheme? = nil,
         knowsDetails: Bool = true,
-        reservesDatesLink: Bool = false
+        reservesDatesLink: Bool = false,
+        cover: BookingRowCard.Cover? = nil,
+        knowsCover: Bool = false,
+        zoom: SessionZoomSource? = nil
     ) {
         self.id = id
         self.title = title
@@ -256,6 +276,9 @@ public struct SessionDetailPreview: Sendable, Hashable, Identifiable {
         self.brand = brand
         self.knowsDetails = knowsDetails
         self.reservesDatesLink = reservesDatesLink
+        self.cover = cover
+        self.knowsCover = knowsCover || cover != nil
+        self.zoom = zoom
     }
 }
 
@@ -277,11 +300,14 @@ extension SessionDetailContent {
             locationAddress: preview.locationAddress,
             latitude: nil,
             longitude: nil,
-            instructors: preview.instructors
+            instructors: preview.instructors,
+            coverImageURL: preview.cover?.url,
+            coverThumbHash: preview.cover?.thumbHash
         )
         isPreview = true
         previewKnowsDetails = preview.knowsDetails
         previewReservesDatesLink = preview.reservesDatesLink
+        previewHoldsCover = !preview.knowsCover
     }
 }
 
@@ -441,6 +467,13 @@ public struct SessionDetailBody: View {
     /// navigation bar and the status bar), when the container lets it; the
     /// photo grows by it so its own part stays the same.
     let coverTopInset: CGFloat
+    /// The photo stretches on a pull past the top: a pushed page's. The
+    /// carousel's card leaves it still, since its pull dismisses the card.
+    let coverStretches: Bool
+    /// The foot of whatever floats over the page's top (a bar, a card's
+    /// floating header), where the heading lifts off and hands the title
+    /// over. Zero for none: the heading simply scrolls away.
+    let headingBarBottom: CGFloat
     let isWorking: Bool
     let actionError: String?
     let management: BookingManagementModel?
@@ -451,7 +484,7 @@ public struct SessionDetailBody: View {
     /// Opens "All dates" where the app has somewhere nearer than the activity's
     /// web page; nil opens the page.
     let onOpenAllDates: (() -> Void)?
-    /// "Book more at <business>" under a booking's More: the business's
+    /// "More from <business>" in the page's More group: the business's
     /// schedule, as the app reaches it. Nil leaves the row off.
     let bookMore: BookMore?
     /// The places the viewer booked for others on the session: the booked
@@ -460,6 +493,9 @@ public struct SessionDetailBody: View {
     let guests: [BookedGuest]
     /// A guest's booking changed from its own sheet: the page rereads.
     let onGuestChanged: @MainActor () -> Void
+    /// The business the session is at: its mark leads the heading (over the
+    /// photo's foot) and the More rows that are the business's.
+    let business: BookingRowCard.Business?
 
     public struct BookMore {
         let businessName: String
@@ -478,10 +514,16 @@ public struct SessionDetailBody: View {
     @Environment(VerticalsHost.self) private var host
     @Environment(\.openURL) private var openURL
     @Environment(\.businessVocabulary) private var vocabulary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// A league fixture's own fixture, for the cover that leads the page.
     @State private var fixtureModel: FixtureModel?
     /// The class's full details, over the page (See more, About this class).
     @State private var showsDetails = false
+    /// Who leads it, when more than one does: the staff chip opens them all.
+    @State private var showsStaff = false
+    /// The heading has handed the title to the bar: it finishes fading out,
+    /// so the title never reads twice, sharp in the bar and a smear below it.
+    @State private var headingHandedOff = false
 
     /// The booked page's About row says "show" for a performance. The
     /// preview doesn't know the activity yet, so it goes by the business's
@@ -496,6 +538,8 @@ public struct SessionDetailBody: View {
         showsHeading: Bool,
         onHeadingVisibilityChange: ((Bool) -> Void)? = nil,
         coverTopInset: CGFloat = 0,
+        coverStretches: Bool = false,
+        headingBarBottom: CGFloat? = nil,
         isWorking: Bool,
         actionError: String?,
         management: BookingManagementModel?,
@@ -506,13 +550,17 @@ public struct SessionDetailBody: View {
         onOpenAllDates: (() -> Void)? = nil,
         bookMore: BookMore? = nil,
         guests: [BookedGuest] = [],
-        onGuestChanged: @escaping @MainActor () -> Void = {}
+        onGuestChanged: @escaping @MainActor () -> Void = {},
+        business: BookingRowCard.Business? = nil
     ) {
+        self.business = business
         self.content = content
         self.booking = booking
         self.showsHeading = showsHeading
         self.onHeadingVisibilityChange = onHeadingVisibilityChange
         self.coverTopInset = coverTopInset
+        self.coverStretches = coverStretches
+        self.headingBarBottom = headingBarBottom ?? coverTopInset
         self.isWorking = isWorking
         self.actionError = actionError
         self.management = management
@@ -538,8 +586,6 @@ public struct SessionDetailBody: View {
                 SessionPhotoCover(
                     url: cover,
                     thumbHash: content.coverThumbHash,
-                    title: nil,
-                    dateLine: nil,
                     topInset: coverTopInset,
                     showsWhole: true
                 )
@@ -547,17 +593,24 @@ public struct SessionDetailBody: View {
                 if showsHeading {
                     heading
                 }
-            } else if let cover = coverURL {
-                // The photo across the page, the title and when set over it.
+            } else if leadsWithPhoto {
+                // The photo alone across the top, up under the bars, and the
+                // title and when on the page under it, where they read on
+                // any photo — the business home's profile header. Pulled,
+                // the photo stretches; scrolled, it drifts and softens while
+                // the words lift off before the bar takes the title.
                 SessionPhotoCover(
-                    url: cover,
+                    url: coverURL,
+                    placeholderURL: coverPlaceholderURL,
                     thumbHash: content.coverThumbHash,
-                    title: showsHeading ? content.title : nil,
-                    dateLine: showsHeading ? dateLine : nil,
-                    topInset: coverTopInset
+                    topInset: coverTopInset,
+                    stretches: coverStretches && !reduceMotion,
+                    drifts: !reduceMotion
                 )
                 .padding(.horizontal, -SessionsSpacing.lg)
-                .modifier(HeadingVisibility(barBottom: coverTopInset, onChange: onHeadingVisibilityChange))
+                if showsHeading {
+                    heading
+                }
             } else if showsHeading {
                 heading
             }
@@ -635,12 +688,6 @@ public struct SessionDetailBody: View {
                 .transition(.sessionsCollapse)
             }
 
-            if !content.instructors.isEmpty {
-                instructors
-            } else if content.isPreview, !content.previewKnowsDetails {
-                InstructorChipPlaceholder()
-            }
-
             if booking?.status == .confirmed {
                 // Booked, the class is a reference: About leads the facts.
             } else if let description = content.description, !description.isEmpty {
@@ -668,14 +715,18 @@ public struct SessionDetailBody: View {
                 }
             }
 
-            if content.datesLink != nil || (!content.instructors.isEmpty && !content.isPreview) {
-                // "More like this": more dates, and more from each instructor,
-                // under their own small heading — drawn from the first frame,
-                // so the page never grows under the buyer.
+            if content.datesLink != nil || (!content.instructors.isEmpty && !content.isPreview) || (bookMore != nil && !content.isPreview) {
+                // "More like this", one group: more dates of the class, more
+                // from each instructor and more from the business, each a
+                // row of one size with its face — the business's mark, the
+                // instructor's photo. Drawn from the first frame, so the page
+                // never grows under the buyer.
                 SessionMoreSection(
                     link: content.datesLink,
                     instructors: content.isPreview ? [] : content.instructors,
                     label: L10n.string("sessionDetail.moreLikeThis"),
+                    business: business,
+                    bookMore: content.isPreview ? nil : bookMore,
                     onOpenAllDates: onOpenAllDates,
                     onOpenInstructor: onOpenInstructor
                 )
@@ -699,9 +750,30 @@ public struct SessionDetailBody: View {
         }
         .sessionsAnimation(value: actionError)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Drawn from the row while the session loads: VoiceOver hears that
+        // it's loading, since the placeholders themselves are silent.
+        .background(alignment: .top) {
+            if content.isPreview {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel(L10n.string("common.loading"))
+            }
+        }
         .sheet(isPresented: $showsDetails) {
             SessionDetailsSheet(content: content, facts: detailFacts)
                 .environment(host)
+        }
+        .sheet(isPresented: $showsStaff) {
+            SessionStaffListSheet(instructors: content.instructors) { tapped in
+                showsStaff = false
+                // Their own sheet, once this one has gone.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    onOpenInstructor(tapped)
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .task(id: content.isLeagueFixture ? content.id : nil) {
             guard content.isLeagueFixture else {
@@ -719,7 +791,13 @@ public struct SessionDetailBody: View {
     /// Whether the page leads with the activity's photo, full-bleed — the
     /// container drops its top padding (and may run the photo under its bar).
     public static func leadsWithCover(_ content: SessionDetailContent) -> Bool {
-        !content.isLeagueFixture && content.coverImageURL != nil
+        !content.isLeagueFixture && (content.coverImageURL != nil || content.previewHoldsCover)
+    }
+
+    /// The page opens on a cropped photo (or, for a preview that can't say,
+    /// that photo's band): every cover but an event's poster.
+    private var leadsWithPhoto: Bool {
+        Self.leadsWithCover(content) && content.eventDateLine == nil
     }
 
     private var coverURL: URL? {
@@ -727,34 +805,142 @@ public struct SessionDetailBody: View {
         return content.coverImageURL?.resolvingAsset(against: host.webOrigin)
     }
 
+    private var coverPlaceholderURL: URL? {
+        content.coverPlaceholderURL?.resolvingAsset(against: host.webOrigin)
+    }
+
     /// The day alone: the time row under it says start to end and how long.
     private var dateLine: String? {
         content.startAt.map { content.eventDateLine ?? $0.formatted(Date.FormatStyle(timeZone: content.timeZone ?? .autoupdatingCurrent).weekday(.wide).month(.wide).day()) }
     }
 
-    /// The title, large, and when under it — the web's hero text, for a
-    /// session with no photo to set it over.
+    /// The title, large, and when under it — the web's hero text: on its
+    /// own at the top of a page with no photo, under the photo otherwise.
+    /// A preview that doesn't know them yet (a link that carried only the
+    /// id) holds their lines at their real sizes.
     private var heading: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-            Text(content.title)
-                .font(SessionsTypography.heroTitle)
-                .foregroundStyle(.primary)
-                .accessibilityAddTraits(.isHeader)
-            if let startAt = content.startAt {
-                Text(content.eventDateLine ?? startAt.formatted(Date.FormatStyle(timeZone: content.timeZone ?? .autoupdatingCurrent).weekday(.wide).month(.wide).day()))
-                    .font(SessionsTypography.rowSubtitle)
-                    .foregroundStyle(Color.sessionsSubduedText)
+            if let business {
+                // The business's mark, riding over the photo's foot as on
+                // its home page's profile header; above the title without
+                // one. It lifts off on its own as it nears the bar: the
+                // bar only takes over once the title itself has gone.
+                Avatar(
+                    name: business.name,
+                    url: business.iconURL,
+                    thumbHash: business.iconThumbHash,
+                    size: Self.markSize,
+                    rounded: true,
+                    brandFill: true
+                )
+                .padding(3)
+                .background(brand.surfaceSecondaryBackground, in: RoundedRectangle(cornerRadius: brand.radii.nested.md + 3, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: Self.headingFadeSpan)
+                .padding(.top, leadsWithPhoto ? -(Self.markSize / 2 + 3 + SessionsSpacing.lg) : 0)
+                .padding(.bottom, SessionsSpacing.xs)
+                .accessibilityLabel(business.name)
+            }
+            titleBlock
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The title, and the day and who leads it under it: what the bar's
+    /// pill (or a card's header) says in small once it has scrolled away.
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            if content.title.isEmpty, content.isPreview {
+                SkeletonText(characters: 16, font: SessionsTypography.heroTitle)
+            } else {
+                Text(content.title)
+                    .font(SessionsTypography.heroTitle)
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            // The day, and who leads it beside it — one line where it fits.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: SessionsSpacing.md) {
+                    dateText(wraps: false)
+                    staffChip
+                }
+                VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                    dateText(wraps: true)
+                    staffChip
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(HeadingVisibility(barBottom: coverTopInset, onChange: onHeadingVisibilityChange))
+        // Under a photo that runs up under the bar, the words lift off as
+        // they near it (the fade alone under Reduce Motion), and the bar
+        // takes the title once the title is half under it — measured on
+        // the title itself, not the mark above it, so the bar never names
+        // the session while its title is still in plain view.
+        .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: Self.headingFadeSpan)
+        .opacity(headingHandedOff && headingBarBottom > 0 ? 0 : 1)
+        .animation(.easeOut(duration: 0.18), value: headingHandedOff)
+        .modifier(HeadingVisibility(barBottom: headingBarBottom) { visible in
+            headingHandedOff = !visible
+            onHeadingVisibilityChange?(visible)
+        })
     }
 
-    /// Whether the heading is on screen. A cover that runs up under the bar
-    /// takes the page under it too, and the scroll view counts that strip as
-    /// visible: a short booked page could then never scroll its heading
-    /// "away", leaving it under the back button with no title in the bar. So
-    /// there the heading counts only while a fifth of it is below the bar.
+    /// The business mark's size in the heading.
+    static let markSize: CGFloat = 52
+    /// How far the heading climbs while it fades under the bar: short, so
+    /// it has gone by the time the bar's pill names the session.
+    static let headingFadeSpan: CGFloat = 56
+
+    /// The day and the start time ("Thursday, December 10 · 7:00 PM"), so
+    /// the hour is in view beside Book however tall the photo; a one-off's
+    /// own date line as it is.
+    private var dateLineText: String? {
+        guard let startAt = content.startAt else { return nil }
+        if let line = content.eventDateLine { return line }
+        let zone = content.timeZone ?? .autoupdatingCurrent
+        let day = startAt.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).month(.wide).day())
+        let time = startAt.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
+        return "\(day) · \(time)"
+    }
+
+    @ViewBuilder
+    private func dateText(wraps: Bool) -> some View {
+        if let line = dateLineText {
+            Text(line)
+                .font(SessionsTypography.rowSubtitle)
+                .foregroundStyle(Color.sessionsSubduedText)
+                // Beside the chip it keeps one line (the stack takes over
+                // when it doesn't fit); stacked, it wraps at large sizes.
+                .fixedSize(horizontal: !wraps, vertical: wraps)
+        } else if content.isPreview {
+            SkeletonText(characters: 22, font: SessionsTypography.rowSubtitle)
+        }
+    }
+
+    /// Who leads it, as one small chip beside the day: their faces and
+    /// names. One opens their profile; several, a sheet of them all. A
+    /// preview whose row didn't say holds its place.
+    @ViewBuilder
+    private var staffChip: some View {
+        if !content.instructors.isEmpty {
+            SessionStaffCompactChip(instructors: content.instructors) {
+                if content.instructors.count == 1, let only = content.instructors.first {
+                    onOpenInstructor(only)
+                } else {
+                    showsStaff = true
+                }
+            }
+            .disabled(content.isPreview && content.instructors.isEmpty)
+        } else if content.isPreview, !content.previewKnowsDetails {
+            SessionStaffCompactChip.placeholder
+        }
+    }
+
+    /// Whether the heading is on screen. Under a cover that runs up under
+    /// the bar, the scroll view counts the strip behind the bar as visible:
+    /// there the heading counts as gone once it is half faded under the bar
+    /// (``coverWordsFadeProgress``), so the bar's title takes over just as
+    /// the words leave — the business home's handoff.
     private struct HeadingVisibility: ViewModifier {
         let barBottom: CGFloat
         let onChange: ((Bool) -> Void)?
@@ -762,8 +948,7 @@ public struct SessionDetailBody: View {
         func body(content: Content) -> some View {
             if barBottom > 0 {
                 content.onGeometryChange(for: Bool.self) { proxy in
-                    let frame = proxy.frame(in: .scrollView)
-                    return frame.maxY - frame.height * 0.2 > barBottom
+                    coverWordsFadeProgress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom, span: SessionDetailBody.headingFadeSpan) < 0.5
                 } action: { visible in
                     onChange?(visible)
                 }
@@ -858,9 +1043,8 @@ public struct SessionDetailBody: View {
         return facts
     }
 
-    /// A booking's own next steps under More, before more of the class: Get
-    /// more tickets on a ticketed order that can still grow, then Book more
-    /// at the business — the web booked page's cards.
+    /// A booking's own next step, before More: Get more tickets on a
+    /// ticketed order that can still grow — the web booked page's card.
     private var bookingMore: [SessionFact] {
         guard let booking, booking.status == .confirmed, !content.isPreview else { return [] }
         var facts: [SessionFact] = []
@@ -875,21 +1059,8 @@ public struct SessionDetailBody: View {
                 action: { management.openUpdate(addingGuest: true) }
             ))
         }
-        if let bookMore {
-            facts.append(SessionFact(
-                id: "book-more",
-                systemImage: "calendar.badge.plus",
-                title: Text(String(format: L10n.string("sessionDetail.bookMoreAt %@"), bookMore.businessName)),
-                subtitle: Self.bookMoreSubtitle(saysTickets: bookMore.saysTickets),
-                action: bookMore.action
-            ))
-        }
+        // More from the business is in the More group, with the rest.
         return facts
-    }
-
-    /// Under "Book more at <business>": a performance's schedule is shows.
-    static func bookMoreSubtitle(saysTickets: Bool) -> String {
-        L10n.string(saysTickets ? "sessionDetail.bookMoreAtSubtitleShows" : "sessionDetail.bookMoreAtSubtitle")
     }
 
     /// Under "Get more tickets": a seat map's order adds seats, a
@@ -906,11 +1077,6 @@ public struct SessionDetailBody: View {
         return "\(day) · \(from) – \(end.formatted(date: .omitted, time: .shortened))"
     }
 
-    /// The instructors, each a chip opening their profile — where the heart
-    /// to favourite them is.
-    private var instructors: some View {
-        SessionStaffChips(instructors: content.instructors, onOpen: onOpenInstructor)
-    }
 }
 
 /// Where to go from this one date, as a group of its own after what this
@@ -924,6 +1090,10 @@ private struct SessionMoreSection: View {
     var leading: [SessionFact] = []
     /// "More", over a booking's group.
     var label: String? = nil
+    /// The business, whose mark leads its rows (the class's dates, its own).
+    var business: BookingRowCard.Business? = nil
+    /// More from the business: its schedule.
+    var bookMore: SessionDetailBody.BookMore? = nil
     let onOpenAllDates: (() -> Void)?
     let onOpenInstructor: (SessionDetailContent.Instructor) -> Void
 
@@ -959,7 +1129,8 @@ private struct SessionMoreSection: View {
                 title: Text(title(link)),
                 action: { open(link) },
                 accessibilityLabel: accessibilityTitle(link),
-                isWorking: finding
+                isWorking: finding,
+                leading: businessMark
             ))
         }
         for instructor in instructors {
@@ -969,11 +1140,32 @@ private struct SessionMoreSection: View {
                 title: Text(String(format: L10n.string("sessionDetail.moreFrom %@"), instructor.name)),
                 action: { onOpenInstructor(instructor) },
                 leading: AnyView(
-                    Avatar(name: instructor.name, url: instructor.photoURL, thumbHash: instructor.photoThumbHash, size: 28)
+                    Avatar(name: instructor.name, url: instructor.photoURL, thumbHash: instructor.photoThumbHash, size: Self.faceSize)
                 )
             ))
         }
+        if let bookMore {
+            facts.append(SessionFact(
+                id: "book-more",
+                systemImage: "calendar.badge.plus",
+                title: Text(String(format: L10n.string("sessionDetail.moreFromBusiness %@"), bookMore.businessName)),
+                action: bookMore.action,
+                leading: businessMark
+            ))
+        }
         return facts
+    }
+
+    /// Every row's face, one size: an instructor's photo, the business's mark.
+    static let faceSize: CGFloat = 28
+
+    /// The business's mark, for its rows; nil keeps the row's symbol.
+    private var businessMark: AnyView? {
+        business.map { business in
+            AnyView(
+                Avatar(name: business.name, url: business.iconURL, thumbHash: business.iconThumbHash, size: Self.faceSize, rounded: true, brandFill: true)
+            )
+        }
     }
 
     private func title(_ link: SessionDetailContent.DatesLink) -> String {
@@ -1040,81 +1232,37 @@ private struct SessionFactGroup<Content: View>: View {
     }
 }
 
-/// An instructor chip's place, while a preview doesn't know who teaches.
-private struct InstructorChipPlaceholder: View {
-    var body: some View {
-        HStack(spacing: SessionsSpacing.md) {
-            SkeletonView(cornerRadius: \.round)
-                .frame(width: sessionDetailLeadingColumn, height: sessionDetailLeadingColumn)
-            VStack(alignment: .leading, spacing: 2) {
-                SkeletonText(characters: 14, font: SessionsTypography.rowTitle)
-                SkeletonText(characters: 10, font: SessionsTypography.rowSubtitle)
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// The body's shape while the session loads: the date line, the price, the
-/// availability tag, an instructor row, the map and About.
-public struct SessionDetailBodySkeleton: View {
-    let showsHeading: Bool
-
-    public init(showsHeading: Bool) {
-        self.showsHeading = showsHeading
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
-            if showsHeading {
-                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                    SkeletonText(characters: 16, font: SessionsTypography.heroTitle)
-                    SkeletonText(characters: 26, font: SessionsTypography.rowSubtitle)
-                }
-            }
-            SkeletonText(characters: 10, font: SessionsTypography.caption)
-            InstructorChipPlaceholder()
-            SkeletonText(characters: 40, font: SessionsTypography.rowSubtitle, lines: 4)
-            SessionFactList(facts: [
-                SessionFact(id: "price", systemImage: "banknote", title: Text(verbatim: "$00.00"), isPlaceholder: true),
-                SessionFact(id: "duration", systemImage: "clock", title: Text(verbatim: "00 minutes"), isPlaceholder: true),
-                SessionFact(id: "place", systemImage: "mappin", title: Text(verbatim: "Placeholder place"), subtitle: "000 Placeholder Street", isPlaceholder: true),
-            ])
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.string("common.loading"))
-    }
-}
-
 /// The activity's photo across the top of its page, edge to edge, as the
 /// web's session sheet leads with it: a 4:3 crop (taller by whatever runs
-/// under the container's bar), its ThumbHash colour while it loads, and the
-/// title and when set over a dark fade at its foot. Without a title it is
-/// the photo alone (the carousel card's header already says them).
+/// under the container's bar) over the photo's ThumbHash and the row's own
+/// smaller copy while it loads. The title and when sit on the page under it.
+/// With no URL (a preview that can't say whether there's a photo) it holds
+/// the photo's band.
 struct SessionPhotoCover: View {
-    let url: URL
+    let url: URL?
+    var placeholderURL: URL? = nil
     let thumbHash: String?
-    let title: String?
-    let dateLine: String?
     var topInset: CGFloat = 0
     /// An event's poster: drawn whole at its own shape, below the status bar
     /// and the bar's buttons, since its printed date and wordmark run to its
     /// top edge. A class's photo keeps the 4:3 crop up under the bar.
     var showsWhole = false
+    /// Grows up from its foot on a pull past the page's top.
+    var stretches = false
+    /// Drifts, softens and dims as the page scrolls away.
+    var drifts = false
 
     @Environment(\.brandTheme) private var brand
 
     var body: some View {
-        if showsWhole {
-            poster
+        if showsWhole, let url {
+            poster(url)
         } else {
             cropped
         }
     }
 
-    private var poster: some View {
+    private func poster(_ url: URL) -> some View {
         AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
             if case .success(let image) = phase {
                 image.resizable().scaledToFit()
@@ -1133,59 +1281,32 @@ struct SessionPhotoCover: View {
         Color.clear
             .aspectRatio(4 / 3, contentMode: .fit)
             .padding(.top, topInset)
-            .overlay {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                    if case .success(let image) = phase {
-                        image.resizable().scaledToFill()
-                    } else {
-                        ThumbHash.averageColor(fromBase64: thumbHash) ?? brand.placeholderFill
-                    }
-                }
-                .accessibilityHidden(true)
+            // Behind, not beside: the photo takes the band's size rather
+            // than widening the page with its own.
+            .background {
+                photo
+                    .coverParallax(drifts)
+                    .coverStretch(stretches)
+                    // Open at the top, so the stretch can grow past it.
+                    .clipShape(CoverClipShape())
             }
-            .clipped()
-            .overlay(alignment: .top) {
-                // The status bar and the bar's buttons stay legible on a bright photo.
-                if topInset > 0 {
-                    LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: topInset + SessionsSpacing.xl)
-                        .accessibilityHidden(true)
-                }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if let title {
-                    // The fade sits under the text only, so the photo above keeps its colour.
-                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                        Text(title)
-                            .font(SessionsTypography.coverTitle)
-                            .lineLimit(3)
-                            .accessibilityAddTraits(.isHeader)
-                        if let dateLine {
-                            Text(dateLine)
-                                .font(SessionsTypography.rowSubtitle)
-                                .opacity(0.88)
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, SessionsSpacing.lg)
-                    .padding(.top, SessionsSpacing.xxl * 2)
-                    .padding(.bottom, SessionsSpacing.lg)
-                    .background {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0),
-                                .init(color: .black.opacity(0.35), location: 0.35),
-                                .init(color: .black.opacity(0.78), location: 1),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .accessibilityHidden(true)
-                    }
-                    .environment(\.colorScheme, .dark)
-                }
-            }
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var photo: some View {
+        if let url {
+            SessionCoverArt(
+                BookingRowCard.Cover(url: url, thumbHash: thumbHash),
+                pointSize: 480,
+                placeholder: placeholderURL.map { BookingRowCard.Cover(url: $0, thumbHash: thumbHash) }
+            )
+        } else {
+            // Whether there's a photo is the session's to say: its band,
+            // in the page's placeholder ink.
+            Rectangle()
+                .fill(brand.placeholderFill)
+                .skeletonShimmer()
+        }
     }
 }

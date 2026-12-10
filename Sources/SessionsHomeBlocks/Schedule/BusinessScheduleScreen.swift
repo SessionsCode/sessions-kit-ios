@@ -384,6 +384,8 @@ struct ScheduleDayList: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    // Where the session's page zooms out of, when the list zooms.
+                    .sessionZoomSource(row.id.rawValue)
                     // A stable id, so a refresh can bring this row back into view.
                     .id(row.id)
                     .task { await onReachRow(row) }

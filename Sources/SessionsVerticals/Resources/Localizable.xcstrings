@@ -19552,6 +19552,30 @@
         }
       }
     },
+    "sessionDetail.moreFromBusiness %@": {
+      "comment": "Session page, More group: the business's own schedule; %@ is the business's name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More from %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aussi chez %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más en %@"
+          }
+        }
+      }
+    },
     "payment.heading": {
       "comment": "Heading over how a checkout is paid, above Pay — the web's Payment section.",
       "extractionState": "manual",
@@ -20490,30 +20514,6 @@
         }
       }
     },
-    "sessionDetail.bookMoreAtSubtitleShows": {
-      "comment": "Under \"Book more at <business>\" on a performance's booked page, whose schedule is shows, not sessions.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "See what else is on"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voir ce qui est à l’affiche"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver qué más hay en cartelera"
-          }
-        }
-      }
-    },
     "tickets.pdf.download": {
       "extractionState": "manual",
       "localizations": {
@@ -20556,52 +20556,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossible de créer le PDF de vos billets"
-          }
-        }
-      }
-    },
-    "sessionDetail.bookMoreAtSubtitle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "See more sessions"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voir plus de séances"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver más sesiones"
-          }
-        }
-      }
-    },
-    "sessionDetail.bookMoreAt %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Book more at %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réserver plus chez %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reserva más en %@"
           }
         }
       }
@@ -20856,6 +20810,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abre su perfil"
+          }
+        }
+      }
+    },
+    "sessionDetail.staffChip.hintAll": {
+      "comment": "VoiceOver hint on the staff chip of a session led by more than one person: it opens the list of them",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the staff list"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre la liste de l’équipe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre la lista del equipo"
+          }
+        }
+      }
+    },
+    "sessionDetail.staffList.title": {
+      "comment": "Title of the sheet listing everyone who leads a session, opened from its staff chip when there is more than one",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staff"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Équipe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equipo"
           }
         }
       }

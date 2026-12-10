@@ -205,18 +205,32 @@ public struct BookingRowCard: View {
 public struct SessionCoverArt: View {
     private let cover: BookingRowCard.Cover
     private let pointSize: CGFloat
+    private let placeholder: BookingRowCard.Cover?
     @Environment(\.sessionsAssetOrigin) private var origin
 
     /// `pointSize`: the larger side it's drawn at, for the bitmap it fetches.
-    public init(_ cover: BookingRowCard.Cover, pointSize: CGFloat) {
+    /// `placeholder`: a smaller rendition already on screen elsewhere (the
+    /// list row the page opened from), drawn under this one until it loads,
+    /// so a cover never steps back to its ThumbHash on the way up.
+    public init(_ cover: BookingRowCard.Cover, pointSize: CGFloat, placeholder: BookingRowCard.Cover? = nil) {
         self.cover = cover
         self.pointSize = pointSize
+        self.placeholder = placeholder
     }
 
     public var body: some View {
         ZStack {
-            (ThumbHash.averageColor(fromBase64: cover.thumbHash) ?? Color.sessionsSeparator)
+            thumbHash
             #if canImport(UIKit)
+            if let placeholder, placeholder.url != cover.url {
+                RemoteImage(url: placeholder.url.resolvingAsset(against: origin), pointSize: pointSize, anySize: true) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Color.clear
+                    }
+                }
+            }
             RemoteImage(url: resolved, pointSize: pointSize) { phase in
                 // Always a view: RemoteImage starts its load in a `.task` on
                 // what this returns, and a task on an empty view never runs.
@@ -229,6 +243,23 @@ public struct SessionCoverArt: View {
             #endif
         }
         .accessibilityHidden(true)
+    }
+
+    /// The ThumbHash under the photo: at a cover's size the whole blurred
+    /// picture, which a flat colour would read as an empty block; a row's
+    /// thumbnail keeps the average colour.
+    @ViewBuilder
+    private var thumbHash: some View {
+        let hash = cover.thumbHash ?? placeholder?.thumbHash
+        #if canImport(UIKit)
+        if pointSize >= 160, let image = ThumbHash.image(fromBase64: hash) {
+            Image(uiImage: image).resizable().scaledToFill()
+        } else {
+            ThumbHash.averageColor(fromBase64: hash) ?? Color.sessionsSeparator
+        }
+        #else
+        ThumbHash.averageColor(fromBase64: hash) ?? Color.sessionsSeparator
+        #endif
     }
 
     /// The cover's URL made absolute: the server sends asset URLs relative to
