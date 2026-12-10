@@ -211,8 +211,14 @@ extension NextBooking {
 /// Readable after the first unlock, so a Lock Screen widget draws while the
 /// phone is locked.
 public enum NextBookingStore {
-    /// The Sessions apps' shared keychain group — `SessionsKeychainConfig`.
+    /// The Sessions apps' shared keychain group — `SessionsKeychainConfig`,
+    /// which this module can't import: `.dev` in a Debug build, as the
+    /// entitlements' `$(SESSIONS_DEBUG_GROUP_SUFFIX)` is.
+    #if DEBUG
+    static let accessGroup = "G8U72MPU96.website.sessions.shared.dev"
+    #else
     static let accessGroup = "G8U72MPU96.website.sessions.shared"
+    #endif
     static let service = "website.sessions.next-booking"
 
     /// The app the booking belongs to: the app's own bundle id, or the host

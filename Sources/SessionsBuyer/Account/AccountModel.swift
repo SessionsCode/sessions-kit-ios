@@ -140,7 +140,8 @@ final class AccountModel {
     }
 
     private func publishUpcoming(_ payload: Payload) {
-        let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
+        // The app's name without the `.dev` a development build adds.
+        let appName = SessionsAppInfo.current.name
         BookingSurfaces.upcoming(payload.upcoming.compactMap { row in
             guard row.status == "confirmed", let start = row.startAt?.date else { return nil }
             return BookingSurfaces.Upcoming(

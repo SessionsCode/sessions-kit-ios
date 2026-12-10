@@ -223,7 +223,10 @@ public struct SessionsAppInfo: Sendable, Hashable {
     /// Read from the app's own `Info.plist`.
     public static var current: SessionsAppInfo {
         let info = Bundle.main.infoDictionary ?? [:]
-        let name = info["CFBundleDisplayName"] as? String
+        // `SessionsAppName` is the home-screen name without the `.dev` a
+        // development build adds to `CFBundleDisplayName`.
+        let name = info["SessionsAppName"] as? String
+            ?? info["CFBundleDisplayName"] as? String
             ?? info["CFBundleName"] as? String
             ?? ""
         return SessionsAppInfo(
