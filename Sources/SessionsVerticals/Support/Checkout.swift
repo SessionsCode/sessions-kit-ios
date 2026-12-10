@@ -364,16 +364,16 @@ func creditBalance(_ option: BookingCreditOption, units: Int = 1) -> String? {
     guard let remaining = option.creditsRemaining else { return nil }
     let spent = option.credits(for: units)
     return spent > 1
-        ? String(format: L10n.string("booking.credits.uses %lld %lld"), spent, remaining)
-        : String(format: L10n.string("booking.credits %lld"), remaining)
+        ? L10n.string("booking.credits.uses \(spent) \(remaining)")
+        : L10n.string("booking.credits \(remaining)")
 }
 
 func creditLabel(_ option: BookingCreditOption, units: Int = 1) -> String {
     guard let remaining = option.creditsRemaining else { return option.name }
     let spent = option.credits(for: units)
     let balance = spent > 1
-        ? String(format: L10n.string("booking.credits.uses %lld %lld"), spent, remaining)
-        : String(format: L10n.string("booking.credits %lld"), remaining)
+        ? L10n.string("booking.credits.uses \(spent) \(remaining)")
+        : L10n.string("booking.credits \(remaining)")
     return "\(option.name) · \(balance)"
 }
 

@@ -372,10 +372,12 @@ public struct SessionBookingView: View {
                         // The class by name, as the web's bar says it, with
                         // "3 spots" under it when there is more than one. A
                         // show's basket names its bands: "2× Adult, 1× Senior".
+                        // Buying a pass to book with, the pass leads, over
+                        // the class.
                         detail.ticketTypes.isEmpty
-                            ? detail.title
+                            ? model.barTitle ?? detail.title
                             : ticketBandSummary(model.tickets) ?? detail.placeCountLabel(0),
-                        detail: detail.ticketTypes.isEmpty && model.placesCount > 1 ? detail.placeCountLabel(model.placesCount) : nil,
+                        detail: detail.ticketTypes.isEmpty ? model.barDetail : nil,
                         // A class: the amount due the order summary
                         // totals, so the two never disagree. Tickets:
                         // the picker's own list-price total, never
@@ -820,7 +822,7 @@ private struct TicketPicker: View {
         switch note {
         case .soldOut: L10n.string("showtimes.soldOut")
         case .ended: L10n.string("showtimes.salesEnded")
-        case .left(let count): String(format: L10n.string("booking.left %lld"), count)
+        case .left(let count): L10n.string("booking.left \(count)")
         case .max(let count): String(format: L10n.string("showtimes.maxPerOrder %lld"), count)
         }
     }
@@ -1952,35 +1954,34 @@ struct CheckoutPaymentFields: View {
                     cardSelected: chargesCard,
                     cardFormInOptions: true
                 ) {
-                    VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                        // The web's payment option list: a radio, the method as
-                        // the card it is, its name over what it holds. What the
-                        // buyer already holds leads, in the server's order, and
-                        // the card follows, as on the web and Android.
-                        PaymentOptionList(
-                            rows: model.creditOptions.map { option in
-                                    PaymentOptionRow(
-                                        value: PaymentChoice.credit(option.id),
-                                        method: .pass(businessName: model.detail?.businessName ?? option.name, iconURL: model.detail?.businessIconURL, membership: option.kind == .membership),
-                                        primary: option.name,
-                                        secondary: creditBalance(option, units: model.placesCount)
-                                    )
-                                }
-                                + [PaymentOptionRow(value: PaymentChoice.card, method: .card(brand: model.isTestMode ? model.testCard.brand : nil), primary: L10n.string("payment.card"))],
-                            selection: paymentChoice
-                        ) { choice in
+                    // The web's payment option list: one radio list, the
+                    // method as the card it is, its name over what it holds.
+                    // What the buyer already holds leads, in the server's
+                    // order, then buying a pass, then the card — as on the
+                    // web and Android.
+                    PaymentOptionList(rows: paymentRows, selection: paymentChoice) { choice in
+                        switch choice {
+                        case .card:
                             // The card's form inside its row, once chosen.
-                            if choice == .card {
-                                CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
-                                    .id(Self.openedChoice)
+                            CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                                .id(Self.openedChoice)
+                        case .buyPass:
+                            // The passes to choose from, then the card the
+                            // pass is paid with: the web's `BuyPassDetails`.
+                            VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                                BuyPassChoices(model: model)
+                                if chargesCard {
+                                    CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                                }
                             }
-                        }
-                        if !model.buyablePasses.isEmpty {
-                            BuyPassChoices(model: model, selection: paymentChoice)
+                        case .credit:
+                            EmptyView()
                         }
                     }
                 }
-                .disabled(model.phase == .submitting)
+                // Held still while the booking is made: as the buyer saw it,
+                // not faded, just not tappable — only Pay spins.
+                .allowsHitTesting(model.phase != .submitting)
             } else if chargesCard {
                 CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard)
                     .disabled(model.phase == .submitting)
@@ -2069,11 +2070,12 @@ struct CheckoutPaymentFields: View {
 }
 
 /// One way to pay for a session: the card, a pass or membership the buyer
-/// holds, or a pass bought with the booking.
+/// holds, or a pass bought with the booking. Which pass is the carousel's
+/// choice inside that row, so moving it never re-creates the row.
 enum PaymentChoice: Hashable {
     case card
     case credit(ID)
-    case buyPass(ID)
+    case buyPass
 }
 
 extension CheckoutPaymentFields {
@@ -2085,11 +2087,11 @@ extension CheckoutPaymentFields {
         return model.paysByCard && model.subtotal > 0
     }
 
-    /// The model's two selections as the one choice the lists draw.
+    /// The model's two selections as the one choice the list draws.
     var paymentChoice: Binding<PaymentChoice> {
         Binding(
             get: {
-                if let id = model.buyPassId, model.buyingPass != nil { return .buyPass(id) }
+                if model.buyingPass != nil { return .buyPass }
                 if let id = model.creditId { return .credit(id) }
                 return .card
             },
@@ -2100,65 +2102,127 @@ extension CheckoutPaymentFields {
                     model.creditId = nil
                 case .credit(let id):
                     model.creditId = id
-                case .buyPass(let id):
-                    model.buyPassId = id
+                case .buyPass:
+                    model.chooseBuyPass()
                 }
             }
         )
     }
+
+    /// The list's rows: each pass or membership the buyer holds, "Buy a
+    /// pass" while the business sells one that covers the party, then the
+    /// card. "Buy a pass" wears the chosen pass as its small card, the way
+    /// the product checkout draws a pass being bought.
+    var paymentRows: [PaymentOptionRow<PaymentChoice>] {
+        let iconURL = model.detail?.businessIconURL
+        var rows = model.creditOptions.map { option in
+            PaymentOptionRow(
+                value: PaymentChoice.credit(option.id),
+                method: .pass(businessName: model.detail?.businessName ?? option.name, iconURL: iconURL, membership: option.kind == .membership),
+                primary: option.name,
+                secondary: creditBalance(option, units: model.placesCount)
+            )
+        }
+        if let shown = model.buyingPass ?? model.buyablePasses.first {
+            rows.append(PaymentOptionRow(
+                value: .buyPass,
+                method: .pass(
+                    businessName: model.detail?.businessName ?? shown.name,
+                    iconURL: iconURL,
+                    artURL: shown.imageURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+                ),
+                primary: L10n.string("booking.buyPass"),
+                secondary: L10n.string("booking.buyPass.hint")
+            ))
+        }
+        rows.append(PaymentOptionRow(value: .card, method: .card(brand: model.isTestMode ? model.testCard.brand : nil), primary: L10n.string("payment.card")))
+        return rows
+    }
 }
 
-/// "Buy a pass": the passes the session's checkout sells to book it with,
-/// each with what it holds and its price, intro offers badged as on the web.
-/// Picking one makes Pay buy it, then book this session with it.
+/// What "Buy a pass" opens: the passes the session's checkout sells to book
+/// it with, each drawn as the product card the shop and its sheet draw
+/// (``ProductOfferCard``), its price under it, intro offers and the best
+/// value tagged as on the web. Picking one makes Pay buy it, then book this
+/// session with it. The row it opens from already says what it is, so it has
+/// no heading.
 struct BuyPassChoices: View {
     let model: SessionBookingModel
-    @Binding var selection: PaymentChoice
+
+    @Environment(VerticalsHost.self) private var host
+    /// Which edges have cards past them, for the fade that says the row
+    /// scrolls: the trailing one from the start, the leading one once moved.
+    @State private var hidden = ScrollEdges(leading: false, trailing: true)
 
     var body: some View {
         let passes = model.buyablePasses
         let bestValue = BuyablePass.bestValueId(in: passes)
-        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-            Text(L10n.string("booking.buyPass"))
-                .font(SessionsTypography.rowTitle)
-            Text(L10n.string("booking.buyPass.hint"))
-                .font(SessionsTypography.caption)
-                .foregroundStyle(Color.sessionsSubduedText)
-            // A hand of wallet cards to swipe through, as the web's
-            // `PassCardCarousel`: the chosen one ringed, Pay re-pricing as it moves.
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: SessionsSpacing.sm) {
-                    ForEach(passes, id: \.id) { pass in
-                        BuyPassCard(
-                            pass: pass,
-                            timeZone: model.detail?.timeZone ?? .current,
-                            bestValue: pass.id == bestValue,
-                            selected: selection == .buyPass(pass.id)
-                        ) {
-                            selection = .buyPass(pass.id)
-                        }
+        let seller = ProductSeller(
+            name: model.detail?.businessName ?? "",
+            timeZone: model.detail?.timeZone ?? .current,
+            iconURL: model.detail?.businessIconURL
+        )
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: SessionsSpacing.md) {
+                ForEach(passes, id: \.id) { pass in
+                    BuyPassCard(
+                        pass: pass,
+                        seller: seller,
+                        bestValue: pass.id == bestValue,
+                        selected: model.buyPassId == pass.id
+                    ) {
+                        model.buyPassId = pass.id
                     }
                 }
-                .scrollTargetLayout()
-                // Room for the chosen card's ring, which draws outside it.
-                .padding(.vertical, 6)
-                .padding(.horizontal, 4)
             }
-            .scrollTargetBehavior(.viewAligned)
-            .padding(.horizontal, -4)
-            .padding(.top, SessionsSpacing.xs - 6)
+            .scrollTargetLayout()
+            // Room for the chosen card's ring and tick, which draw outside it.
+            .padding(.vertical, 8)
+            .padding(.horizontal, 8)
         }
+        .scrollTargetBehavior(.viewAligned)
+        .onScrollGeometryChange(for: ScrollEdges.self) { geometry in
+            ScrollEdges(
+                leading: geometry.contentOffset.x > 1,
+                trailing: geometry.contentOffset.x + geometry.containerSize.width < geometry.contentSize.width - 1
+            )
+        } action: { _, edges in
+            hidden = edges
+        }
+        // The cards fade out at an edge with more past it — a mask on the
+        // cards themselves, so it reads the same in light and dark and over
+        // the chosen card's ring.
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.black.opacity(hidden.leading ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: Self.fade)
+                Rectangle()
+                LinearGradient(colors: [.black, .black.opacity(hidden.trailing ? 0 : 1)], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: Self.fade)
+            }
+            .animation(.easeOut(duration: 0.2), value: hidden)
+        }
+        .padding(.horizontal, -8)
+        .padding(.vertical, -8)
     }
+
+    /// How far the fade at a scrolling edge reaches.
+    static let fade: CGFloat = 28
 }
 
-/// One pass as a wallet card, in the web's card language (8:5): the pass's
-/// artwork under a scrim when it has one, else the brand's colour washed over
-/// the surface; an "Intro offer" or "Best value" eyebrow; and the name, what
-/// it holds and the price pinned to the foot so prices line up across the row.
+/// Which ends of a horizontal row have content scrolled past them.
+struct ScrollEdges: Equatable {
+    var leading: Bool
+    var trailing: Bool
+}
+
+/// One pass to buy: the product card the shop draws for it, ringed and
+/// ticked once chosen, with its price under it — the tag that sets it apart
+/// ("Intro offer", "Best value") over the price, and what each class comes
+/// to beside it.
 struct BuyPassCard: View {
     let pass: BuyablePass
-    /// The business's zone, which a "Use by" date reads in.
-    let timeZone: TimeZone
+    let seller: ProductSeller
     let bestValue: Bool
     let selected: Bool
     let action: () -> Void
@@ -2167,118 +2231,106 @@ struct BuyPassCard: View {
     @Environment(\.brandTheme) private var brand
     @Environment(\.businessVocabulary) private var vocabulary
 
-    private var art: URL? {
-        pass.imageURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
+    /// The card's width: a pass and a peek of the next.
+    static let width: CGFloat = 208
+
+    private var tag: String? {
+        pass.introOffer ? L10n.string("products.introOffer") : bestValue ? L10n.string("products.bestValue") : nil
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let onArt = art != nil
-        let ink: Color = onArt ? .white : brand.surfacePrimaryText
+        // The card's own corner, so the ring follows it.
+        let radius = min(brand.radii.lg, Self.width / 100 * 6.5)
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    if let tag = pass.introOffer ? L10n.string("products.introOffer") : bestValue ? L10n.string("products.bestValue") : nil {
-                        HStack(spacing: 5) {
-                            Circle().fill(onArt ? Color.white : brand.accentColor).frame(width: 6, height: 6)
-                            Text(tag.uppercased())
-                                .font(.system(size: 10, weight: .bold))
-                                .tracking(0.8)
+            VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                ProductOfferCard(product: pass.offer, seller: seller)
+                    .frame(width: Self.width)
+                    .background {
+                        RoundedRectangle(cornerRadius: radius + 4, style: .continuous)
+                            .strokeBorder(brand.accentColor, lineWidth: 2)
+                            .padding(-4)
+                            .opacity(selected ? 1 : 0)
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        // On the foot's corner, clear of the kind on the
+                        // stub's head.
+                        BuyPassCheckBadge(selected: true)
+                            .offset(x: 8, y: 8)
+                            .opacity(selected ? 1 : 0)
+                            .scaleEffect(selected ? 1 : 0.6)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    // Every card keeps the tag's line, so the prices line
+                    // up across the row.
+                    HStack(spacing: 5) {
+                        Circle().fill(brand.accentColor).frame(width: 6, height: 6)
+                        Text((tag ?? " ").uppercased())
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(0.8)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(brand.accentTextColor)
+                    .opacity(tag == nil ? 0 : 1)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(host.moneyOrFree(pass.effectivePrice))
+                            .font(SessionsTypography.rowTitleStrong)
+                            .monospacedDigit()
+                        if pass.effectivePrice < pass.price {
+                            Text(host.money(pass.price))
+                                .font(SessionsTypography.caption)
+                                .strikethrough()
+                                .foregroundStyle(Color.sessionsSubduedText)
+                        }
+                        if let each = pass.perSessionPrice {
+                            Text(vocabulary.productPerSessionPrice(host.money(each)))
+                                .font(SessionsTypography.caption)
+                                .foregroundStyle(Color.sessionsSubduedText)
                                 .lineLimit(1)
                         }
-                        .foregroundStyle(ink.opacity(0.9))
                     }
-                    Spacer(minLength: 0)
-                    BuyPassCheckBadge(selected: selected)
-                        .opacity(selected ? 1 : 0)
+                    .foregroundStyle(brand.surfacePrimaryText)
                 }
-                Spacer(minLength: SessionsSpacing.xs)
-                Text(pass.name)
-                    .font(SessionsTypography.rowTitle.weight(.semibold))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                // "Unlimited classes · Use within 30 days": an unlimited
-                // pass says so and keeps its time limit, with no
-                // per-session price — the price board's line.
-                let each = pass.perSessionPrice.map { " · " + vocabulary.productPerSessionPrice(host.money($0)) } ?? ""
-                Text(pass.summary(vocabulary, timeZone: timeZone) + each)
-                    .font(SessionsTypography.caption)
-                    .opacity(0.8)
-                    .lineLimit(2)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(host.moneyOrFree(pass.effectivePrice))
-                        .font(.title3.weight(.bold))
-                    if pass.effectivePrice < pass.price {
-                        Text(host.money(pass.price))
-                            .font(SessionsTypography.caption)
-                            .strikethrough()
-                            .opacity(0.7)
-                    }
-                }
-                .padding(.top, 2)
+                .padding(.horizontal, 2)
             }
-            .foregroundStyle(ink)
-            .padding(12)
-            .frame(width: 228, height: 228 * 5 / 8, alignment: .topLeading)
-            .background { face(onArt: onArt) }
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(
-                    selected ? brand.accentColor : ink.opacity(onArt ? 0.18 : 0.14),
-                    lineWidth: selected ? 2 : 1
-                )
-            }
-            .background {
-                if selected {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
-                        .strokeBorder(brand.accentColor, lineWidth: 2)
-                        .padding(-4)
-                }
-            }
-            .opacity(selected ? 1 : 0.86)
-            .contentShape(shape)
+            .frame(width: Self.width, alignment: .leading)
+            .contentShape(Rectangle())
+            .sessionsAnimation(value: selected)
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([tag, pass.name, pass.summary(vocabulary, timeZone: seller.timeZone), host.moneyOrFree(pass.effectivePrice)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
+}
 
-    @ViewBuilder
-    private func face(onArt: Bool) -> some View {
-        if let art {
-            ZStack {
-                (ThumbHash.averageColor(fromBase64: pass.imageThumbHash) ?? brand.accentColor)
-                AsyncImage(url: art) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() }
-                }
-                LinearGradient(
-                    colors: [.black.opacity(0.24), .black.opacity(0.06), .black.opacity(0.62)],
-                    startPoint: .top, endPoint: .bottom
-                )
-            }
-        } else {
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        brand.accentColor.opacity(selected ? 0.36 : 0.22),
-                        brand.accentColor.opacity(selected ? 0.15 : 0.09),
-                        .clear,
-                    ],
-                    startPoint: UnitPoint(x: 0.1, y: 0), endPoint: UnitPoint(x: 0.9, y: 1)
-                )
-                RadialGradient(
-                    colors: [brand.accentColor.opacity(selected ? 0.34 : 0.18), .clear],
-                    center: .topTrailing, startRadius: 0, endRadius: 180
-                )
-            }
-            .background(brand.surfacePrimaryBackground)
-        }
+extension BuyablePass {
+    /// The pass as the shop's product, for its product card.
+    var offer: ProductOffer {
+        ProductOffer(
+            id: id,
+            kind: .pass,
+            name: name,
+            description: nil,
+            imageURL: imageURL,
+            price: price,
+            effectivePrice: effectivePrice,
+            sessionCount: sessionCount,
+            billingCycle: nil,
+            expiresAfter: expiration?.after,
+            sessionsAccumulate: false,
+            soldOut: false,
+            fulfillmentInstructions: nil,
+            purchaseBlocks: [],
+            stripePublishableKey: stripePublishableKey ?? "",
+            expiresAt: expiration?.at?.date,
+            introOffer: introOffer
+        )
     }
 }
 
 /// The selected mark on a "Buy a pass" card, as on the web's pass cards: a
 /// solid accent disc with the on-accent tick when chosen, an empty ring
-/// otherwise, so every card shows where the choice would go.
+/// otherwise.
 private struct BuyPassCheckBadge: View {
     let selected: Bool
 
@@ -2297,6 +2349,7 @@ private struct BuyPassCheckBadge: View {
             }
         }
         .frame(width: 24, height: 24)
+        .overlay(shape.strokeBorder(brand.surfacePrimaryBackground, lineWidth: 2).padding(-2))
         .accessibilityHidden(true)
     }
 }
@@ -2342,10 +2395,9 @@ struct CheckoutPayBar: View {
                     // The class by name, as the web's bar says it, with
                     // "3 spots" under it when there is more than one — or,
                     // buying a pass to book it with, the pass, which is what
-                    // the amount pays for.
-                    model.detail?.title ?? L10n.string("booking.total"),
-                    detail: model.buyingPass.map { "+ \($0.name)" }
-                        ?? (model.placesCount > 1 ? model.detail?.placeCountLabel(model.placesCount) : nil),
+                    // the amount pays for, over the class.
+                    model.barTitle ?? L10n.string("booking.total"),
+                    detail: model.barDetail,
                     value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
                     isPresented: $model.showsOrderSummary,
                     accessibilityHint: L10n.string("booking.orderSummary.hint"),
@@ -2865,7 +2917,7 @@ struct BookingPartyList: View {
             .sessionsCardSurface(padding: 0)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.string("session.party.heading"))
-            if model.canAddPartyGuest {
+            if model.offersPartyGuests {
                 // Quiet, never the accent: the booking's one strong action is
                 // Continue in the bar.
                 Button {
@@ -2882,11 +2934,11 @@ struct BookingPartyList: View {
                             : detail.saysTicketsForPlaces ? "session.party.addTicket" : "session.party.addAnother"))
                             .font(SessionsTypography.rowTitle)
                         Spacer(minLength: 0)
-                        // What one more place costs, as the pass counts it.
+                        // What one more place costs, as the pass counts it,
+                        // ending in the rows' cost column, before their ×.
                         if let cost = onePlaceCost {
-                            Text(cost)
-                                .font(SessionsTypography.rowSubtitle)
-                                .foregroundStyle(Color.sessionsSubduedText)
+                            PlaceCostText(cost)
+                                .padding(.trailing, costEndInset)
                         }
                     }
                     .foregroundStyle(brand.surfacePrimaryText)
@@ -2901,6 +2953,9 @@ struct BookingPartyList: View {
                 )
                 .opacity(model.isHolding ? 0.45 : 1)
                 .disabled(model.isHolding)
+                // Held as it was while the booking is made: not greyed, just
+                // not tappable.
+                .allowsHitTesting(model.canAddPartyGuest)
                 .transition(.sessionsCollapse)
             }
             // Undo, for a few seconds after a guest is taken off: quiet, under the list.
@@ -2929,21 +2984,41 @@ struct BookingPartyList: View {
         // A tick under the thumb as someone joins or leaves the party.
         .sensoryFeedback(.selection, trigger: model.party.guests.count)
         .sessionsAnimation(value: model.party.guests.map(\.id))
-        .sessionsAnimation(value: model.canAddPartyGuest)
+        .sessionsAnimation(value: model.offersPartyGuests)
         .sessionsAnimation(value: model.attendee)
     }
 
     /// Booking only for someone else, the first place is already a guest's.
     private var firstIsGuest: Bool { model.attendee == .guest }
 
-    /// "+1 credit", "+$42.00": one more place, in credits when a pass pays.
+    /// "+1 credit", "+$42.00": one more place, in credits while the pass or
+    /// membership paying — held, or bought with this booking — covers a
+    /// guest too. An unlimited membership adds nothing per place.
     private var onePlaceCost: String? {
-        if let id = model.spendingCreditId, let option = model.creditOptions.first(where: { $0.id == id }) {
-            // An unlimited pass or membership adds nothing per place.
-            guard option.creditsRemaining != nil else { return nil }
-            return "+" + L10n.string("booking.creditCount \(option.creditCost)")
+        switch model.nextPlaceCost {
+        case .credits(let count): "+" + L10n.string("booking.creditCount \(count)")
+        case .money(let cents): "+" + host.money(cents)
+        case .included, nil: nil
         }
-        return detail.price > 0 ? "+" + host.money(detail.price) : nil
+    }
+
+    /// What the party's `place`th place costs, on its row (1 is the
+    /// buyer's own): "1 credit" off the pass paying for it, else the class's
+    /// price — so "Bring a guest"'s "+1 credit" adds to something. Nothing on
+    /// an unlimited membership, or where each ticket type has its own price.
+    private func rowCost(_ place: Int) -> String? {
+        switch model.placeCost(place) {
+        case .credits(let count): L10n.string("booking.creditCount \(count)")
+        case .money(let cents): detail.ticketTypes.isEmpty ? host.money(cents) : nil
+        case .included, nil: nil
+        }
+    }
+
+    /// How far in from a row's trailing edge its cost ends: past the × column
+    /// (and the spot's, on a map), on every row and on "Bring a guest" alike,
+    /// so the costs line up down the list.
+    private var costEndInset: CGFloat {
+        SessionsSpacing.sm + Self.actionColumn + (model.partySeated ? Self.spotColumn + SessionsSpacing.sm : 0)
     }
 
     /// A person's face at the head of their row: the viewer's photo on their
@@ -3022,10 +3097,17 @@ struct BookingPartyList: View {
                 )
                 primaryTitle
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // What this place costs, in the column the guests' end in.
+                if let cost = rowCost(1) {
+                    PlaceCostText(cost)
+                        .transition(.opacity)
+                }
                 if model.partySeated {
                     spot(0)
                         .frame(width: Self.spotColumn)
                 }
+                // The × column, kept so this row's pill and cost sit over the
+                // guests'.
                 Color.clear.frame(width: Self.actionColumn, height: 1)
             }
             .frame(minHeight: 44)
@@ -3044,6 +3126,13 @@ struct BookingPartyList: View {
                 .frame(height: cardFirstLine)
             guestFields(guest)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // What the guest's place costs, level with the card's first line,
+            // under the buyer's own.
+            if let cost = rowCost(index + 2) {
+                PlaceCostText(cost)
+                    .frame(height: cardFirstLine)
+                    .transition(.opacity)
+            }
             if model.partySeated {
                 spot(index + 1)
                     .frame(width: Self.spotColumn, height: cardFirstLine)
@@ -3193,6 +3282,23 @@ struct BookingPartyList: View {
     }
 }
 
+/// What a place costs, at the end of a party row's name or card: "1 credit"
+/// or "$28.00" on a person's row, "+1 credit" or "+$28.00" on "Bring a
+/// guest" — one column, one face.
+struct PlaceCostText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(SessionsTypography.rowSubtitle)
+            .monospacedDigit()
+            .foregroundStyle(Color.sessionsSubduedText)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
 /// What "Your booking" comes to, at its foot when a separate checkout
 /// follows: the same lines and amount due Pay will show, re-priced as
 /// guests join. The web's `SessionLineItems` on the details step.
@@ -3230,10 +3336,15 @@ struct BookingPaymentSummary: View {
             section {
                 if let pass = model.buyingPass {
                     // Buying a pass reads as one order, as on the web: the
-                    // class, which the pass pays for ("Covered"), then the
-                    // pass — named once, as the thing bought.
-                    classLines(amount: { _ in L10n.string("booking.covered") }, subdued: true)
+                    // pass first — it is what the amount pays for — then
+                    // the class it covers, with the credits it takes.
                     passRow(pass)
+                    // One class line counts the whole party's credits; a
+                    // line per ticket type just says it is covered.
+                    let credits = pass.sessionCount == nil || model.tickets.sellsTicketTypes
+                        ? nil : L10n.string("booking.creditCount \(model.buyingPassCreditsUsed)")
+                    let covered = [L10n.string("booking.covered"), credits].compactMap { $0 }.joined(separator: " · ")
+                    classLines(amount: { _ in covered }, subdued: true)
                 } else if let option = spending {
                     classLines(amount: { _ in covered(option) }, subdued: false)
                 } else {
@@ -3408,21 +3519,24 @@ struct BookingPaymentSummary: View {
         }
     }
 
-    /// The pass being bought, with what it holds and its price.
+    /// The pass being bought, with what it holds and its price: the order's
+    /// lead line, drawn as the product checkout's summary draws a pass — its
+    /// small card, its name over what it holds, the price beside it.
     private func passRow(_ pass: BuyablePass) -> some View {
         HStack(alignment: .top, spacing: SessionsSpacing.sm) {
             PassTile(pass: pass, issuer: ProductCardIssuer(name: detail.businessName, iconURL: detail.businessIconURL))
             VStack(alignment: .leading, spacing: 2) {
                 Text(pass.name)
-                    .font(SessionsTypography.rowTitle)
+                    .font(SessionsTypography.rowTitleStrong)
                     .foregroundStyle(brand.surfacePrimaryText)
                 Text(pass.summary(vocabulary, timeZone: detail.timeZone))
                     .font(SessionsTypography.caption)
                     .foregroundStyle(Color.sessionsSubduedText)
             }
             Spacer(minLength: SessionsSpacing.sm)
-            Text(host.moneyOrFree(pass.effectivePrice))
-                .font(SessionsTypography.rowSubtitle)
+            Text(host.moneyOrFree(model.previewTotals?.subtotal ?? pass.effectivePrice))
+                .font(SessionsTypography.rowTitleStrong)
+                .monospacedDigit()
                 .foregroundStyle(brand.surfacePrimaryText)
         }
         .accessibilityElement(children: .combine)

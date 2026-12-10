@@ -158,6 +158,7 @@
       }
     },
     "booking.credits %lld": {
+      "comment": "What a pass or membership has left, on its payment row: \"3 left\".",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -166,15 +167,58 @@
             "value": "%lld left"
           }
         },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Queda %lld"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Quedan %lld"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Quedan %lld"
+                }
+              }
+            }
+          }
+        },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld restant(s)"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld restant"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld restants"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld restants"
+                }
+              }
+            }
           }
         }
       }
     },
     "booking.credits.uses %lld %lld": {
+      "comment": "A pass's payment row when the booking spends more than one credit: \"uses 3 of 10 left\".",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -183,10 +227,72 @@
             "value": "uses %1$lld of %2$lld left"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "usa %1$lld de %#@remaining@"
+          },
+          "substitutions": {
+            "remaining": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg restante"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg restantes"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg restantes"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "utilise %1$lld sur %2$lld restant(s)"
+            "value": "utilise %1$lld sur %#@remaining@"
+          },
+          "substitutions": {
+            "remaining": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg restant"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg restants"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg restants"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -226,6 +332,7 @@
       }
     },
     "booking.left %lld": {
+      "comment": "Places left at a ticket type or time: \"3 left\".",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -234,10 +341,52 @@
             "value": "%lld left"
           }
         },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Queda %lld"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Quedan %lld"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Quedan %lld"
+                }
+              }
+            }
+          }
+        },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld restant(s)"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld restant"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld restants"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld restants"
+                }
+              }
+            }
           }
         }
       }

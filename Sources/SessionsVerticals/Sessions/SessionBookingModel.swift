@@ -759,8 +759,19 @@ public final class SessionBookingModel {
         didSet {
             guard buyPassId != oldValue else { return }
             if buyPassId != nil, creditId != nil { creditId = nil }
+            if let buyPassId { lastBuyPassId = buyPassId }
             schedulePassQuote()
         }
+    }
+    /// The pass last picked to buy, so "Buy a pass" picked again after the
+    /// card comes back to it rather than to the first.
+    @ObservationIgnored private var lastBuyPassId: ID?
+
+    /// "Buy a pass" picked as the way to pay: the pass last picked there while
+    /// it is still offered, else the first — the default the sheet opened on.
+    public func chooseBuyPass() {
+        let passes = buyablePasses
+        buyPassId = passes.first { $0.id == lastBuyPassId }?.id ?? passes.first?.id
     }
     /// A pass order paid for whose fulfilment failed: a retry only completes
     /// it, never charges again.
@@ -1893,7 +1904,15 @@ public final class SessionBookingModel {
     /// Whether "Add a guest" can add one more person — see
     /// `BookingParty.canAdd`.
     public var canAddPartyGuest: Bool {
-        guard let detail, phase == .choosing else { return false }
+        phase == .choosing && offersPartyGuests
+    }
+
+    /// Whether this booking takes guests at all, whatever is happening now:
+    /// what keeps "Who's coming" and its "Bring a guest" on screen while the
+    /// booking is being made (Bring a guest then waits, disabled), rather
+    /// than turning the list into the "Who's attending" picker mid-submit.
+    public var offersPartyGuests: Bool {
+        guard let detail else { return false }
         return BookingParty.canAdd(
             participantsMode: detail.participantsMode,
             sellsTickets: detail.sellsTickets,
@@ -1910,7 +1929,7 @@ public final class SessionBookingModel {
     /// one place.
     public var showsPartyList: Bool {
         guard let detail, !detail.sellsTickets, !joinsWaitlist else { return false }
-        return partySeated || canAddPartyGuest || party.size > 1
+        return partySeated || offersPartyGuests || party.size > 1
     }
 
     /// Every person in the party picks a seat on the map.
@@ -2241,6 +2260,61 @@ public final class SessionBookingModel {
         return pass.creditCost * max(1, placesCount)
     }
 
+    /// What one place costs, as the way it is paid counts it.
+    public enum PlaceCost: Equatable, Sendable {
+        /// Credits off the pass or membership paying — held, or bought with
+        /// this booking.
+        case credits(Int)
+        /// An unlimited membership: nothing more to count.
+        case included
+        /// The class's price, by card.
+        case money(Int)
+    }
+
+    /// What the party's `place`th place costs (1 is the first row's), for
+    /// its row: what it takes off the pass or membership paying — held, or
+    /// bought with this booking — while that covers the party up to it
+    /// (nothing more on an unlimited one), else the class's price, which the
+    /// place is then paid with. Nil for a free class. The web's and
+    /// Android's `placeCost`.
+    public func placeCost(_ place: Int) -> PlaceCost? {
+        guard let detail else { return nil }
+        if let option = creditOptions.first(where: { $0.id == spendingCreditId }), option.covers(units: place) {
+            return option.creditsRemaining == nil ? .included : .credits(option.creditCost)
+        }
+        if spendingCreditId == nil, let pass = buyingPass, pass.covers(units: place) {
+            return pass.sessionCount == nil ? .included : .credits(pass.creditCost)
+        }
+        return detail.price > 0 ? .money(detail.price) : nil
+    }
+
+    /// What the buyer's own place costs, on their row: credits off the pass
+    /// or membership paying for it, held or bought with this booking, else
+    /// the class's price.
+    public var ownPlaceCost: PlaceCost? { placeCost(1) }
+
+    /// What "Bring a guest" adds: one more place on the pass or membership
+    /// paying, held or bought with this booking, while it covers the party
+    /// with them in it — else the class's price, which the guest's place is
+    /// then paid with. Nil for a free class.
+    public var nextPlaceCost: PlaceCost? { placeCost(max(1, placesCount) + 1) }
+
+    /// What the bottom bar's summary leads with: the pass being bought with
+    /// this booking, which is what the amount pays for, as the order summary
+    /// leads with it — else the class by name. Nil before the session loads.
+    public var barTitle: String? {
+        buyingPass?.name ?? detail?.title
+    }
+
+    /// The bar's quiet line under ``barTitle``: "3 spots" when there is more
+    /// than one place — after the class ("Barre · 3 spots") when a pass
+    /// leads the bar.
+    public var barDetail: String? {
+        let places = placesCount > 1 ? detail?.placeCountLabel(placesCount) : nil
+        guard buyingPass != nil else { return places }
+        return [detail?.title, places].compactMap { $0?.nilIfBlank }.joined(separator: " · ").nilIfBlank
+    }
+
     /// Paying by card for the session itself: no credit spent, no pass bought.
     /// The tip, the donation and codes ride only this checkout.
     public var paysByCard: Bool { spendingCreditId == nil && buyingPass == nil }
@@ -2397,9 +2471,11 @@ public final class SessionBookingModel {
         error.field?.last == "ageRuleAccepted"
     }
 
-    func checkoutInput(taxCalculationId: String?, preview: Bool = false) -> CheckoutInput? {
+    /// `credit` books with a credit the sheet doesn't show yet: the one a
+    /// pass bought for this booking just minted.
+    func checkoutInput(taxCalculationId: String?, preview: Bool = false, credit: ID? = nil) -> CheckoutInput? {
         guard detail != nil else { return nil }
-        let creditId = spendingCreditId
+        let creditId = credit ?? spendingCreditId
         // The guests the buyer brings: one item each, with their own seat,
         // paid the same way as the primary place. The server writes the lot
         // as one booking with an admission per person.
@@ -2664,31 +2740,49 @@ public final class SessionBookingModel {
             await joinWaitlist()
             return
         }
-        // A single-use pass bought for this booking is spent by it: its
-        // "None remaining" would be noise, as on the web.
-        var boughtSingleUse = false
+        // Buying a pass: it is bought first, as its own order, and the place
+        // is then booked with the credit it minted. The sheet stays exactly
+        // as the buyer saw it from the tap until the booked page — only Pay
+        // spins — so what the purchase changes (the pass now held, no pass
+        // left to buy) is kept off it while the booking is made.
+        var bought: BoughtPass?
         if let pass = buyingPass {
-            guard canSubmit, await buyPass(pass) else { return }
-            boughtSingleUse = pass.sessionCount == 1
+            guard canSubmit, let result = await buyPass(pass) else { return }
+            bought = result
+        } else {
+            guard canSubmit else { return }
         }
         // Only a quote priced the way this order pays: one for the card is
         // no tax figure for a pass.
-        guard canSubmit, let detail, let input = checkoutInput(taxCalculationId: currentPreview?.taxCalculationId) else { return }
+        guard let detail, let input = checkoutInput(
+            taxCalculationId: bought == nil ? currentPreview?.taxCalculationId : nil,
+            credit: bought?.credit.id
+        ) else {
+            if let bought { await settle(bought) }
+            return
+        }
         phase = .submitting
         error = nil
         let partySize = placesCount
+        // A single-use pass bought for this booking is spent by it: its
+        // "None remaining" would be noise, as on the web.
+        let boughtSingleUse = bought?.singleUse ?? false
+        let credit = bought?.credit ?? creditOptions.first { $0.id == spendingCreditId }
+        // What the card pays for the place itself: nothing past a pass's
+        // own per-ticket fees once one is bought for it.
+        let placeDue = bought == nil ? amountDue : tickets.feeOnEntitlement
         let paymentLine = Self.paymentLine(
-            credit: creditOptions.first { $0.id == spendingCreditId },
+            credit: credit,
             places: partySize,
             singleUse: boughtSingleUse,
-            amountDue: amountDue,
+            amountDue: placeDue,
             money: host.money
         )
         let chipLines = Self.paymentChipLines(
-            credit: creditOptions.first { $0.id == spendingCreditId },
+            credit: credit,
             places: partySize,
             singleUse: boughtSingleUse,
-            amountDue: amountDue,
+            amountDue: placeDue,
             money: host.money
         )
         var refusedForPlaces = false
@@ -2791,6 +2885,26 @@ public final class SessionBookingModel {
         // The challenge token is single use: once a checkout minted with it
         // didn't complete, the next attempt needs a fresh one.
         if phase == .choosing, checksOutAsGuest { guest?.resetChallenge() }
+        // The pass was bought but the booking wasn't made: the pass stays
+        // the buyer's, now picked as the way to pay, so a retry books with it
+        // rather than buying another.
+        if phase == .choosing, let bought { await settle(bought) }
+    }
+
+    /// A pass bought for this booking: the credit it minted, and whether it
+    /// was a single-use pass (which the booking then spends whole).
+    struct BoughtPass {
+        let credit: BookingCreditOption
+        let singleUse: Bool
+    }
+
+    /// Puts the sheet on what a bought pass left it with once the booking
+    /// it was bought for didn't go through: the pass held, picked to pay.
+    private func settle(_ bought: BoughtPass) async {
+        phase = .choosing
+        await load()
+        buyPassId = nil
+        creditId = creditOptions.contains { $0.id == bought.credit.id } ? bought.credit.id : creditOptions.first?.id
     }
 
     /// A guest-only order's places as the "Added" step's rows, in the order
@@ -2878,12 +2992,14 @@ public final class SessionBookingModel {
         return lines
     }
 
-    /// Buys `pass` as its own order — the web's buy-a-pass chain — then puts
-    /// this booking on the credit it minted, read back from the session's
-    /// payment options. False when the pass didn't land; the booking is then
-    /// left alone. A pass bought whose booking then fails stays the buyer's,
-    /// picked as the way to pay, as on the web.
-    private func buyPass(_ pass: BuyablePass) async -> Bool {
+    /// Buys `pass` as its own order — the web's buy-a-pass chain — and reads
+    /// back the credit it minted from the session's payment options, for the
+    /// booking to spend. Nil when the pass didn't land; the booking is then
+    /// left alone. The read-back is kept off the sheet: it still shows the
+    /// pass being bought, Pay spinning, until the booking is made (or, should
+    /// it fail, ``settle(_:)`` puts the pass on it as the way to pay, as on
+    /// the web).
+    private func buyPass(_ pass: BuyablePass) async -> BoughtPass? {
         phase = .submitting
         error = nil
         let before = Set(detail?.creditOptions.map(\.id) ?? [])
@@ -2906,29 +3022,39 @@ public final class SessionBookingModel {
             paidPassPurchase = nil
         case .canceled:
             phase = .choosing
-            return false
+            return nil
         case .paidButIncomplete(let purchase, let message):
             paidPassPurchase = purchase
             error = message
             phase = .choosing
-            return false
+            return nil
         case .failed(let message):
             error = message
             phase = .choosing
-            return false
+            return nil
         }
-        // The pass is the buyer's now: read it back as a credit to spend.
-        await load()
-        let bought = creditOptions.first { $0.productId == pass.id && !before.contains($0.id) }
-            ?? creditOptions.first { $0.productId == pass.id }
-        buyPassId = nil
-        phase = .choosing
-        guard let bought else {
+        // The pass is the buyer's now: read it back as a credit to spend —
+        // without putting the answer on the sheet, which would redraw it
+        // around the pass now held while the booking is still being made.
+        let fresh = try? await fetch(SessionBookingQuery(variables: .init(
+            id: sessionId,
+            spotHolderKey: holderKey,
+            forGuest: attendee == .guest
+        )))
+        let options = fresh?.session
+            .flatMap { BookableSession(data: $0, me: fresh?.me, botChallengeSiteKey: fresh?.services?.botChallenge.siteKey) }
+            .map { BookingCreditOption.offered($0.creditOptions, units: max(1, placesCount), startsAt: $0.startAt) } ?? []
+        guard let credit = options.first(where: { $0.productId == pass.id && !before.contains($0.id) })
+            ?? options.first(where: { $0.productId == pass.id }) else {
+            // Bought, but not to be found to book with: say so over the
+            // sheet as it now is, the pass held.
+            await load()
+            buyPassId = nil
+            phase = .choosing
             error = L10n.string("booking.buyPass.bookWithIt")
-            return false
+            return nil
         }
-        creditId = bought.id
-        return true
+        return BoughtPass(credit: credit, singleUse: pass.sessionCount == 1)
     }
 
     /// How long to wait before asking again for a pass quote that failed, one

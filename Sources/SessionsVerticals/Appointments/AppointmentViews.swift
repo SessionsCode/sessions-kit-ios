@@ -419,7 +419,7 @@ private struct DaySlotPicker: View {
                                     .font(SessionsTypography.rowTitleStrong.monospacedDigit())
                                 if let remaining = slot.spotsRemaining, let capacity = slot.capacity, remaining < capacity,
                                    RemainingCount.isShown(remaining, capacity: capacity) {
-                                    Text(String(format: L10n.string("booking.left %lld"), remaining))
+                                    Text(L10n.string("booking.left \(remaining)"))
                                         .font(SessionsTypography.caption)
                                 }
                             }
