@@ -29,7 +29,10 @@ struct HeroBlockView: View {
     /// The business's nav, where the host has one: the profile header's name
     /// opens it, as the bar's pill does once the header has scrolled away.
     @Environment(\.businessNav) private var businessNav
-    @State private var navMenuOpen = false
+    /// The page's nav menu, which the name opens (`businessNavTitle` hosts it).
+    @Environment(\.businessNavMenuState) private var navMenu
+    /// Where the name is on screen, for the menu to grow out of.
+    @State private var nameFrame: CGRect = .zero
     /// How far the hero runs up under the navigation bar: the top safe-area
     /// inset where it is the page's first block, else 0.
     @State private var topInset: CGFloat = 0
@@ -75,6 +78,8 @@ struct HeroBlockView: View {
         }
     }
 
+    /// `HeroContentScrollFade.nameTop` measures from it: keep
+    /// the two in step.
     static let profileMarkSize: CGFloat = 76
 
     /// The profile header's photo: a wide band under the bars (a shorter
@@ -92,10 +97,11 @@ struct HeroBlockView: View {
             // Under Reduce Motion the words still fade (a fade isn't motion),
             // so they never sit at full strength behind the bar's pill.
             .modifier(HeroContentScrollFade(enabled: identity != nil, fadeOnly: reduceMotion, barBottom: barBottom))
-            // The bar's pill names the page once the words are half gone
-            // under it — measured as the fade is, so one hands to the other.
+            // The bar's pill names the page once the business's name has
+            // slid under the bar — not before, so the bar is never empty
+            // while the name is still on screen below it.
             .onGeometryChange(for: Bool.self) { [barBottom] proxy in
-                HeroContentScrollFade.progress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom) >= 0.5
+                HeroContentScrollFade.nameUnderBar(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom)
             } action: { underBar in
                 guard let collapsed = identity?.collapsed, collapsed.wrappedValue != underBar else { return }
                 collapsed.wrappedValue = underBar
@@ -369,9 +375,11 @@ struct HeroBlockView: View {
     /// before the bar's pill has appeared (Go has no tabs for them).
     @ViewBuilder
     private var headerName: some View {
-        if let businessNav {
+        if businessNav != nil, let navMenu {
             Button {
-                navMenuOpen = true
+                // The name is right above the menu, so the menu skips its
+                // own business row.
+                navMenu.toggle(from: nameFrame, current: .home, showsBusiness: false)
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs + 2) {
                     nameText
@@ -384,7 +392,7 @@ struct HeroBlockView: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
             .accessibilityHint(L10n.string("businessNav.hint"))
-            .businessNavMenu(businessNav, current: .home, isPresented: $navMenuOpen)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { nameFrame = $0 }
         } else {
             nameText
                 .accessibilityAddTraits(.isHeader)
@@ -544,12 +552,13 @@ private struct HeroBackdropParallax: ViewModifier {
     }
 }
 
-/// The cover's words lift away ahead of the photo: they fade, soften and
-/// sink a touch as they near the bar, gone by the time their top reaches
-/// it, so nothing reads half-hidden behind the glass.
+/// The header's words scroll with the page, solid, until they reach the
+/// bar; then they fade (and soften a touch) as they pass under it, gone as
+/// their foot goes under — so they never read half-hidden behind the glass,
+/// and never vanish early, leaving the top of the page empty.
 private struct HeroContentScrollFade: ViewModifier {
     let enabled: Bool
-    /// Reduce Motion: the fade alone, without the blur, shrink and sink.
+    /// Reduce Motion: the fade alone, without the blur.
     let fadeOnly: Bool
     /// The navigation bar's foot, in the scroll view's space.
     let barBottom: CGFloat
@@ -558,26 +567,33 @@ private struct HeroContentScrollFade: ViewModifier {
         if enabled {
             content.visualEffect { [barBottom, fadeOnly] content, proxy in
                 let progress = Self.progress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom)
-                let motion = fadeOnly ? 0 : progress
+                // Eased: the part still below the bar stays readable while
+                // the top goes under.
+                let fade = progress * progress
                 return content
-                    .opacity(1 - progress)
-                    .blur(radius: motion * 6)
-                    .scaleEffect(1 - motion * 0.04, anchor: .bottom)
-                    .offset(y: motion * 24)
+                    .opacity(1 - fade)
+                    .blur(radius: fadeOnly ? 0 : fade * 4)
             }
         } else {
             content
         }
     }
 
-    /// 0 while the words' top sits clear of the bar (at rest it is at least
-    /// the hero's 24 pt padding below it); 1 once it has climbed their own
-    /// height, at most 160 pt.
+    /// How far the words have gone under the bar: 0 until their top reaches
+    /// the bar's foot, 1 once their foot has.
     nonisolated static func progress(_ frame: CGRect, barBottom: CGFloat) -> CGFloat {
-        let start = barBottom + 16
-        let span = min(max(frame.height, 1), 160)
-        return min(max((start - frame.minY) / span, 0), 1)
+        min(max((barBottom - frame.minY) / max(frame.height, 1), 0), 1)
     }
+
+    /// Whether the business's name (under the mark, at the top of the
+    /// words) has started under the bar: the pill comes in as it goes, so
+    /// its reveal is done by the time the name has gone, never after.
+    nonisolated static func nameUnderBar(_ frame: CGRect, barBottom: CGFloat) -> Bool {
+        frame.minY + nameTop < barBottom
+    }
+
+    /// The name's top below the words' top: the mark (76) and its gap.
+    nonisolated private static let nameTop: CGFloat = 76 + 6
 }
 
 /// A rectangle open at the top: clips the cover's sides and foot like

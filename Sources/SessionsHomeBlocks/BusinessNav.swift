@@ -178,10 +178,14 @@ private struct BusinessNavTitle: ViewModifier {
     let barActions: Int
     let namesPageInPill: Bool
     let onReselect: (@MainActor () -> Void)?
-    @State private var menuOpen = false
+    /// The page's nav menu: opened from the bar's pill, or from the profile
+    /// header's name (which reads it from the environment).
+    @State private var menu = BusinessNavMenuState()
     /// The page has scrolled its large title away.
     @State private var scrolled = false
     @State private var pageWidth: CGFloat = 0
+    /// Where the pill is on screen, for the menu to grow out of.
+    @State private var pillFrame: CGRect = .zero
 
     private var cap: CGFloat? {
         guard pageWidth > 0 else { return nil }
@@ -206,6 +210,10 @@ private struct BusinessNavTitle: ViewModifier {
                     }
                 }
                 .modifier(PageTitleInPill(enabled: current != .home, large: !namesPageInPill))
+                .environment(\.businessNavMenuState, menu)
+                .overlay {
+                    BusinessNavDropdownLayer(nav: nav, state: menu)
+                }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         BusinessBrandTitle(
@@ -216,11 +224,12 @@ private struct BusinessNavTitle: ViewModifier {
                             opensMenu: true,
                             subtitle: subtitle
                         ) {
-                            menuOpen = true
+                            // The name is right above the card: no business row.
+                            menu.toggle(from: pillFrame, current: current, showsBusiness: false, onReselect: onReselect)
                         }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pillFrame = $0 }
                         .navBrand(nav.brand)
                         .businessBarTitleReveal(shown)
-                        .businessNavMenu(nav, current: current, isPresented: $menuOpen, onReselect: onReselect)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -230,51 +239,132 @@ private struct BusinessNavTitle: ViewModifier {
     }
 }
 
-public extension View {
-    /// Opens the business's nav menu (``BusinessNav``) from this view while
-    /// `isPresented`: a popover of the business's pages with `current`
-    /// marked. Picking another page opens it; picking `current` again calls
-    /// `onReselect`.
-    func businessNavMenu(
-        _ nav: BusinessNav,
+/// The page's business nav menu: whether it's open, and what opened it.
+/// Kept after it closes, so the card shrinks back into where it came from.
+@MainActor
+@Observable
+final class BusinessNavMenuState {
+    private(set) var isOpen = false
+    /// The view the menu grows out of, in global coordinates.
+    private(set) var anchor: CGRect = .zero
+    private(set) var current: BusinessNavPage = .home
+    /// Head the menu with the business's mark and name (not when the
+    /// business's name itself opened it).
+    private(set) var showsBusiness = true
+    private(set) var onReselect: (@MainActor () -> Void)?
+
+    func toggle(
+        from anchor: CGRect,
         current: BusinessNavPage,
-        isPresented: Binding<Bool>,
+        showsBusiness: Bool,
         onReselect: (@MainActor () -> Void)? = nil
-    ) -> some View {
-        modifier(BusinessNavMenuPresenter(nav: nav, current: current, isPresented: isPresented, onReselect: onReselect))
+    ) {
+        guard !isOpen else { return close() }
+        self.anchor = anchor
+        self.current = current
+        self.showsBusiness = showsBusiness
+        self.onReselect = onReselect
+        isOpen = true
+    }
+
+    func close() {
+        isOpen = false
     }
 }
 
-private struct BusinessNavMenuPresenter: ViewModifier {
+extension EnvironmentValues {
+    /// The page's business nav menu, for a view on the page that opens it
+    /// (the profile header's name).
+    @Entry var businessNavMenuState: BusinessNavMenuState? = nil
+}
+
+/// The business nav menu as a card that grows out of what opened it — the
+/// bar's pill, or the profile header's name — rather than a system popover,
+/// which zooms from wherever the system picks. Drawn over the page, under
+/// the bar's own items; a tap anywhere else closes it.
+private struct BusinessNavDropdownLayer: View {
     @Environment(\.brandTheme) private var brand
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let nav: BusinessNav
-    let current: BusinessNavPage
-    @Binding var isPresented: Bool
-    let onReselect: (@MainActor () -> Void)?
+    let state: BusinessNavMenuState
 
-    private var surface: Color { (nav.brand ?? brand).surfacePrimaryBackground }
+    /// The card's widest, for keeping it on screen.
+    private static let cardWidth: CGFloat = 280
+    private static let gap: CGFloat = SessionsSpacing.sm
 
-    func body(content: Content) -> some View {
-        content.popover(isPresented: $isPresented, arrowEdge: .top) {
-            BusinessNavMenu(nav: nav, current: current) { page in
-                isPresented = false
-                if page == current {
-                    onReselect?()
-                } else {
-                    nav.open(page)
+    var body: some View {
+        GeometryReader { proxy in
+            let origin = proxy.frame(in: .global).origin
+            let x = min(
+                max(SessionsSpacing.sm, state.anchor.minX - origin.x),
+                max(SessionsSpacing.sm, proxy.size.width - Self.cardWidth - SessionsSpacing.sm)
+            )
+            let y = state.anchor.maxY - origin.y + Self.gap
+            ZStack(alignment: .topLeading) {
+                if state.isOpen {
+                    // Anywhere off the card closes it.
+                    Color.black.opacity(0.0001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { state.close() }
+                        .accessibilityHidden(true)
                 }
+                VStack(alignment: .leading, spacing: 0) {
+                    if state.isOpen {
+                        card
+                            .transition(cardTransition)
+                    }
+                }
+                .padding(.leading, x)
+                .padding(.top, y)
             }
-            .navBrand(nav.brand)
-            .presentationCompactAdaptation(.popover)
-            // Near-solid: the menu reads as a surface of its own, not the
-            // page showing through glass.
-            .presentationBackground {
-                ZStack {
-                    Rectangle().fill(.thickMaterial)
-                    surface.opacity(0.85)
-                }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        }
+        .ignoresSafeArea()
+        .animation(
+            reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 0.82),
+            value: state.isOpen
+        )
+    }
+
+    /// Grows out of its top-leading corner, where the name that opened it
+    /// sits, and shrinks back into it.
+    private var cardTransition: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(
+            insertion: .scale(scale: 0.3, anchor: .topLeading)
+                .combined(with: .opacity)
+                .combined(with: .offset(y: -6)),
+            removal: .scale(scale: 0.6, anchor: .topLeading).combined(with: .opacity)
+        )
+    }
+
+    private var card: some View {
+        let theme = nav.brand ?? brand
+        let shape = RoundedRectangle(cornerRadius: BusinessNavMenu.cardRadius(theme.radii), style: .continuous)
+        return BusinessNavMenu(nav: nav, current: state.current, showsBusiness: state.showsBusiness) { page in
+            let reselect = state.onReselect
+            let current = state.current
+            state.close()
+            if page == current {
+                reselect?()
+            } else {
+                nav.open(page)
             }
         }
+        .navBrand(nav.brand)
+        .background {
+            // Near-solid: the menu reads as a surface of its own, not the
+            // page showing through glass.
+            ZStack {
+                shape.fill(.thickMaterial)
+                shape.fill(theme.surfacePrimaryBackground.opacity(0.88))
+            }
+        }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
+        .shadow(color: .black.opacity(0.16), radius: 24, y: 10)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { state.close() }
     }
 }
 
@@ -306,9 +396,20 @@ private struct PageTitleInPill: ViewModifier {
 /// another (the products page) shown indented beneath it, so the menu
 /// doubles as the page's breadcrumb.
 struct BusinessNavMenu: View {
+    /// The rows' inset from the card's edge.
+    static let rowInset: CGFloat = SessionsSpacing.sm
+
+    /// The card's corner: the brand's card corner, at least an iOS menu's
+    /// for a rounded brand; square for a square one. The rows' corner is
+    /// this less `rowInset`, so the two are concentric.
+    static func cardRadius(_ radii: BrandRadii) -> CGFloat {
+        radii.card <= 0 ? 0 : max(radii.card, 22)
+    }
+
     @Environment(\.brandTheme) private var brand
     let nav: BusinessNav
     let current: BusinessNavPage
+    var showsBusiness = true
     let onSelect: @MainActor (BusinessNavPage) -> Void
 
     private var rows: [(page: BusinessNavPage, depth: Int)] {
@@ -321,36 +422,38 @@ struct BusinessNavMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: SessionsSpacing.sm + 2) {
-                Avatar(
-                    name: nav.name,
-                    url: nav.iconURL,
-                    thumbHash: nav.iconThumbHash,
-                    size: 36,
-                    rounded: true,
-                    brandFill: true
-                )
-                .accessibilityHidden(true)
-                Text(nav.name)
-                    .font(SessionsTypography.rowTitleStrong)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, SessionsSpacing.lg)
-            .padding(.top, SessionsSpacing.lg)
-            .padding(.bottom, SessionsSpacing.md)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-
-            Divider()
+            if showsBusiness {
+                HStack(spacing: SessionsSpacing.sm + 2) {
+                    Avatar(
+                        name: nav.name,
+                        url: nav.iconURL,
+                        thumbHash: nav.iconThumbHash,
+                        size: 36,
+                        rounded: true,
+                        brandFill: true
+                    )
+                    .accessibilityHidden(true)
+                    Text(nav.name)
+                        .font(SessionsTypography.rowTitleStrong)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 .padding(.horizontal, SessionsSpacing.lg)
+                .padding(.top, SessionsSpacing.lg)
+                .padding(.bottom, SessionsSpacing.md)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+
+                Divider()
+                    .padding(.horizontal, SessionsSpacing.lg)
+            }
 
             VStack(spacing: 2) {
                 ForEach(rows, id: \.page) { row in
                     rowButton(row.page, depth: row.depth)
                 }
             }
-            .padding(SessionsSpacing.sm)
+            .padding(Self.rowInset)
         }
         // Grows with Dynamic Type rather than clipping its rows.
         .frame(minWidth: 260, idealWidth: 280)
@@ -361,7 +464,11 @@ struct BusinessNavMenu: View {
         let isCurrent = page == current
         // The parent of the page you're on: part of where you are, not it.
         let onTrail = current.parent == page
-        let shape = RoundedRectangle(cornerRadius: brand.radii.nested.sm, style: .continuous)
+        // Concentric with the card: its corner less the rows' inset.
+        let shape = RoundedRectangle(
+            cornerRadius: max(Self.cardRadius(brand.radii) - Self.rowInset, 0),
+            style: .continuous
+        )
         return Button {
             onSelect(page)
         } label: {

@@ -2,7 +2,7 @@ import SwiftUI
 import SessionsDesignSystem
 
 /// The business's icon and name for the top bar of its pages — never a
-/// generic "Home": a glass pill, the way the web's frame header carries the
+/// generic "Home": the mark, name and a menu chevron, the way the web's frame header carries the
 /// same mark and name. Pages take it through
 /// ``SwiftUI/View/businessNavTitle(_:shown:hasBackButton:barActions:namesPageInPill:onReselect:)``,
 /// which places it and makes it open the business's nav (`opensMenu`).
@@ -55,8 +55,8 @@ public struct BusinessBrandTitle: View {
         }
     }
 
-    /// The mark, its gap and the pill's side padding: what the name can't use.
-    private static let chromeWidth: CGFloat = 6 + 28 + SessionsSpacing.sm + SessionsSpacing.md
+    /// The mark and its gap: what the name can't use.
+    private static let chromeWidth: CGFloat = 28 + SessionsSpacing.sm
 
     /// The menu chevron and its gap, when the pill opens the business's nav.
     private var chevronWidth: CGFloat { opensMenu ? 6 + 10 : 0 }
@@ -94,20 +94,18 @@ public struct BusinessBrandTitle: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.leading, 6)
-        .padding(.trailing, SessionsSpacing.md)
+        // No capsule around it: the mark, the name and the menu chevron
+        // read as a control on the bar's own backdrop, and the bar keeps
+        // the room a capsule's padding would take.
         .padding(.vertical, 2)
         .frame(minHeight: 44)
         // A bar item: it stops growing at the largest standard size, and a
         // long press shows it whole, as the system's bar items do.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        // The pill's glass carries the business's own surface, so the name
-        // reads on any photo.
-        .glassEffect(.regular.tint(brand.surfacePrimaryBackground.opacity(0.55)), in: Capsule())
         // A toolbar item is offered only its ideal width when it doesn't ask
         // for more: without this the bar keeps the mark and drops the name.
         .fixedSize(horizontal: true, vertical: false)
-        .contentShape(Capsule())
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityShowsLargeContentViewer {
             Label(subtitle.map { "\(name), \($0)" } ?? name, systemImage: "building.2")
@@ -149,7 +147,8 @@ private struct BusinessBarTitleReveal: ViewModifier {
             .offset(y: shown || reduceMotion ? 0 : 6)
             .allowsHitTesting(shown)
             .accessibilityHidden(!shown)
-            .sessionsAnimation(.spring(response: 0.36, dampingFraction: 0.82), value: shown)
+            // Quick, so it lands as the header's name goes under the bar.
+            .sessionsAnimation(.spring(response: 0.26, dampingFraction: 0.86), value: shown)
     }
 }
 
