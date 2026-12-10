@@ -236,8 +236,15 @@ struct CheckInStub: View {
     }
 
     /// What the code is for, or — with guests' codes too — whose they are.
+    /// A guest's booking leading the codes (booked only for guests) names
+    /// them, not "You".
     private var caption: String {
-        model.hasGuestCodes
+        if let lead = model.guestName {
+            return model.hasGuestCodes
+                ? BookedGuestNames.guestCodesCaption([lead] + model.guestCodes.map(\.namedOrNil))
+                : L10n.string("checkIn.subheadingGuest")
+        }
+        return model.hasGuestCodes
             ? BookedGuestNames.codesCaption(model.guestCodes.map(\.namedOrNil))
             : L10n.string("checkIn.subheading")
     }

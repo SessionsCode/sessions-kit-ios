@@ -189,7 +189,8 @@ enum TicketPdfFile {
 /// "Check-in code": the booking's one code, its spot, and the wallet. The web's
 /// `CheckInQRSheet`. With the viewer's guests booked too, "Check-in codes"
 /// with a switcher at the top — You, then each guest — swapping the code,
-/// whose it is and their spot; it opens on the viewer's own.
+/// whose it is and their spot; it opens on the viewer's own. Booked only for
+/// guests, the first guest's booking leads the switcher in the viewer's place.
 struct CheckInCodeSheet: View {
     let model: BookingManagementModel
 
@@ -207,7 +208,7 @@ struct CheckInCodeSheet: View {
             VStack(spacing: SessionsSpacing.lg) {
                 if model.hasGuestCodes {
                     Picker(L10n.string("checkIn.headingPlural"), selection: $selection) {
-                        Text(L10n.string("checkIn.you")).tag(ID?.none)
+                        Text(model.guestName.map(GuestCheckInCode.shortName) ?? L10n.string("checkIn.you")).tag(ID?.none)
                         ForEach(model.guestCodes) { code in
                             Text(code.shortName).tag(ID?.some(code.bookingId))
                         }
@@ -216,7 +217,7 @@ struct CheckInCodeSheet: View {
                 }
                 // Whose code it is, once there's more than one — or the guest
                 // whose own booking this is.
-                if let name = guest?.name ?? (model.hasGuestCodes ? (model.booking?.bookerName ?? L10n.string("checkIn.you")) : model.guestName) {
+                if let name = guest?.name ?? model.guestName ?? (model.hasGuestCodes ? (model.booking?.bookerName ?? L10n.string("checkIn.you")) : nil) {
                     Text(name)
                         .font(SessionsTypography.rowTitleStrong)
                         .multilineTextAlignment(.center)
@@ -239,7 +240,7 @@ struct CheckInCodeSheet: View {
                     .font(SessionsTypography.rowTitle)
                 }
                 // The wallet pass is the viewer's own booking's.
-                if guest == nil {
+                if guest == nil, model.guestName == nil {
                     AppleWalletButton(url: model.booking?.appleWalletURL)
                 }
             }

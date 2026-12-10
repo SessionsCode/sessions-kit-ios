@@ -2664,7 +2664,7 @@ struct BookingOutcomeView: View {
                             }
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        BookingTimelineStep(systemImage: "checkmark", emphasized: true, continues: !rows.isEmpty) {
+                        BookingTimelineStep(systemImage: "checkmark", emphasized: true, continues: !rows.isEmpty || !guests.isEmpty) {
                             VStack(alignment: .leading, spacing: 2) {
                                 // The title's line is the medallion's height and
                                 // centred on it; the ⋯ keeps its 44pt target
@@ -2693,36 +2693,47 @@ struct BookingOutcomeView: View {
                                     }
                                 }
                                 .frame(minHeight: medallion)
-                                // The party's faces, the viewer first, beside who and where.
-                                HStack(spacing: SessionsSpacing.sm) {
-                                    if !showsMap, let detail { partyFaces(detail) }
-                                    // Who and where, a subdued line under the
-                                    // news, as the session page's steps say it.
-                                    if let party = partyLine {
-                                        Text(party)
-                                            .font(SessionsTypography.rowSubtitle)
-                                            .foregroundStyle(Color.sessionsSubduedText)
+                                // Booked only for guests, who and what paid are
+                                // the "Added" step's rows, under this one.
+                                if guests.isEmpty {
+                                    // The party's faces, the viewer first, beside who and where.
+                                    HStack(spacing: SessionsSpacing.sm) {
+                                        if !showsMap, let detail { partyFaces(detail) }
+                                        // Who and where, a subdued line under the
+                                        // news, as the session page's steps say it.
+                                        if let party = partyLine {
+                                            Text(party)
+                                                .font(SessionsTypography.rowSubtitle)
+                                                .foregroundStyle(Color.sessionsSubduedText)
+                                        }
                                     }
-                                }
-                                // What paid and the code, on the payment card the
-                                // session page's booked step draws: one marker for
-                                // the viewer's own booking and a guest's.
-                                if !model.bookedPaymentChipLines.isEmpty || model.confirmationCode != nil {
-                                    BookedPaymentChip(
-                                        lines: model.bookedPaymentChipLines,
-                                        code: model.confirmationCode,
-                                        receiptLink: model.bookedReceiptLink
-                                    )
-                                    .padding(.top, SessionsSpacing.sm)
-                                    .transition(.opacity)
+                                    // What paid and the code, on the payment card the
+                                    // session page's booked step draws: one marker for
+                                    // the viewer's own booking and a guest's.
+                                    if !model.bookedPaymentChipLines.isEmpty || model.confirmationCode != nil {
+                                        BookedPaymentChip(
+                                            lines: model.bookedPaymentChipLines,
+                                            code: model.confirmationCode,
+                                            receiptLink: model.bookedReceiptLink
+                                        )
+                                        .padding(.top, SessionsSpacing.sm)
+                                        .transition(.opacity)
+                                    }
                                 }
                             }
                         }
+                        // Booked only for others: their places as the session
+                        // page's "Added" step, a row each with its payment card.
+                        if !guests.isEmpty {
+                            BookedGuestsStep(guests: guests, continues: !rows.isEmpty, saysSeats: detail?.saysTicketsForPlaces ?? false)
+                        }
+                        // The check-in step carries the guests' codes when
+                        // the viewer holds none of their own.
                         BookingTimelineView(rows: rows, place: detail.flatMap { detail in
                             detail.locationName.map {
                                 SessionPlace(name: $0, address: detail.locationAddress, latitude: detail.locationLatitude, longitude: detail.locationLongitude)
                             }
-                        })
+                        }, checkInCode: model.bookedGuestCheckIn)
                     }
                     if let detail {
                         about(detail)
@@ -2736,7 +2747,18 @@ struct BookingOutcomeView: View {
         // The cover runs up under the bar and its Done.
         .ignoresSafeArea(.container, edges: .top)
         .sheetFitsContent(fitsSheet)
+        // The guests' code sheet, opened from the check-in step.
+        .bookingManagementSheets(model.bookedGuestCheckIn)
+        // The stub's Spot map: the whole room this sheet already draws.
+        .onChange(of: model.bookedGuestCheckIn?.showsSpotMap == true) { _, shows in
+            guard shows else { return }
+            model.bookedGuestCheckIn?.showsSpotMap = false
+            if showsMap { showsWholeMap = true }
+        }
     }
+
+    /// The places booked only for others, from the checkout's answer.
+    private var guests: [BookedGuest] { model.bookedGuests }
 
     /// The booking has spots on a map: the map card leads.
     private var showsMap: Bool {
@@ -2749,7 +2771,9 @@ struct BookingOutcomeView: View {
         if model.detail?.saysTicketsForPlaces == true {
             return L10n.string("showtimes.booked.title")
         }
-        if model.attendee == .guest, let name = model.guestName.nilIfBlank {
+        // Who it was booked for: the session rereads once booked, and the
+        // options can move on under the confirmation.
+        if (model.bookedAttendee ?? model.attendee) == .guest, let name = model.guestName.nilIfBlank {
             return L10n.format("booking.booked.inTitleForGuest %@", name)
         }
         return L10n.string("booking.booked.inTitle")

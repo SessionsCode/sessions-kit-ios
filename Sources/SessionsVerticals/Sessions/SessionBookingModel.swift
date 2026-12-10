@@ -856,6 +856,13 @@ public final class SessionBookingModel {
     /// The code of the order just placed, from the checkout's answer; the
     /// session's own `myBooking` code once it is read back.
     public private(set) var bookedConfirmationCode: String?
+    /// Booked only for others: each guest's place from the checkout's
+    /// answer — who, which spot, its code, and what paid on the first — for
+    /// the confirmation's "Added" step, as the session page draws it.
+    public private(set) var bookedGuests: [BookedGuest] = []
+    /// The first guest's booking, leading every guest's door code on the
+    /// confirmation's check-in step (the others switch in its code sheet).
+    public private(set) var bookedGuestCheckIn: BookingManagementModel?
     /// The confirmation's code: the checkout's, else the booking's as loaded.
     public var confirmationCode: String? {
         // A guest's booking is an order of its own: never the viewer's code.
@@ -2689,6 +2696,8 @@ public final class SessionBookingModel {
         // The order's confirmation code, from whichever answer carries it.
         var code: String?
         var receipt: String?
+        // The places the order booked, for a guest-only confirmation's rows.
+        var bookings: [SessionPurchaseData.Booking] = []
         let outcome = await CheckoutRunner.run(
             host: host,
             publishableKey: detail.stripePublishableKey,
@@ -2698,12 +2707,14 @@ public final class SessionBookingModel {
             mintPayload: { data in
                 code = data.checkout.purchase?.bookedConfirmationCode ?? code
                 receipt = data.checkout.purchase?.receiptLink ?? receipt
+                bookings = data.checkout.purchase?.bookings ?? bookings
                 return data.checkout
             },
             complete: { CompleteSessionPurchaseMutation(variables: .init(purchase: $0)) },
             completePayload: { data in
                 code = data.completePurchase.purchase?.bookedConfirmationCode ?? code
                 receipt = data.completePurchase.purchase?.receiptLink ?? receipt
+                if let booked = data.completePurchase.purchase?.bookings, !booked.isEmpty { bookings = booked }
                 return data.completePurchase
             },
             // The order holds the places now, for a full payment window; a
@@ -2744,6 +2755,20 @@ public final class SessionBookingModel {
             bookedPaymentChipLines = chipLines
             bookedReceiptLink = receipt
             bookedConfirmationCode = code
+            if attendee == .guest {
+                bookedGuests = Self.bookedGuests(
+                    bookings: bookings,
+                    names: [guestName.nilIfBlank] + party.checkoutGuests.map(\.name),
+                    orderCode: code,
+                    payment: chipLines.isEmpty && receipt == nil
+                        ? nil
+                        : BookingPaymentLine(title: paymentLine ?? "", subtitle: nil, receiptLink: receipt, lines: chipLines)
+                )
+                bookedGuestCheckIn = Self.guestCheckIn(bookedGuests, host: host)
+            } else {
+                bookedGuests = []
+                bookedGuestCheckIn = nil
+            }
             phase = .booked
             // The room this booking was made on, for the session page the
             // sheet closes onto: it draws at once, its read confirming it.
@@ -2766,6 +2791,45 @@ public final class SessionBookingModel {
         // The challenge token is single use: once a checkout minted with it
         // didn't complete, the next attempt needs a fresh one.
         if phase == .choosing, checksOutAsGuest { guest?.resetChallenge() }
+    }
+
+    /// A guest-only order's places as the "Added" step's rows, in the order
+    /// the checkout sent them: the first guest, then the party's. Each holds
+    /// its own booking's code (the order's, on the first, when the booking
+    /// carries none); the one order's payment card sits on the first, so
+    /// what paid is said once. An unnamed guest is "Guest 1", "Guest 2".
+    nonisolated static func bookedGuests(
+        bookings: [SessionPurchaseData.Booking],
+        names: [String?],
+        orderCode: String?,
+        payment: BookingPaymentLine?
+    ) -> [BookedGuest] {
+        var unnamed = 0
+        return bookings.enumerated().map { index, booking in
+            let name = index < names.count ? names[index]?.nilIfBlank : nil
+            if name == nil { unnamed += 1 }
+            return BookedGuest(
+                id: booking.id.rawValue,
+                name: name ?? BookedGuest.unnamedName(unnamed),
+                isNamed: name != nil,
+                spotId: booking.spot?.id.rawValue,
+                spotLabel: booking.spot?.label,
+                payment: index == 0 ? payment : nil,
+                confirmationCode: booking.confirmationCode?.nilIfBlank ?? (index == 0 ? orderCode?.nilIfBlank : nil)
+            )
+        }
+    }
+
+    /// The first guest's booking, carrying the others' codes: the check-in
+    /// step's stub and code sheet, named for the guests rather than "You".
+    static func guestCheckIn(_ guests: [BookedGuest], host: VerticalsHost) -> BookingManagementModel? {
+        guard let first = guests.first else { return nil }
+        let model = BookingManagementModel(host: host, bookingId: first.bookingId)
+        model.guestName = first.name
+        model.guestCodes = guests.dropFirst().map {
+            GuestCheckInCode(bookingId: $0.bookingId, name: $0.name, isNamed: $0.isNamed, spotLabel: $0.spotLabel)
+        }
+        return model
     }
 
     /// The booked confirmation's payment line: the pass or membership and

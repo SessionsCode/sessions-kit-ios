@@ -458,6 +458,8 @@ public struct SessionDetailBody: View {
     /// card's one "Added" step, a row each (or a card of its own when the
     /// viewer holds no place), their faces on the booked map.
     let guests: [BookedGuest]
+    /// A guest's booking changed from its own sheet: the page rereads.
+    let onGuestChanged: @MainActor () -> Void
 
     public struct BookMore {
         let businessName: String
@@ -503,7 +505,8 @@ public struct SessionDetailBody: View {
         onCancel: @escaping () -> Void,
         onOpenAllDates: (() -> Void)? = nil,
         bookMore: BookMore? = nil,
-        guests: [BookedGuest] = []
+        guests: [BookedGuest] = [],
+        onGuestChanged: @escaping @MainActor () -> Void = {}
     ) {
         self.content = content
         self.booking = booking
@@ -520,6 +523,7 @@ public struct SessionDetailBody: View {
         self.onOpenAllDates = onOpenAllDates
         self.bookMore = bookMore
         self.guests = guests
+        self.onGuestChanged = onGuestChanged
     }
 
     public var body: some View {
@@ -613,7 +617,7 @@ public struct SessionDetailBody: View {
                     cancelDetail: booking.cancelDetail
                 )
                 .payment(booking.payment)
-                .guests(booking.status == .confirmed ? guests : [], saysSeats: content.saysTickets)
+                .guests(booking.status == .confirmed ? guests : [], saysSeats: content.saysTickets, onChanged: onGuestChanged)
                 .checkInPlace(content.locationName.map {
                     SessionPlace(name: $0, address: content.locationAddress, latitude: content.latitude, longitude: content.longitude)
                 })
@@ -626,7 +630,7 @@ public struct SessionDetailBody: View {
             // the page says who is coming and opens each receipt.
             if booking?.status != .confirmed, !guests.isEmpty, !content.isPreview {
                 SessionsCard {
-                    BookedGuestsStep(guests: guests, continues: false, saysSeats: content.saysTickets)
+                    BookedGuestsStep(guests: guests, continues: false, saysSeats: content.saysTickets, onChanged: onGuestChanged)
                 }
                 .transition(.sessionsCollapse)
             }

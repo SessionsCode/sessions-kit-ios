@@ -58,6 +58,8 @@ public struct BookingStatusCard: View {
     var guests: [BookedGuest] = []
     /// The guests' places are a show's seats rather than a class's spots.
     var guestsSaySeats = false
+    /// A guest's booking changed from its own sheet: the page rereads.
+    var onGuestChanged: @MainActor () -> Void = {}
 
     public init(
         status: Status,
@@ -220,7 +222,7 @@ public struct BookingStatusCard: View {
             // Each guest's place, as a done step of its own: on the
             // timeline, with its receipt a tap away.
             if !isPreview, !guests.isEmpty {
-                BookedGuestsStep(guests: guests, continues: !shown.isEmpty, saysSeats: guestsSaySeats)
+                BookedGuestsStep(guests: guests, continues: !shown.isEmpty, saysSeats: guestsSaySeats, onChanged: onGuestChanged)
                     .transition(.sessionsCollapse)
             }
             if !shown.isEmpty {
@@ -343,11 +345,13 @@ extension BookingStatusCard {
 }
 
 extension BookingStatusCard {
-    /// The places the viewer booked for others, a step each.
-    func guests(_ guests: [BookedGuest], saysSeats: Bool = false) -> BookingStatusCard {
+    /// The places the viewer booked for others, a step each. `onChanged`
+    /// rereads the page once a guest's booking changed from its own sheet.
+    func guests(_ guests: [BookedGuest], saysSeats: Bool = false, onChanged: @escaping @MainActor () -> Void = {}) -> BookingStatusCard {
         var card = self
         card.guests = guests
         card.guestsSaySeats = saysSeats
+        card.onGuestChanged = onChanged
         return card
     }
 }
@@ -378,23 +382,41 @@ enum BookedGuestNames {
         let who = ([L10n.string("checkIn.you")] + items(names)).formatted(.list(type: .and).locale(locale))
         return "\(who) · \(L10n.string("checkIn.codesCount \(names.count + 1)"))"
     }
+
+    /// The same caption when only guests were booked — the viewer holds no
+    /// code of their own: "Goo Bar and Sam Lee · 2 codes".
+    static func guestCodesCaption(_ names: [String?], locale: Locale = .current) -> String {
+        let who = items(names).formatted(.list(type: .and).locale(locale))
+        return "\(who) · \(L10n.string("checkIn.codesCount \(names.count)"))"
+    }
 }
 
 /// The places the viewer booked for others on a session, as one done step of
 /// the booked timeline: a person-add medallion, "Added: Goo Bar and Sam Lee",
 /// their spots, and a row per guest booking — their face, name and spot —
-/// opening that booking's own door code, with its payment card (code and
-/// receipt) under it, so a guest's booking is never out of reach.
+/// opening that booking's own sheet (``GuestBookingSheet``), with its payment
+/// card (code and receipt) under it, so a guest's booking is never out of
+/// reach. Android's `BookedGuestsStep`, the web's `AddedGuestsStep`.
 struct BookedGuestsStep: View {
     let guests: [BookedGuest]
     /// Draws the rail on past the step, to the steps still to come.
     let continues: Bool
     /// A show's places are seats, a class's spots, as the page says them.
     var saysSeats = false
+    /// A guest's booking changed from its sheet: the page rereads.
+    var onChanged: @MainActor () -> Void = {}
 
     @Environment(VerticalsHost.self) private var host
-    /// The guest booking opened from its row: its door code or tickets.
-    @State private var opened: BookingManagementModel?
+    @Environment(\.brandTheme) private var brand
+    /// The guest booking opened from its row, in its own sheet.
+    @State private var opened: OpenedGuest?
+
+    /// A guest's booking and the model its sheet manages it with.
+    private struct OpenedGuest: Identifiable {
+        let guest: BookedGuest
+        let model: BookingManagementModel
+        var id: String { guest.id }
+    }
 
     var body: some View {
         BookingTimelineStep(systemImage: "person.badge.plus", emphasized: true, continues: continues) {
@@ -427,7 +449,13 @@ struct BookedGuestsStep: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .bookingManagementSheets(opened)
+        .sheet(item: $opened) { opened in
+            NavigationStack {
+                GuestBookingSheet(guest: opened.guest, model: opened.model, saysSeats: saysSeats)
+            }
+            .environment(host)
+            .brandedSheet(brand)
+        }
     }
 
     /// The guest's child booking: face, name, spot and a chevron.
@@ -458,20 +486,15 @@ struct BookedGuestsStep: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityHint(L10n.string("booking.guests.view"))
     }
 
-    /// Opens the guest's own booking at its door code (or tickets), as the
-    /// viewer's own booking opens its.
+    /// Opens the guest's own booking in its sheet: their code, spot,
+    /// payment and what can be changed on it.
     private func open(_ guest: BookedGuest) {
-        let model = opened?.bookingId == guest.bookingId
-            ? opened!
-            : BookingManagementModel(host: host, bookingId: guest.bookingId)
+        let model = BookingManagementModel(host: host, bookingId: guest.bookingId, onChanged: onChanged)
         model.guestName = guest.name
-        opened = model
-        Task {
-            if model.booking == nil { await model.load() }
-            model.sheet = model.doorAction ?? .checkIn
-        }
+        opened = OpenedGuest(guest: guest, model: model)
     }
 }
 

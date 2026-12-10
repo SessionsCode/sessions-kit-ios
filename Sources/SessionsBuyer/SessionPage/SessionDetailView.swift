@@ -451,7 +451,9 @@ public struct SessionDetailView: View {
                         router.showScheduleToday()
                     }
                 },
-                guests: payload.map { bookedGuests($0) } ?? []
+                guests: payload.map { bookedGuests($0) } ?? [],
+                // A guest's booking changed from its sheet: the page rereads.
+                onGuestChanged: { Task { await model?.load() } }
             )
             .padding(.horizontal, SessionsSpacing.lg)
             .padding(.bottom, SessionsSpacing.lg)

@@ -549,7 +549,12 @@ public struct GuestCheckInCode: Sendable, Hashable, Identifiable {
         self.name = name
         self.isNamed = isNamed
         // "Goo" for Goo Bar; an unnamed "Guest 1" stays whole.
-        self.shortName = isNamed ? (name.split(separator: " ").first.map(String.init) ?? name) : name
+        self.shortName = isNamed ? Self.shortName(name) : name
         self.spotLabel = spotLabel
+    }
+
+    /// A name as the switcher says it: "Goo" for Goo Bar.
+    static func shortName(_ name: String) -> String {
+        name.split(separator: " ").first.map(String.init) ?? name
     }
 }
