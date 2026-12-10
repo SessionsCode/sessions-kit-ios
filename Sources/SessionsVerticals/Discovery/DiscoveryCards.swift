@@ -286,22 +286,25 @@ struct DiscoveryActivityRow: View {
 /// next open one) on a fixed-height band with a round "+" to book more; then
 /// the session after it on one quiet line, or the way to the full schedule.
 /// Every card is the same height whatever it holds. Each session opens
-/// itself; anywhere else on the card, the "+" and the schedule band all open
-/// the business's schedule, over its page, as the web card's links do.
+/// itself; the "+", the invitation and the schedule band open the business's
+/// Schedule; anywhere else on the card opens its Home, as the web card's
+/// links do.
 struct DiscoveryFavoriteCard: View {
     let card: DiscoveryModel.FavoriteCard
     let origin: URL
+    let openBusiness: () -> Void
     let openSchedule: () -> Void
     let openSession: (DiscoveryModel.FavoriteCard.Row) -> Void
 
     var body: some View {
-        Content(card: card, origin: origin, openSchedule: openSchedule, openSession: openSession)
+        Content(card: card, origin: origin, openBusiness: openBusiness, openSchedule: openSchedule, openSession: openSession)
             .discoveryBrand(card.business)
     }
 
     private struct Content: View {
         let card: DiscoveryModel.FavoriteCard
         let origin: URL
+        let openBusiness: () -> Void
         let openSchedule: () -> Void
         let openSession: (DiscoveryModel.FavoriteCard.Row) -> Void
 
@@ -330,7 +333,7 @@ struct DiscoveryFavoriteCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 DiscoveryCoverBand(business: card.business, origin: origin)
                 VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                    Button(action: openSchedule) {
+                    Button(action: openBusiness) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(card.business.name)
                                 .font(SessionsTypography.rowTitleStrong)
@@ -365,9 +368,9 @@ struct DiscoveryFavoriteCard: View {
             .clipShape(shape)
             .overlay { shape.stroke(palette.border, lineWidth: 1) }
             .contentShape(shape)
-            // Anywhere off the bands opens the schedule, like the web's
-            // stretched link; the bands' own buttons win their taps.
-            .onTapGesture(perform: openSchedule)
+            // Anywhere off the bands opens the business's Home, like the
+            // web's stretched link; the bands' own buttons win their taps.
+            .onTapGesture(perform: openBusiness)
             .accessibilityElement(children: .contain)
         }
 

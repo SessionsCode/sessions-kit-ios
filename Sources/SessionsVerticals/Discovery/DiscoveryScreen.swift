@@ -4,7 +4,7 @@ import SessionsModels
 
 /// Where a tap on Discover leads; the host app maps it onto its own routes.
 public enum DiscoveryDestination: Hashable, Sendable {
-    /// The business's page (its home is the schedule). `brand` is the card's
+    /// The business's page: a favorite card's own tap. `brand` is the card's
     /// own, so the page opens in the business's colours rather than turning
     /// branded once it loads.
     /// `preview` is what the card knows of the page (its mark and cover),
@@ -12,10 +12,11 @@ public enum DiscoveryDestination: Hashable, Sendable {
     case business(handle: String, name: String, brand: BrandTheme? = nil, preview: BusinessPagePreview? = nil)
     /// A session's detail, over its business.
     case session(id: ID, handle: String, title: String)
-    /// The business's Schedule, over its page: a favorite's "+" and Book.
+    /// The business's Schedule, straight: a favorite's "+", invitation,
+    /// schedule band and Book.
     case schedule(handle: String, name: String, brand: BrandTheme? = nil)
     /// The viewer's account at the business (bookings and passes there),
-    /// over its page: a favorite's Your account.
+    /// straight: a favorite's Your account.
     case account(handle: String, name: String, brand: BrandTheme? = nil)
 }
 
@@ -285,6 +286,7 @@ private struct DiscoveryContent: View {
         return DiscoveryFavoriteCard(
             card: card,
             origin: model.origin,
+            openBusiness: { open(.business(handle: business.handle, name: business.name, brand: business.brandTheme, preview: business.pagePreview)) },
             openSchedule: openSchedule,
             openSession: { row in open(.session(id: row.id, handle: business.handle, title: row.title)) }
         )
@@ -294,12 +296,7 @@ private struct DiscoveryContent: View {
         // favourite comes back with a tap on the heart, so Remove is a
         // reversible switch, drawn neutral, last.
         .contextMenu {
-            // A tap opens the schedule, so the business's own page is here, first, as on Android.
-            Button {
-                open(.business(handle: business.handle, name: business.name, brand: business.brandTheme, preview: business.pagePreview))
-            } label: {
-                Label(L10n.string("favorites.view"), systemImage: "eye")
-            }
+            // A tap opens the business's Home, so the menu leads with booking.
             Button(action: openSchedule) {
                 Label(L10n.string("discover.favoriteBook", table: .discovery), systemImage: "calendar.badge.plus")
             }

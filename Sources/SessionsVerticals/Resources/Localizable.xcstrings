@@ -10551,29 +10551,6 @@
         }
       }
     },
-    "favorites.view": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voir"
-          }
-        }
-      }
-    },
     "favorites.added %@": {
       "extractionState": "manual",
       "localizations": {
