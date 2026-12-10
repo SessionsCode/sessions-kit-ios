@@ -231,6 +231,14 @@ extension BookingSummaryCard where Trailing == EmptyView {
     /// and of Update booking: a show's poster (else the business's mark),
     /// or a class's staff.
     init(detail: BookableSession, posterURL: URL?) {
+        self.init(detail: detail, posterURL: posterURL) { EmptyView() }
+    }
+}
+
+extension BookingSummaryCard {
+    /// The session's card with something trailing it: "Your booking"'s
+    /// chevron back to the session beneath.
+    init(detail: BookableSession, posterURL: URL?, @ViewBuilder trailing: () -> Trailing) {
         let names = detail.staff.map(\.name)
         let with = names.isEmpty ? nil : String(
             format: L10n.string("session.summaryWith %@"),
@@ -253,7 +261,8 @@ extension BookingSummaryCard where Trailing == EmptyView {
                 BookingFace(id: "staff-\(index)", name: person.name, url: person.imageURL)
             },
             posterURL: detail.isPerformance ? posterURL : nil,
-            businessMark: BookingFace(id: "business", name: detail.businessName, url: detail.businessIconURL)
+            businessMark: BookingFace(id: "business", name: detail.businessName, url: detail.businessIconURL),
+            trailing: trailing
         )
     }
 }

@@ -146,6 +146,29 @@ public struct SessionBookingView: View {
         detail.posterURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
     }
 
+    /// What is being booked. Stacked over the session, the card is the way
+    /// back to it: a trailing chevron, and a tap closes this sheet onto the
+    /// session beneath rather than opening it again. Pushed as a page of its
+    /// own, it is only the card.
+    @ViewBuilder
+    private func summaryCard(_ detail: BookableSession) -> some View {
+        let posterURL = detail.isPerformance ? absolutePoster(detail) : nil
+        if let onClose {
+            Button(action: onClose) {
+                BookingSummaryCard(detail: detail, posterURL: posterURL) {
+                    Image(systemName: "chevron.right")
+                        .font(SessionsTypography.caption.weight(.semibold))
+                        .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(L10n.string("session.summaryBack"))
+        } else {
+            BookingSummaryCard(detail: detail, posterURL: posterURL)
+        }
+    }
+
     @ViewBuilder
     private func content(_ model: SessionBookingModel, _ detail: BookableSession) -> some View {
         ScrollViewReader { proxy in
@@ -157,7 +180,7 @@ public struct SessionBookingView: View {
                 VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
                     // A production's poster leads; a class leads with who
                     // runs it, never its photo (the web's `resolveSessionPoster`).
-                    BookingSummaryCard(detail: detail, posterURL: detail.isPerformance ? absolutePoster(detail) : nil)
+                    summaryCard(detail)
                     // "Few left" and "20+" in one row, the photo-ID line
                     // under them both.
                     AdmissionAgeFact(detail.admissionAge) {
@@ -276,20 +299,9 @@ public struct SessionBookingView: View {
                     }
                 }
 
-                if let description = detail.description {
-                    Text(description)
-                        .font(SessionsTypography.rowSubtitle)
-                        .foregroundStyle(Color.sessionsSubduedText)
-                }
-
-                // What a one-night event has no other screen for: its trailer
-                // and who performs, under the description as on the web's sheet.
-                if let trailer = detail.trailer {
-                    TrailerTile(link: trailer, posterURL: absolutePoster(detail))
-                }
-                if let lineup = detail.lineup {
-                    LineupSection(lineup: lineup, origin: host.webOrigin)
-                }
+                // No description, trailer or lineup here: the session
+                // beneath is where they are, and the card above goes back
+                // to it, as the web's booking step does.
             }
             .padding()
             .sessionsAnimation(value: model.placeHold.refusedPlacesLeft)

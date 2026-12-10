@@ -20860,6 +20860,29 @@
         }
       }
     },
+    "session.summaryBack": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to details"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour aux détails"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volver a los detalles"
+          }
+        }
+      }
+    },
     "session.summaryWith %@": {
       "extractionState": "manual",
       "localizations": {
