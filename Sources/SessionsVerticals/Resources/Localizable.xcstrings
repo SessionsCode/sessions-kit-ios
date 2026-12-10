@@ -10746,6 +10746,29 @@
         }
       }
     },
+    "manage.update.moneyRefundExternal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Returned the way you paid"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rendu comme vous avez payé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devuelto como pagaste"
+          }
+        }
+      }
+    },
     "manage.update.moneyRefundPolicy %@": {
       "extractionState": "manual",
       "localizations": {
@@ -22108,6 +22131,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Acciones del pago"
+          }
+        }
+      }
+    },
+    "manage.update.moneyRefundGiftCardCode %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refund to gift card •••• %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reembolso a la tarjeta de regalo •••• %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remboursement sur la carte-cadeau •••• %@"
           }
         }
       }

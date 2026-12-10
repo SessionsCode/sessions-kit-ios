@@ -1008,7 +1008,10 @@ struct UpdateBookingSheet: View {
                         }
                     } else {
                         ForEach(shares, id: \.self) { share in
-                            SessionsSummaryLine(refundLabel(share), value: money(share.amount, booking), art: refundArt(share), tone: .credit)
+                            let amount = money(share.amount, booking)
+                            SessionsSummaryLine(refundLabel(share), value: amount, art: refundArt(share), tone: .credit)
+                                // The card's brand is art on screen, so it is said aloud.
+                                .accessibilityLabel("\(spokenRefundLabel(share)), \(amount)")
                         }
                     }
                     if release.refundAmount == 0 {
@@ -1160,16 +1163,33 @@ struct UpdateBookingSheet: View {
         Money.format(subunits, currencyCode: booking.currency)
     }
 
-    /// "Refund to Visa •••• 4242", "Refund to gift card", or "Refund".
+    /// "Refund to •••• 4242" beside the card's own art (never the brand in
+    /// words), "Refund to gift card •••• ABCD", "Returned the way you paid"
+    /// (money the business took outside Sessions and hands back itself), or
+    /// "Refund".
     private func refundLabel(_ share: SeatReleasePreview.Refund) -> String {
         if let card = share.card, let last4 = card.last4 {
-            let brand = (card.brand ?? "").capitalized
-            return String(format: L10n.string("manage.update.moneyRefundTo %@"), "\(brand) •••• \(last4)".trimmingCharacters(in: .whitespaces))
+            return String(format: L10n.string("manage.update.moneyRefundTo %@"), "•••• \(last4)")
         }
         if share.source == "giftCard" {
+            if let last4 = GiftCardCodeLabel.last4(share.giftCardCode) {
+                return String(format: L10n.string("manage.update.moneyRefundGiftCardCode %@"), last4)
+            }
             return L10n.string("manage.update.moneyRefundGiftCard")
         }
+        if share.source == "external" {
+            return L10n.string("manage.update.moneyRefundExternal")
+        }
         return L10n.string("manage.update.moneyRefund")
+    }
+
+    /// The label as VoiceOver reads it: a card by its brand ("Refund to Visa
+    /// ending in 4242"), since the art says it on screen.
+    private func spokenRefundLabel(_ share: SeatReleasePreview.Refund) -> String {
+        if let card = share.card, let last4 = card.last4 {
+            return String(format: L10n.string("manage.update.moneyRefundTo %@"), PaymentCardLabel.spoken(brand: card.brand, last4: last4))
+        }
+        return refundLabel(share)
     }
 
     private func note(_ text: String) -> some View {
