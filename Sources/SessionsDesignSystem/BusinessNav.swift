@@ -1,47 +1,74 @@
+#if canImport(UIKit)
 import SwiftUI
-import SessionsDesignSystem
 
-/// A page of a business's own nav — the web's business header nav (Home,
-/// Schedule, Account; `useBusinessPublicNavItems`), plus the pages that sit
-/// under one of them (the products page, under Home: the web has no
-/// products tab, since the storefront is the home page's products block, so
-/// here it is only ever a breadcrumb under Home).
-public enum BusinessNavPage: Hashable, Sendable {
-    case home
-    case schedule
-    case account
+/// A page of a business's own nav. The buyer apps' pages are the web's
+/// business header nav (Home, Schedule, Account;
+/// `useBusinessPublicNavItems`), plus the pages that sit under one of them
+/// (the products page, under Home: the web has no products tab, since the
+/// storefront is the home page's products block, so here it is only ever a
+/// breadcrumb under Home). A host with pages of its own (Sessions Business:
+/// Home, Schedule, Customers, Reports, Account) makes its own with
+/// ``init(id:title:systemImage:parentID:)`` and hands them to
+/// ``BusinessNav/pages``.
+///
+/// Two pages are the same page when their `id`s match.
+public struct BusinessNavPage: Hashable, Sendable, Identifiable {
+    public let id: String
+    /// The page's name in the business's nav (the menu's rows).
+    public let title: String
+    /// The row's symbol; filled on the page you're on.
+    public let systemImage: String
+    /// The `id` of the top-level page this one sits under, for a page that
+    /// isn't one.
+    public let parentID: String?
+
+    public init(id: String, title: String, systemImage: String, parentID: String? = nil) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+        self.parentID = parentID
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+    public static var home: Self {
+        Self(id: "home", title: L10n.string("businessNav.home"), systemImage: "house")
+    }
+
+    public static var schedule: Self {
+        Self(id: "schedule", title: L10n.string("businessNav.schedule"), systemImage: "calendar")
+    }
+
+    public static var account: Self {
+        Self(id: "account", title: L10n.string("businessNav.account"), systemImage: "person.crop.circle")
+    }
+
     /// The passes and memberships page, under Home. The nav calls it
     /// "Shop" on every host, whatever the page itself is titled.
-    case shop
-
-    /// The pages the nav lists, in the web's order.
-    public static let topLevel: [BusinessNavPage] = [.home, .schedule, .account]
-
-    /// The top-level page this one sits under, for a page that isn't one.
-    public var parent: BusinessNavPage? {
-        switch self {
-        case .shop: .home
-        case .home, .schedule, .account: nil
-        }
+    public static var shop: Self {
+        Self(id: "shop", title: L10n.string("businessNav.shop"), systemImage: "bag", parentID: "home")
     }
 
-    /// The page's name in the business's nav (the menu's rows).
-    public var title: String {
-        switch self {
-        case .home: L10n.string("businessNav.home")
-        case .schedule: L10n.string("businessNav.schedule")
-        case .account: L10n.string("businessNav.account")
-        case .shop: L10n.string("businessNav.shop")
-        }
-    }
+    /// The buyer apps' pages, in the web's order — what a ``BusinessNav``
+    /// lists unless its host names its own.
+    public static var topLevel: [Self] { [.home, .schedule, .account] }
+}
 
-    var systemImage: String {
-        switch self {
-        case .home: "house"
-        case .schedule: "calendar"
-        case .account: "person.crop.circle"
-        case .shop: "bag"
-        }
+/// One more row at the foot of the business's nav menu, under its pages:
+/// something that leaves the business's pages rather than moving between
+/// them (Sessions Business's "Switch business").
+public struct BusinessNavAction: Identifiable {
+    public let id: String
+    public let title: String
+    public let systemImage: String
+    public let perform: @MainActor () -> Void
+
+    public init(id: String, title: String, systemImage: String, perform: @escaping @MainActor () -> Void) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+        self.perform = perform
     }
 }
 
@@ -62,6 +89,14 @@ public struct BusinessNav {
     /// the host's branded content (Go's business page brands its content,
     /// not the bar).
     public let brand: BrandTheme?
+    /// The top-level pages the menu lists, in order; the buyer apps' by
+    /// default.
+    public let pages: [BusinessNavPage]
+    /// A line under the business's name at the menu's head (Sessions
+    /// Business: the staff member's standing there).
+    public let caption: String?
+    /// Rows under the pages, after a divider; none by default.
+    public let actions: [BusinessNavAction]
     /// The host moves to `page`: switches tab, pops back or pushes it.
     public let open: @MainActor (BusinessNavPage) -> Void
 
@@ -70,12 +105,18 @@ public struct BusinessNav {
         iconURL: URL?,
         iconThumbHash: String? = nil,
         brand: BrandTheme? = nil,
+        pages: [BusinessNavPage] = BusinessNavPage.topLevel,
+        caption: String? = nil,
+        actions: [BusinessNavAction] = [],
         open: @escaping @MainActor (BusinessNavPage) -> Void
     ) {
         self.name = name
         self.iconURL = iconURL
         self.iconThumbHash = iconThumbHash
         self.brand = brand
+        self.pages = pages
+        self.caption = caption
+        self.actions = actions
         self.open = open
     }
 }
@@ -160,7 +201,11 @@ enum BusinessNavBar {
 
     /// The widest the pill may be on a bar `width` wide.
     static func pillCap(width: CGFloat, hasBackButton: Bool, barActions: Int) -> CGFloat {
-        var reserved = 2 * margin
+        // The empty principal item every page under the pill keeps (so the
+        // bar draws no inline title) still takes a slot, with a gap each
+        // side: without it a long name filled the bar to its last point and
+        // the bar folded every item, the pill too, into a "…" menu.
+        var reserved = 2 * margin + 2 * gap + 1
         if hasBackButton { reserved += button + gap }
         if barActions > 0 { reserved += CGFloat(barActions) * button + gap }
         return max(120, width - reserved)
@@ -243,8 +288,8 @@ private struct BusinessNavTitle: ViewModifier {
 /// Kept after it closes, so the card shrinks back into where it came from.
 @MainActor
 @Observable
-final class BusinessNavMenuState {
-    private(set) var isOpen = false
+public final class BusinessNavMenuState {
+    public private(set) var isOpen = false
     /// The view the menu grows out of, in global coordinates.
     private(set) var anchor: CGRect = .zero
     private(set) var current: BusinessNavPage = .home
@@ -253,7 +298,9 @@ final class BusinessNavMenuState {
     private(set) var showsBusiness = true
     private(set) var onReselect: (@MainActor () -> Void)?
 
-    func toggle(
+    public init() {}
+
+    public func toggle(
         from anchor: CGRect,
         current: BusinessNavPage,
         showsBusiness: Bool,
@@ -267,12 +314,12 @@ final class BusinessNavMenuState {
         isOpen = true
     }
 
-    func close() {
+    public func close() {
         isOpen = false
     }
 }
 
-extension EnvironmentValues {
+public extension EnvironmentValues {
     /// The page's business nav menu, for a view on the page that opens it
     /// (the profile header's name).
     @Entry var businessNavMenuState: BusinessNavMenuState? = nil
@@ -341,7 +388,7 @@ private struct BusinessNavDropdownLayer: View {
     private var card: some View {
         let theme = nav.brand ?? brand
         let shape = RoundedRectangle(cornerRadius: BusinessNavMenu.cardRadius(theme.radii), style: .continuous)
-        return BusinessNavMenu(nav: nav, current: state.current, showsBusiness: state.showsBusiness) { page in
+        return BusinessNavMenu(nav: nav, current: state.current, showsBusiness: state.showsBusiness, onSelect: { page in
             let reselect = state.onReselect
             let current = state.current
             state.close()
@@ -350,7 +397,10 @@ private struct BusinessNavDropdownLayer: View {
             } else {
                 nav.open(page)
             }
-        }
+        }, onAction: { action in
+            state.close()
+            action.perform()
+        })
         .navBrand(nav.brand)
         .background {
             // Near-solid: the menu reads as a surface of its own, not the
@@ -411,11 +461,12 @@ struct BusinessNavMenu: View {
     let current: BusinessNavPage
     var showsBusiness = true
     let onSelect: @MainActor (BusinessNavPage) -> Void
+    var onAction: @MainActor (BusinessNavAction) -> Void = { $0.perform() }
 
     private var rows: [(page: BusinessNavPage, depth: Int)] {
-        BusinessNavPage.topLevel.flatMap { page -> [(page: BusinessNavPage, depth: Int)] in
+        nav.pages.flatMap { page -> [(page: BusinessNavPage, depth: Int)] in
             var rows = [(page: page, depth: 0)]
-            if current.parent == page { rows.append((page: current, depth: 1)) }
+            if current.parentID == page.id { rows.append((page: current, depth: 1)) }
             return rows
         }
     }
@@ -433,10 +484,18 @@ struct BusinessNavMenu: View {
                         brandFill: true
                     )
                     .accessibilityHidden(true)
-                    Text(nav.name)
-                        .font(SessionsTypography.rowTitleStrong)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(nav.name)
+                            .font(SessionsTypography.rowTitleStrong)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let caption = nav.caption {
+                            Text(caption)
+                                .font(SessionsTypography.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
                 .padding(.horizontal, SessionsSpacing.lg)
                 .padding(.top, SessionsSpacing.lg)
@@ -454,16 +513,49 @@ struct BusinessNavMenu: View {
                 }
             }
             .padding(Self.rowInset)
+
+            if !nav.actions.isEmpty {
+                Divider()
+                    .padding(.horizontal, SessionsSpacing.lg)
+                VStack(spacing: 2) {
+                    ForEach(nav.actions) { action in
+                        actionButton(action)
+                    }
+                }
+                .padding(Self.rowInset)
+            }
         }
         // Grows with Dynamic Type rather than clipping its rows.
         .frame(minWidth: 260, idealWidth: 280)
         .fixedSize(horizontal: true, vertical: false)
     }
 
+    private func actionButton(_ action: BusinessNavAction) -> some View {
+        Button {
+            onAction(action)
+        } label: {
+            HStack(spacing: SessionsSpacing.md) {
+                Image(systemName: action.systemImage)
+                    .font(.body.weight(.medium))
+                    .frame(minWidth: 24)
+                    .accessibilityHidden(true)
+                Text(action.title)
+                    .font(SessionsTypography.rowTitle)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, SessionsSpacing.md)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func rowButton(_ page: BusinessNavPage, depth: Int) -> some View {
         let isCurrent = page == current
         // The parent of the page you're on: part of where you are, not it.
-        let onTrail = current.parent == page
+        let onTrail = current.parentID == page.id
         // Concentric with the card: its corner less the rows' inset.
         let shape = RoundedRectangle(
             cornerRadius: max(Self.cardRadius(brand.radii) - Self.rowInset, 0),
@@ -511,3 +603,4 @@ struct BusinessNavMenu: View {
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }
+#endif

@@ -530,6 +530,30 @@
         }
       }
     },
+    "account.card.eyebrow": {
+      "comment": "The account card's label above the person: whose account this is",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions account"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compte Sessions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuenta de Sessions"
+          }
+        }
+      }
+    },
     "account.card.signedIn": {
       "extractionState": "manual",
       "localizations": {

@@ -1,5 +1,5 @@
+#if canImport(UIKit)
 import SwiftUI
-import SessionsDesignSystem
 
 /// The business's icon and name for the top bar of its pages — never a
 /// generic "Home": the mark, name and a menu chevron, the way the web's frame header carries the
@@ -237,3 +237,4 @@ private struct BusinessHomeBarBackdrop: ViewModifier {
             }
     }
 }
+#endif

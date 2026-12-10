@@ -15,15 +15,35 @@ public struct BusinessIdentity: Codable, Hashable, Sendable {
     public var name: String
     /// Root-relative or absolute, as the API serves it.
     public var iconURL: URL?
+    /// The mark's ThumbHash, so a first frame draws its colours before the
+    /// image itself has loaded. Nil where it was never kept.
+    public var iconThumbHash: String?
     public var colorScheme: BrandTheme.ColorScheme
     public var tokens: [BrandTheme.Token]
+    /// The accent a staff app (Sessions Business) lays over Sessions' own
+    /// chrome for this business — the web admin's `adminAccent`, for a
+    /// light and a dark window. Nil where it was never seen (the buyer
+    /// apps), and empty for a business with no accent of its own.
+    public var accentLight: [BrandTheme.Token]?
+    public var accentDark: [BrandTheme.Token]?
 
-    public init(handle: String, name: String, iconURL: URL?, brand: BrandTheme) {
+    public init(
+        handle: String,
+        name: String,
+        iconURL: URL?,
+        iconThumbHash: String? = nil,
+        brand: BrandTheme,
+        accentLight: [BrandTheme.Token]? = nil,
+        accentDark: [BrandTheme.Token]? = nil
+    ) {
         self.handle = handle.lowercased()
         self.name = name
         self.iconURL = iconURL
+        self.iconThumbHash = iconThumbHash
         self.colorScheme = brand.colorScheme
         self.tokens = brand.tokenList
+        self.accentLight = accentLight
+        self.accentDark = accentDark
     }
 
     /// The business's brand, made again from its kept tokens.

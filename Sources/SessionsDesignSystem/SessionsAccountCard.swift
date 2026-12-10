@@ -2,7 +2,7 @@ import SwiftUI
 
 // The one "who's signed in" card every app draws — ScoreKeep (iPhone and
 // Mac), Go, white label, Polls and Business. A condensed card on the list's
-// own plain surface: a "Sessions" eyebrow with the round mark, always
+// own plain surface: a "Sessions account" eyebrow with the round mark, always
 // there, then the person — their photo, name and email — and a small round
 // menu that holds the account's actions with Sign out last. Signed out, the
 // same shape asks you to sign in. The Android twin is `SessionsAccountCard`
@@ -212,8 +212,8 @@ public struct SessionsAccountCard<MenuItems: View>: View {
 
     // MARK: Parts
 
-    /// Whose account this is: Sessions, named beside its round mark, the same
-    /// in every state and every app.
+    /// Whose account this is: "Sessions account", beside Sessions' round
+    /// mark, the same in every state and every app.
     private var eyebrow: some View {
         HStack(spacing: SessionsSpacing.xs + 2) {
             switch tone {
@@ -226,12 +226,11 @@ public struct SessionsAccountCard<MenuItems: View>: View {
                     .frame(width: eyebrowMarkSize, height: eyebrowMarkSize)
                     .background(brand.signInControlFill, in: Circle())
             }
-            Text(verbatim: "Sessions")
+            Text(L10n.string("account.card.eyebrow", table: .signIn))
                 .font(SessionsTypography.caption.weight(.semibold))
                 .foregroundStyle(brand.surfacePrimaryTextSubdued)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "Sessions"))
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
