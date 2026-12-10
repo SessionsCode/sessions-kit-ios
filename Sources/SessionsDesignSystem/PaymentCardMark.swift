@@ -10,17 +10,27 @@ import SwiftUI
 /// brand's name.
 public struct PaymentCardMark: View {
     let brand: String?
+    /// The card in its brand's own colours (the web's `tone="brand"`) rather
+    /// than one colour: where the card itself is what's being picked.
+    var colored = false
 
     /// The glyph's height; its width follows the card's 39:25.
     @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 10
 
-    public init(brand: String?) {
+    public init(brand: String?, colored: Bool = false) {
         self.brand = brand
+        self.colored = colored
     }
 
     public var body: some View {
         Group {
-            if let asset = Self.asset(brand) {
+            if colored, let asset = Self.flatAsset(brand) {
+                Image(asset, bundle: .module)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: height * 39 / 25, height: height)
+                    .clipShape(RoundedRectangle(cornerRadius: height * 0.16, style: .continuous))
+            } else if let asset = Self.asset(brand) {
                 Image(asset, bundle: .module)
                     .renderingMode(.template)
                     .resizable()
@@ -48,6 +58,24 @@ public struct PaymentCardMark: View {
         case "maestro": "card-maestro"
         default: nil
         }
+    }
+
+    /// The card in its brand's own colours, for where only an `Image` fits
+    /// — a menu item's icon, kept untinted (`.original`) so a Mastercard
+    /// reads red and amber, not the theme's colour. The generic card symbol
+    /// for a brand without art.
+    public static func image(_ brand: String?) -> Image {
+        if let asset = flatAsset(brand) {
+            Image(asset, bundle: .module).renderingMode(.original)
+        } else {
+            Image(systemName: "creditcard")
+        }
+    }
+
+    /// The brand's full-colour art, edge to edge, for a card tile
+    /// (``SessionsCardBrandTile``); nil when there's no art for it.
+    public nonisolated static func flatAsset(_ brand: String?) -> String? {
+        asset(brand).map { "\($0)-flat" }
     }
 
     /// The network's own name, as VoiceOver reads it: "Visa", "American
@@ -79,15 +107,19 @@ public struct PaymentCardMark: View {
 public struct PaymentCardLabel: View {
     let brand: String?
     let last4: String?
+    var colored = false
 
-    public init(brand: String?, last4: String?) {
+    /// `colored` draws the mark in the brand's own colours, as a picker of
+    /// cards does; otherwise it takes the text's colour.
+    public init(brand: String?, last4: String?, colored: Bool = false) {
         self.brand = brand
         self.last4 = last4
+        self.colored = colored
     }
 
     public var body: some View {
         HStack(alignment: .center, spacing: 4) {
-            PaymentCardMark(brand: brand)
+            PaymentCardMark(brand: brand, colored: colored)
             if let last4, !last4.isEmpty {
                 Text("•••• \(last4)").monospacedDigit()
             } else {

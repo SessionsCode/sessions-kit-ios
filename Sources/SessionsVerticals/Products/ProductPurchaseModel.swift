@@ -457,7 +457,7 @@ public final class ProductPurchaseModel {
             paidPurchase = nil
             completed = CompletedProductPurchase(
                 amount: amountDue,
-                cardBrand: isTestMode && paysByCard ? "visa" : nil,
+                cardBrand: isTestMode && paysByCard ? testCard.brand : nil,
                 cardLast4: isTestMode && paysByCard ? testCard.last4 : nil,
                 confirmationCode: mintedCode,
                 wasGift: isGift

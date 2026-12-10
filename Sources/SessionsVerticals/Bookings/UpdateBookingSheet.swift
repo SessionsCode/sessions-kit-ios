@@ -1153,13 +1153,13 @@ struct UpdateBookingSheet: View {
     /// sheet picks the real one).
     private func dueLine(_ label: String, _ draft: UpdateBookingDraft) -> some View {
         HStack(alignment: .center, spacing: SessionsSpacing.sm) {
-            SessionsCardBrandTile(brand: draft.isTestMode ? "visa" : nil)
+            SessionsCardBrandTile(brand: draft.isTestMode ? draft.testCard.brand : nil)
                 .frame(width: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
                     .font(SessionsTypography.rowTitleStrong)
                 if draft.isTestMode {
-                    Text("Visa •••• \(draft.testCard.last4)")
+                    PaymentCardLabel(brand: draft.testCard.brand, last4: draft.testCard.last4)
                         .font(SessionsTypography.caption)
                         .foregroundStyle(Color.sessionsSubduedText)
                 }

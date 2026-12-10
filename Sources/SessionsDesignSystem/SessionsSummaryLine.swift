@@ -202,49 +202,46 @@ public struct SessionsSummaryArtView: View {
     }
 }
 
-/// A card as its brand's own little card: Visa's blue with its wordmark,
-/// Mastercard's two circles on ink, Amex's blue; any other card in ink with a
-/// card glyph. The web's `PaymentCardTile`.
+/// A card as its brand's own little card: the brand's art, edge to edge —
+/// the web's `PaymentCardTile`, drawn from the same art (the `flat` format
+/// of the web's payment-card art, kept as vectors in `PaymentCards.xcassets`
+/// as `card-<brand>-flat`). Any other card is ink with a card glyph.
+/// 40 × 26 beside a summary line; a checkout's payment row asks for its own
+/// 44 × 28.
 public struct SessionsCardBrandTile: View {
     let brand: String?
+    let width: CGFloat
+    let height: CGFloat
 
     @Environment(\.brandTheme) private var theme
 
-    public init(brand: String?) {
+    public init(brand: String?, width: CGFloat = 40, height: CGFloat = 26) {
         self.brand = brand
+        self.width = width
+        self.height = height
     }
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: theme.radii.nested.xs, style: .continuous)
         ZStack {
-            switch brand?.lowercased() {
-            case "visa":
-                LinearGradient(colors: [Color(red: 0.10, green: 0.20, blue: 0.62), Color(red: 0.05, green: 0.11, blue: 0.40)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Text("VISA")
-                    .font(.system(size: 9.5, weight: .heavy).italic())
-                    .foregroundStyle(.white)
-            case "mastercard":
-                LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                HStack(spacing: -5) {
-                    Circle().fill(Color(red: 0.92, green: 0.0, blue: 0.11))
-                    Circle().fill(Color(red: 0.97, green: 0.62, blue: 0.11)).opacity(0.9)
-                }
-                .frame(height: 13)
-            case "amex", "american_express", "american express":
-                LinearGradient(colors: [Color(red: 0.0, green: 0.44, blue: 0.80), Color(red: 0.0, green: 0.31, blue: 0.62)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Text("AMEX")
-                    .font(.system(size: 8, weight: .heavy))
-                    .foregroundStyle(.white)
-            default:
+            if let asset = PaymentCardMark.flatAsset(brand) {
+                Image(asset, bundle: .module)
+                    .resizable()
+                    .scaledToFill()
+            } else {
                 LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image(systemName: "creditcard.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
             }
         }
-        .frame(width: 40, height: 26)
+        .frame(width: width, height: height)
         .clipShape(shape)
         .overlay { shape.strokeBorder(.white.opacity(0.18), lineWidth: 1) }
+        // A new brand turns the card over rather than swapping its face in
+        // one frame, as the web's tile fades its new face in.
+        .id(PaymentCardMark.flatAsset(brand) ?? "generic")
+        .transition(.opacity)
         .accessibilityHidden(true)
     }
 }

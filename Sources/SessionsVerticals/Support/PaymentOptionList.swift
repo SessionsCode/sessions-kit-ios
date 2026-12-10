@@ -4,8 +4,11 @@ import SessionsModels
 
 /// One way to pay, as a row of ``PaymentOptionList``.
 enum PaymentMethodKind: Hashable {
-    /// The buyer's own card, drawn in ink.
-    case card
+    /// The buyer's own card, as its brand's art (a Stripe `card.brand`):
+    /// in test mode the test card picked, so choosing the Amex turns the
+    /// row's card into an Amex. Ink with a card glyph while the brand isn't
+    /// known — a live card is entered next, on Stripe's sheet.
+    case card(brand: String? = nil)
     /// A pass or membership the business issued, drawn in its colour with
     /// its mark: the business's brand icon, or its monogram without one.
     case pass(businessName: String, iconURL: URL? = nil, membership: Bool = false, artURL: URL? = nil, remaining: Double? = nil)
@@ -63,6 +66,7 @@ struct PaymentOptionList<Value: Hashable, Details: View>: View {
     private func rowView(_ row: PaymentOptionRow<Value>) -> some View {
         let selected = row.value == selection
         return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
             Button {
                 selection = row.value
             } label: {
@@ -75,9 +79,6 @@ struct PaymentOptionList<Value: Hashable, Details: View>: View {
                                 .font(SessionsTypography.rowTitleStrong)
                                 .foregroundStyle(.primary)
                                 .lineLimit(2)
-                            if row.tagsTestMode {
-                                TestModeTag()
-                            }
                         }
                         if let secondary = row.secondary {
                             Text(secondary)
@@ -89,13 +90,22 @@ struct PaymentOptionList<Value: Hashable, Details: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 12)
-                .padding(.horizontal, 14)
+                .padding(.leading, 14)
+                .padding(.trailing, row.tagsTestMode ? SessionsSpacing.sm : 14)
                 .frame(minHeight: 60)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            // A button of its own (it opens what test mode means), so it
+            // trails the row rather than sitting in the row's button — the
+            // web's trailing tag.
+            if row.tagsTestMode {
+                TestModeTag()
+                    .padding(.trailing, 14)
+            }
+            }
             if selected, Details.self != EmptyView.self {
                 // The chosen method's form, inside its row, lined up under
                 // its name.
@@ -161,7 +171,7 @@ struct PaymentRadio: View {
 }
 
 /// A payment method as a small wallet card, every method the same size and
-/// shape: the buyer's card in ink, a pass or membership as the business's
+/// shape: the buyer's card as its brand's art, a pass or membership as the business's
 /// small card (``ProductMiniCard``) — the web's `PaymentMethodArt`.
 struct PaymentMethodTile: View {
     let method: PaymentMethodKind
@@ -171,18 +181,12 @@ struct PaymentMethodTile: View {
     var body: some View {
         Group {
             switch method {
-            case .card:
-                ZStack(alignment: .bottomLeading) {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    Image(systemName: "creditcard.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(5)
-                }
-                .frame(width: 44, height: 28)
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
+            case .card(let cardBrand):
+                // The brand's own art, as the web's `PaymentCardTile`; the
+                // face turns over when the brand changes.
+                SessionsCardBrandTile(brand: cardBrand, width: 44, height: 28)
+                    .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
+                    .animation(.easeInOut(duration: 0.2), value: cardBrand)
             case .pass(let name, let iconURL, let membership, let artURL, let remaining):
                 // The business's small card, exactly as it is drawn everywhere
                 // else — its own edge and shadow, nothing layered on top.

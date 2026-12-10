@@ -1980,7 +1980,7 @@ struct CheckoutPaymentFields: View {
                                         secondary: creditBalance(option, units: model.placesCount)
                                     )
                                 }
-                                + [PaymentOptionRow(value: PaymentChoice.card, method: .card, primary: L10n.string("payment.card"))],
+                                + [PaymentOptionRow(value: PaymentChoice.card, method: .card(brand: model.isTestMode ? model.testCard.brand : nil), primary: L10n.string("payment.card"))],
                             selection: paymentChoice
                         ) { choice in
                             // The card's form inside its row, once chosen.

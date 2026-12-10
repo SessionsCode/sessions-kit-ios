@@ -1,8 +1,9 @@
 import Foundation
+import SessionsDesignSystem
 
 /// The named test cards a test-mode checkout offers in place of a card form —
 /// the native twin of the web's `stripeTestCards.ts` (and Android's
-/// `data/TestCard.kt`), the same four outcomes in the same order, each a
+/// `data/TestCard.kt`), the same cards in the same order, each a
 /// Stripe shared test PaymentMethod. `stripeTestCards.native-parity.test.ts`
 /// fails if the three tables drift.
 ///
@@ -15,6 +16,8 @@ import Foundation
 /// an outcome here and the app confirms the intent with that card.
 public enum TestCard: String, CaseIterable, Identifiable, Sendable, Hashable {
     case success
+    case successMastercard
+    case successAmex
     case declined
     case insufficientFunds
     case authenticationRequired
@@ -25,6 +28,8 @@ public enum TestCard: String, CaseIterable, Identifiable, Sendable, Hashable {
     public var paymentMethod: String {
         switch self {
         case .success: "pm_card_visa"
+        case .successMastercard: "pm_card_mastercard"
+        case .successAmex: "pm_card_amex"
         case .declined: "pm_card_chargeDeclined"
         case .insufficientFunds: "pm_card_chargeDeclinedInsufficientFunds"
         case .authenticationRequired: "pm_card_authenticationRequired"
@@ -35,24 +40,39 @@ public enum TestCard: String, CaseIterable, Identifiable, Sendable, Hashable {
     public var last4: String {
         switch self {
         case .success: "4242"
+        case .successMastercard: "4444"
+        case .successAmex: "8431"
         case .declined: "0002"
         case .insufficientFunds: "9995"
         case .authenticationRequired: "3155"
         }
     }
 
-    /// "Visa •••• 4242" — every shared test card is a Visa, and the web
-    /// names it the same way.
-    public var cardLine: String { "Visa •••• \(last4)" }
+    /// The card's network, a Stripe `card.brand`: drawn as its art on the
+    /// card row and beside the last four, so picking the Amex turns the
+    /// row's card into an Amex.
+    public var brand: String {
+        switch self {
+        case .successMastercard: "mastercard"
+        case .successAmex: "amex"
+        case .success, .declined, .insufficientFunds, .authenticationRequired: "visa"
+        }
+    }
 
     /// What VoiceOver reads for the card: "Visa ending in 4242".
     public var spokenCardLine: String {
-        L10n.format("payment.testCard.spokenCard %@", last4)
+        PaymentCardLabel.spoken(brand: brand, last4: last4)
     }
 
-    /// What paying with it does — "Card declined".
+    /// What paying with it does — "Card declined". Every successful card
+    /// reads "Successful payment"; its brand tells them apart.
     public var outcome: String {
-        L10n.string(forKey: "payment.testCard.\(rawValue)")
+        switch self {
+        case .success, .successMastercard, .successAmex:
+            L10n.string(forKey: "payment.testCard.success")
+        case .declined, .insufficientFunds, .authenticationRequired:
+            L10n.string(forKey: "payment.testCard.\(rawValue)")
+        }
     }
 
     /// Whether a business-mode publishable key is a test key: the one signal

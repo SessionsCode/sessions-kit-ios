@@ -19648,6 +19648,126 @@
         }
       }
     },
+    "payment.testMode.help.accessibilityLabel": {
+      "comment": "VoiceOver label of the Test mode tag, which opens what test mode means.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test mode: what this means"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode test : ce que cela signifie"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de prueba: qué significa"
+          }
+        }
+      }
+    },
+    "payment.testMode.help.title": {
+      "comment": "Title of the sheet the Test mode tag opens.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkout is in test mode"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le paiement est en mode test"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El pago está en modo de prueba"
+          }
+        }
+      }
+    },
+    "payment.testMode.help.noCharge": {
+      "comment": "Test mode explainer: why nothing real is charged.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No real charge is made. The business hasn’t finished connecting payments, or is previewing its checkout."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun montant réel n’est débité. L’entreprise n’a pas fini de connecter ses paiements, ou prévisualise son paiement en ligne."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se hace ningún cargo real. El negocio no ha terminado de conectar sus pagos, o está previsualizando su proceso de pago."
+          }
+        }
+      }
+    },
+    "payment.testMode.help.testCards": {
+      "comment": "Test mode explainer: how the test cards work.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a test card to preview an outcome: a successful payment, a declined card and more."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez une carte de test pour prévisualiser un résultat : un paiement réussi, une carte refusée, et plus encore."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige una tarjeta de prueba para previsualizar un resultado: un pago exitoso, una tarjeta rechazada y más."
+          }
+        }
+      }
+    },
+    "payment.testMode.help.nothingSaved": {
+      "comment": "Test mode explainer: no real card is kept.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No card details are kept."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune donnée de carte n’est conservée."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se guardan datos de tarjeta."
+          }
+        }
+      }
+    },
     "payment.testCard.label": {
       "comment": "Label of the chooser that stands in for the card form in test mode.",
       "extractionState": "manual",
@@ -19668,30 +19788,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tarjeta de prueba"
-          }
-        }
-      }
-    },
-    "payment.testCard.help": {
-      "comment": "Under the test card chooser.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No real charge will be made — this lets you preview the payment experience."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun paiement réel ne sera effectué — ceci vous permet de prévisualiser l’expérience de paiement."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se hará ningún cargo real — esto te permite previsualizar la experiencia de pago."
           }
         }
       }
@@ -19788,30 +19884,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Requiere autenticación"
-          }
-        }
-      }
-    },
-    "payment.testCard.spokenCard %@": {
-      "comment": "What VoiceOver reads for a test card, in place of the visual “Visa •••• 4242”. The argument is the card's last four digits.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Visa ending in %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Visa se terminant par %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Visa terminada en %@"
           }
         }
       }
