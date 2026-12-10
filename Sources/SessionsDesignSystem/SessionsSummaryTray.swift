@@ -115,6 +115,7 @@ public extension View {
 /// The session checkout and the product checkout both use it.
 public struct SessionsSummaryToggle: View {
     private let label: String
+    private let detail: String?
     private let value: String
     @Binding private var isPresented: Bool
     private let isEnabled: Bool
@@ -123,19 +124,22 @@ public struct SessionsSummaryToggle: View {
     @Environment(\.brandTheme) private var brand
 
     /// - Parameters:
-    ///   - label: "Total", or what the places are ("2 spots").
+    ///   - label: What is being bought (the class's name), or what the places are.
+    ///   - detail: A quieter line under it, as the web's bar has: "3 spots".
     ///   - value: The amount, never truncated.
     ///   - isPresented: Whether the order summary is up.
     ///   - isEnabled: False when there is nothing to itemize: no chevron, no press.
     ///   - accessibilityHint: What a tap does ("Shows the order summary").
     public init(
         _ label: String,
+        detail: String? = nil,
         value: String,
         isPresented: Binding<Bool>,
         isEnabled: Bool = true,
         accessibilityHint: String? = nil
     ) {
         self.label = label
+        self.detail = detail
         self.value = value
         self._isPresented = isPresented
         self.isEnabled = isEnabled
@@ -145,10 +149,17 @@ public struct SessionsSummaryToggle: View {
     public var body: some View {
         Button { isPresented.toggle() } label: {
             HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs) {
-                Text(label)
-                    .font(SessionsTypography.rowTitle)
-                    .foregroundStyle(brand.surfacePrimaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label)
+                        .font(SessionsTypography.rowTitle)
+                        .foregroundStyle(brand.surfacePrimaryText)
+                    if let detail {
+                        Text(detail)
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if isEnabled {
                     Image(systemName: "chevron.up")
                         .font(.caption.weight(.semibold))

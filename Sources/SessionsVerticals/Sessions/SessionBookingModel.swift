@@ -2285,15 +2285,20 @@ public final class SessionBookingModel {
     /// leaves money to pay: the preview is then priced with the pass, so its
     /// tax is the fee's and its total is what the card pays. The server's
     /// answer decides, not `passFeeCents`, which only knows the ticket types.
-    public var previewTotals: (tax: Int, taxLines: [CheckoutTaxLine], tip: Int, donation: Int, discount: Int, total: Int)? {
+    ///
+    /// `subtotal` is the server's: the order before tax, which at a business
+    /// whose prices include tax is the price with its tax taken out. The
+    /// summary prints the class at it, as the web does, so the rows below it
+    /// add up to the total.
+    public var previewTotals: (subtotal: Int, tax: Int, taxLines: [CheckoutTaxLine], tip: Int, donation: Int, discount: Int, total: Int)? {
         // Buying a pass: Pay charges the pass, as its own quote prices it.
         if let pass = buyingPass {
             guard let quote = passQuote, passQuoteId == pass.id else { return nil }
-            return (quote.taxTotal, quote.taxBreakdown ?? [], 0, 0, quote.discountTotal, quote.total)
+            return (quote.subtotal, quote.taxTotal, quote.taxBreakdown ?? [], 0, 0, quote.discountTotal, quote.total)
         }
         guard let preview = currentPreview else { return nil }
         if spendingCreditId != nil, preview.total <= 0 { return nil }
-        return (preview.taxTotal, preview.taxBreakdown ?? [], preview.tipTotal, preview.donationTotal ?? 0, preview.discountTotal, preview.total)
+        return (preview.subtotal, preview.taxTotal, preview.taxBreakdown ?? [], preview.tipTotal, preview.donationTotal ?? 0, preview.discountTotal, preview.total)
     }
 
     /// What Pay will charge, as the checkout's summary totals it: the

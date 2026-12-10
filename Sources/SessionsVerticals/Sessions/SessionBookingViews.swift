@@ -271,7 +271,7 @@ public struct SessionBookingView: View {
                     if paysInline(model, detail) {
                         CheckoutPaymentFields(model: model)
                         if !model.joinsWaitlist, model.spendingCreditId == nil, model.amountDue > 0 || model.buyingPass != nil {
-                            BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
+                            BookingPaymentSummary(model: model, detail: detail)
                         }
                     }
                 }
@@ -356,12 +356,13 @@ public struct SessionBookingView: View {
                     // The chevron sits before the amount, so the amount
                     // stays flush with the bar's trailing edge.
                     SessionsSummaryToggle(
-                        // "2 spots" when a pass counts them; "Total"
-                        // over a money amount. A show's basket names
-                        // its bands: "2× Adult, 1× Senior".
+                        // The class by name, as the web's bar says it, with
+                        // "3 spots" under it when there is more than one. A
+                        // show's basket names its bands: "2× Adult, 1× Senior".
                         detail.ticketTypes.isEmpty
-                            ? (model.creditTotal(money: host.money) != nil ? detail.placeCountLabel(model.placesCount) : L10n.string("booking.total"))
+                            ? detail.title
                             : ticketBandSummary(model.tickets) ?? detail.placeCountLabel(0),
+                        detail: detail.ticketTypes.isEmpty && model.placesCount > 1 ? detail.placeCountLabel(model.placesCount) : nil,
                         // A class: the amount due the order summary
                         // totals, so the two never disagree. Tickets:
                         // the picker's own list-price total, never
@@ -1777,7 +1778,7 @@ struct SessionCheckoutSheet: View {
                 // (A pass the buyer holds leaves only the total, which the bar says.)
                 if let detail = model.detail, !model.joinsWaitlist, model.spendingCreditId == nil,
                    model.amountDue > 0 || model.buyingPass != nil {
-                    BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
+                    BookingPaymentSummary(model: model, detail: detail)
                         .opacity(model.holdLost ? 0.4 : 1)
                 }
             }
@@ -2254,7 +2255,10 @@ struct CheckoutPayBar: View {
                 // The chevron sits before the amount, so the amount stays
                 // flush with the bar's trailing edge.
                 SessionsSummaryToggle(
-                    model.detail?.placeCountLabel(model.placesCount) ?? L10n.string("booking.total"),
+                    // The class by name, as the web's bar says it, with
+                    // "3 spots" under it when there is more than one.
+                    model.detail?.title ?? L10n.string("booking.total"),
+                    detail: model.placesCount > 1 ? model.detail?.placeCountLabel(model.placesCount) : nil,
                     value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
                     isPresented: $model.showsOrderSummary,
                     accessibilityHint: L10n.string("booking.orderSummary.hint")
@@ -3054,8 +3058,7 @@ struct BookingPartyList: View {
 struct BookingPaymentSummary: View {
     let model: SessionBookingModel
     let detail: BookableSession
-    /// Ends on the total. Off above a pay bar that already ends on it, which
-    /// then reads as this summary's last line rather than a second sum.
+    /// Ends on the amount due, as the web's summary always does.
     var showsTotal = true
 
     @Environment(VerticalsHost.self) private var host
@@ -3092,7 +3095,11 @@ struct BookingPaymentSummary: View {
                 } else if let option = spending {
                     classLines(amount: { _ in covered(option) }, subdued: false)
                 } else {
-                    classLines(amount: { host.moneyOrFree($0) }, subdued: false)
+                    // A class at the server's subtotal once it has quoted, as
+                    // the web prints it: before tax, so a business whose
+                    // prices include tax shows the class, then the tax inside
+                    // it, adding up to what is charged.
+                    classLines(amount: { host.moneyOrFree($0) }, subdued: false, quoted: model.previewTotals?.subtotal)
                 }
             }
             let adjustments = adjustmentRows
@@ -3140,7 +3147,7 @@ struct BookingPaymentSummary: View {
                 rule
                 section {
                     SessionsSummaryRow(
-                        L10n.string("booking.total"),
+                        L10n.string("checkout.amountDue"),
                         value: model.buyingPass == nil ? (model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)) : host.moneyOrFree(model.amountDue),
                         emphasis: .total
                     )
@@ -3162,7 +3169,9 @@ struct BookingPaymentSummary: View {
         Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
     }
 
-    /// Discount, tax, tip and donation: what qualifies the items.
+    /// The subtotal, then discount, tax, tip and donation: what qualifies the
+    /// items. The web's rule: a subtotal is drawn only above something that
+    /// changes the price, since alone it would just restate the items.
     private var adjustmentRows: [(label: String, value: String)] {
         guard let totals = model.previewTotals else { return [] }
         var rows: [(label: String, value: String)] = []
@@ -3176,17 +3185,26 @@ struct BookingPaymentSummary: View {
             if totals.tip > 0 { rows.append((L10n.string("booking.tip"), host.money(totals.tip))) }
             if totals.donation > 0 { rows.append((L10n.string("booking.donationLine"), host.money(totals.donation))) }
         }
-        return rows
+        guard !rows.isEmpty else { return [] }
+        return [(L10n.string("checkout.subtotal"), host.money(totals.subtotal))] + rows
     }
 
     /// What is being booked. A class is one line that says who runs it, with
     /// their photo, and when — the short way — and which spot; ticket types
     /// keep their plain lines.
     @ViewBuilder
-    private func classLines(amount: @escaping (Int) -> String, subdued: Bool) -> some View {
+    private func classLines(amount: @escaping (Int) -> String, subdued: Bool, quoted: Int? = nil) -> some View {
         if model.tickets.sellsTicketTypes {
-            ForEach(lines, id: \.label) { line in
-                SessionsSummaryRow(line.label, value: amount(line.amount))
+            // Once quoted, each band's share of the server's subtotal, so the
+            // bands add up to the Subtotal under them — which, at a business
+            // whose prices include tax, is the prices with their tax out.
+            let listed = lines.map(\.amount)
+            let tax = model.previewTotals?.tax ?? 0
+            let amounts = quoted.flatMap { subtotal in
+                tax > 0 && listed.reduce(0, +) == subtotal + tax ? apportionCents(listed, to: subtotal) : nil
+            } ?? listed
+            ForEach(Array(lines.enumerated()), id: \.element.label) { index, line in
+                SessionsSummaryRow(line.label, value: amount(amounts[index]))
             }
         } else if let line = lines.first {
             // When — the short way — and which spot, then who runs it with
@@ -3213,7 +3231,7 @@ struct BookingPaymentSummary: View {
                     }
                 }
                 Spacer(minLength: SessionsSpacing.sm)
-                Text(amount(line.amount))
+                Text(amount(quoted ?? line.amount))
                     .font(SessionsTypography.rowSubtitle)
                     .foregroundStyle(subdued ? Color.sessionsSubduedText : brand.surfacePrimaryText)
             }
@@ -3497,4 +3515,21 @@ struct DonationMessageText: View {
             }
             #endif
     }
+}
+
+
+/// `amounts` scaled to sum to exactly `total`, each rounded down and the
+/// cents left over handed to the largest fractions. The web's
+/// `apportionCents`, so every client shows the same lines.
+func apportionCents(_ amounts: [Int], to total: Int) -> [Int] {
+    let sum = amounts.reduce(0, +)
+    guard sum > 0, sum != total else { return amounts }
+    let exact = amounts.map { Double($0) * Double(total) / Double(sum) }
+    var shares = exact.map { Int($0.rounded(.down)) }
+    var left = total - shares.reduce(0, +)
+    for index in exact.indices.sorted(by: { (exact[$0] - exact[$0].rounded(.down)) > (exact[$1] - exact[$1].rounded(.down)) || ((exact[$0] - exact[$0].rounded(.down)) == (exact[$1] - exact[$1].rounded(.down)) && $0 < $1) }) where left > 0 {
+        shares[index] += 1
+        left -= 1
+    }
+    return shares
 }
