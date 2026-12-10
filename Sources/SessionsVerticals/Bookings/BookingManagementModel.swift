@@ -64,6 +64,9 @@ public struct ManagedBooking: Sendable, Hashable {
     public let endAt: Date?
     public let spotChangesUntil: Date?
     public let asksToConfirm: Bool
+    /// A performance: its places are tickets, shown at the door one by one.
+    /// A class's seated spot is still checked in with one code.
+    public var isPerformance = false
     public let businessHandle: String?
     public let businessName: String?
     /// The business's brand icon — the mark its header and app icon show —
@@ -152,6 +155,17 @@ public final class BookingManagementModel {
 
     public private(set) var booking: ManagedBooking?
     public var sheet: Sheet?
+    /// The places the viewer booked for others on the same session, each
+    /// with its own door code: the check-in stub then says "Check-in codes",
+    /// and the code sheet switches between the viewer's and theirs.
+    public var guestCodes: [GuestCheckInCode] = []
+    /// Whose place this booking is when the viewer opened a guest's booking
+    /// from its row: the code sheet names them rather than "you".
+    public var guestName: String?
+    /// The whole room with the booking's spots lit, opened from the check-in
+    /// step (its stub's Spot map, its ⋯): the session page's booked map
+    /// presents it.
+    public var showsSpotMap = false
     /// The review sheet, over the session's page.
     public var review: ReviewSheetModel?
     public private(set) var attendancePending = false
@@ -273,8 +287,10 @@ public final class BookingManagementModel {
     public var doorAction: Sheet? {
         guard let booking, booking.status == "confirmed", !booking.isOver,
               booking.businessHandle != nil else { return nil }
+        // A seat's row makes a performance's place a ticket; a class's spot
+        // in a row is still one place checked in with its code, as the web's.
         let ticketed = booking.tickets.count > 1
-            || booking.tickets.contains { $0.typeName != nil || $0.rowLabel != nil }
+            || booking.tickets.contains { $0.typeName != nil || (booking.isPerformance && $0.rowLabel != nil) }
         return ticketed ? .tickets : .checkIn
     }
 
@@ -342,9 +358,11 @@ public final class BookingManagementModel {
         return booking.spotId != nil || booking.tickets.contains { $0.spotLabel != nil || $0.rowLabel != nil || $0.seatLabel != nil }
     }
 
-    /// "Spot" or "Seat": a seated show sells seats.
+    /// "Spot" or "Seat": a seated show sells seats; a class's spot in a
+    /// lettered row is still a spot.
     var spotIsSeat: Bool {
-        booking?.tickets.contains { $0.rowLabel != nil } ?? false
+        guard let booking, booking.isPerformance else { return false }
+        return booking.tickets.contains { $0.rowLabel != nil }
     }
 
     // MARK: Attendance
@@ -371,6 +389,20 @@ public final class BookingManagementModel {
     }
 
     // MARK: Check-in codes
+
+    /// More than one code to show at the door: the viewer's and a guest's.
+    public var hasGuestCodes: Bool { !guestCodes.isEmpty }
+
+    /// A guest booking's door code — the same URL as the viewer's own, on
+    /// that booking's id.
+    func checkInURL(guest: GuestCheckInCode) -> URL? {
+        guard let handle = booking?.businessHandle else { return nil }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = Self.businessHost(for: host.webOrigin)
+        components.path = "/@\(handle)/check-in/\(Self.rawId(guest.bookingId))"
+        return components.url
+    }
 
     /// `https://business.<root>/@<handle>/check-in/<booking>[/<ticket>]` — what
     /// the door scanner and the phone camera both read (`buildCheckInUrl`).
@@ -454,6 +486,7 @@ extension ManagedBooking {
         endAt = data.session?.endAt?.date
         spotChangesUntil = data.session?.spotChangesUntil?.date
         asksToConfirm = data.session?.activity?.reminders.contains { $0.askToConfirm } ?? false
+        isPerformance = BusinessVocabulary.activityIsPerformance(type: data.session?.activity?.type)
         businessHandle = data.session?.activity?.business.handle
         businessName = data.session?.activity?.business.name
         businessIconURL = data.session?.activity?.business.brand?.icon?.url.flatMap(URL.init(string:))
@@ -492,5 +525,31 @@ enum PeopleCount {
     /// "1 person" / "3 people".
     static func string(_ count: Int) -> String {
         L10n.string("manage.people \(count)")
+    }
+}
+
+/// A guest's own booking on the session, as the check-in code sheet switches
+/// to it: who (their name, or "Guest 1"), the switcher's short label (first
+/// name) and their spot.
+public struct GuestCheckInCode: Sendable, Hashable, Identifiable {
+    public let bookingId: ID
+    public let name: String
+    public let shortName: String
+    /// False for a ticket guest never named, counted rather than named.
+    public let isNamed: Bool
+    public let spotLabel: String?
+
+    /// The name for "You and Goo Bar", nil for an unnamed guest.
+    var namedOrNil: String? { isNamed ? name : nil }
+
+    public var id: ID { bookingId }
+
+    public init(bookingId: ID, name: String, isNamed: Bool, spotLabel: String?) {
+        self.bookingId = bookingId
+        self.name = name
+        self.isNamed = isNamed
+        // "Goo" for Goo Bar; an unnamed "Guest 1" stays whole.
+        self.shortName = isNamed ? (name.split(separator: " ").first.map(String.init) ?? name) : name
+        self.spotLabel = spotLabel
     }
 }

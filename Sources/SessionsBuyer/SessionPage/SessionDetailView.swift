@@ -450,7 +450,8 @@ public struct SessionDetailView: View {
                         carousel.dismiss()
                         router.showScheduleToday()
                     }
-                }
+                },
+                guests: payload.map { bookedGuests($0) } ?? []
             )
             .padding(.horizontal, SessionsSpacing.lg)
             .padding(.bottom, SessionsSpacing.lg)
@@ -561,6 +562,27 @@ public struct SessionDetailView: View {
             ),
             sellsTickets: summary.sellsTickets && summary.saysTickets
         )
+    }
+
+    /// The places the viewer booked for others, for the booked card's steps.
+    private func bookedGuests(_ payload: SessionDetailModel.Payload) -> [BookedGuest] {
+        let money = { (subunits: Int) in CostFormatter.format(subunits: subunits, currencyCode: payload.summary.currencyCode ?? "CAD") }
+        // An unnamed guest is "Guest 1", "Guest 2", counted among the unnamed.
+        var unnamed = 0
+        return payload.guests.map {
+            if $0.name == nil { unnamed += 1 }
+            return BookedGuest(
+                id: $0.id.rawValue,
+                name: $0.name ?? BookedGuest.unnamedName(unnamed),
+                isNamed: $0.name != nil,
+                avatarURL: $0.avatarURL,
+                avatarThumbHash: $0.avatarThumbHash,
+                spotId: $0.spotId,
+                spotLabel: $0.spotLabel,
+                payment: BookingPaymentLine($0.payment, money: money),
+                confirmationCode: $0.confirmationCode
+            )
+        }
     }
 
     private func cancelRequest(

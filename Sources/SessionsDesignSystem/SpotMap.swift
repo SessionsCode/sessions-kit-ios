@@ -568,6 +568,30 @@ public enum SpotMapDrawing {
     /// block's drawing turned with its row (a disc when the block has none, a
     /// wheelchair mark for a space), the number upright on top when there is
     /// room for it to read.
+    /// Where an occupant's face sits on `spot`, relative to its centre on
+    /// screen, and how big: the web's `occupantPlacement`. On a long drawing
+    /// whose number sits off its middle (a reformer, a bench) the face takes
+    /// the far end, sized to the short side, and the number keeps its place;
+    /// on a seat or a dot the face takes the number's place, as large as
+    /// fits.
+    public static func occupantPlacement(_ spot: SpotMapSpot, scale mapScale: Double) -> (offset: CGPoint, diameter: CGFloat) {
+        let turn = CGAffineTransform(rotationAngle: spot.rotation * .pi / 180)
+        guard let drawing = spot.icon.flatMap({ SpotIconDrawing.all[$0] }), !spot.wheelchair else {
+            return (.zero, min(spot.cellWidth, spot.cellDepth) * SpotIconDrawing.fill * mapScale * 0.98)
+        }
+        let scale = drawing.scale(cellWidth: spot.cellWidth, cellDepth: spot.cellDepth) * mapScale
+        let width = drawing.width * scale
+        let depth = drawing.depth * scale
+        let label = CGPoint(x: drawing.label.x * scale, y: drawing.label.y * scale)
+        let long = max(width, depth)
+        let short = min(width, depth)
+        if long >= short * 1.8, hypot(label.x, label.y) >= short * 0.45 {
+            let far = CGPoint(x: -label.x, y: -label.y).applying(turn)
+            return (far, short * 1.1)
+        }
+        return (label.applying(turn), short * 0.98)
+    }
+
     public static func draw(
         _ spot: SpotMapSpot,
         at center: CGPoint,

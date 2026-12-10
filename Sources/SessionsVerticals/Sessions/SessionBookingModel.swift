@@ -219,6 +219,9 @@ public struct BookableSession: Sendable {
     let spotBlocks: [String: SeatBlock]
     public let bookedAdmissions: Int?
     public let bookedSeat: String?
+    /// The viewer's own held spot (bare id), so a guest's booked map still
+    /// shows where the viewer sits beside them.
+    public let bookedSeatId: String?
     let blocks: [RegistrationBlockData]
     let viewerHeldSpotIds: [ID]
     /// When the seats this buyer's key holds lapse.
@@ -606,6 +609,7 @@ public struct BookableSession: Sendable {
         let booked = data.myBooking.flatMap { $0.status == "confirmed" ? $0 : nil }
         bookedAdmissions = booked.map { $0.admissions ?? 1 }
         bookedSeat = booked?.spot?.label
+        bookedSeatId = booked?.spot.map { SpotIds.bare($0.id.rawValue) }
         blocks = data.activity?.registrationBlocks ?? []
     }
 }
@@ -843,12 +847,20 @@ public final class SessionBookingModel {
     /// Class · 2 remaining" on a pass or membership, the amount on a card,
     /// nil when it was free — the web's booked row's payment facts.
     public private(set) var bookedPaymentLine: String?
+    /// The same, as the booked step's payment card lines — the web's
+    /// `BookedPaymentCard`, drawn by the session page's booked card too.
+    public private(set) var bookedPaymentChipLines: [BookedPaymentChipLine] = []
+    /// The order just placed's receipt, host-relative, for the payment
+    /// card's ⋯ (View receipt).
+    public private(set) var bookedReceiptLink: String?
     /// The code of the order just placed, from the checkout's answer; the
     /// session's own `myBooking` code once it is read back.
     public private(set) var bookedConfirmationCode: String?
     /// The confirmation's code: the checkout's, else the booking's as loaded.
     public var confirmationCode: String? {
-        bookedConfirmationCode ?? detail?.myConfirmationCode
+        // A guest's booking is an order of its own: never the viewer's code.
+        if bookedAttendee == .guest { return bookedConfirmationCode }
+        return bookedConfirmationCode ?? detail?.myConfirmationCode
     }
     /// The buyer's place in a high-demand session's waiting room; nil before
     /// they join and after an admission lapses. See `inWaitingRoom`.
@@ -1285,14 +1297,17 @@ public final class SessionBookingModel {
 
     /// The drawn extent of the loaded seats and the stage.
     ///
-    /// Each seat counts with the box its drawing fills, turned with its row: a
-    /// reformer is far longer than the gap to its neighbour, and padding the
+    /// Each seat counts with the box its drawing covers, turned with its row:
+    /// a reformer is far longer than the gap to its neighbour, and padding the
     /// centres by that gap ran a studio's outer reformers off the sheet's edge.
+    /// It is the drawing, not its block's cell: a reformer is a third as wide
+    /// as its cell, and fitting the cells left empty floor past both ends of
+    /// every row, so the room drew small in a wide card.
     public var seatBounds: (minX: Double, minY: Double, maxX: Double, maxY: Double)? {
         guard !layout.isEmpty else { return nil }
         var box = (minX: Double.infinity, minY: Double.infinity, maxX: -Double.infinity, maxY: -Double.infinity)
         for seat in layout {
-            let half = seatFootprint(seat)
+            let half = seatDrawnFootprint(seat)
             box.minX = min(box.minX, seat.x - half.x)
             box.maxX = max(box.maxX, seat.x + half.x)
             box.minY = min(box.minY, seat.y - half.y)
@@ -1304,7 +1319,12 @@ public final class SessionBookingModel {
             box.minY = min(box.minY, stage.y - stage.depth / 2)
             box.maxY = max(box.maxY, stage.y + stage.depth / 2)
         }
-        let pad = seatMinimumSize * 0.25
+        // A hair of room round the drawings, a share of the narrowest one.
+        let narrowest = layout.map { seat in
+            let half = seatDrawnFootprint(seat)
+            return min(half.x, half.y) * 2
+        }.min() ?? layoutRadius * 2
+        let pad = narrowest * 0.15
         var padded = (minX: box.minX - pad, minY: box.minY - pad, maxX: box.maxX + pad, maxY: box.maxY + pad)
         // The street outside sits past the seats' own padding, so it is taken
         // in after it, with a hair of room so its capitals don't touch the edge.
@@ -1325,6 +1345,20 @@ public final class SessionBookingModel {
             let half = seatFootprint(seat, turned: false)
             return min(half.x, half.y) * 2
         }.min() ?? layoutRadius * 2
+    }
+
+    /// Half the box `seat`'s drawing covers on the map, turned with its row:
+    /// what the picker fits and letters its rows against. The tap target
+    /// keeps the wider ``seatFootprint(_:turned:)``.
+    func seatDrawnFootprint(_ seat: Seat) -> (x: Double, y: Double) {
+        let fallback = layoutRadius * 2 / SpotIconDrawing.fill
+        return SpotMapFit.drawnHalfExtent(
+            icon: seat.icon,
+            wheelchair: seat.wheelchair,
+            cellWidth: seat.cell?.width ?? fallback,
+            cellDepth: seat.cell?.depth ?? fallback,
+            rotation: seat.rotation
+        )
     }
 
     /// Half the box a seat's drawing fills — its block's cell, or the
@@ -2639,10 +2673,18 @@ public final class SessionBookingModel {
             amountDue: amountDue,
             money: host.money
         )
+        let chipLines = Self.paymentChipLines(
+            credit: creditOptions.first { $0.id == spendingCreditId },
+            places: partySize,
+            singleUse: boughtSingleUse,
+            amountDue: amountDue,
+            money: host.money
+        )
         var refusedForPlaces = false
         var refusedForAgeRuleOnly = false
         // The order's confirmation code, from whichever answer carries it.
         var code: String?
+        var receipt: String?
         let outcome = await CheckoutRunner.run(
             host: host,
             publishableKey: detail.stripePublishableKey,
@@ -2651,11 +2693,13 @@ public final class SessionBookingModel {
             mint: SessionCheckoutMutation(variables: input),
             mintPayload: { data in
                 code = data.checkout.purchase?.bookedConfirmationCode ?? code
+                receipt = data.checkout.purchase?.receiptLink ?? receipt
                 return data.checkout
             },
             complete: { CompleteSessionPurchaseMutation(variables: .init(purchase: $0)) },
             completePayload: { data in
                 code = data.completePurchase.purchase?.bookedConfirmationCode ?? code
+                receipt = data.completePurchase.purchase?.receiptLink ?? receipt
                 return data.completePurchase
             },
             // The order holds the places now, for a full payment window; a
@@ -2693,8 +2737,15 @@ public final class SessionBookingModel {
             bookedAttendee = attendee
             bookedAdmissions = partySize
             bookedPaymentLine = paymentLine
+            bookedPaymentChipLines = chipLines
+            bookedReceiptLink = receipt
             bookedConfirmationCode = code
             phase = .booked
+            // The room this booking was made on, for the session page the
+            // sheet closes onto: it draws at once, its read confirming it.
+            if let room = justBookedRoom {
+                BookedRoomCache.rooms[sessionId.rawValue] = room
+            }
         case .canceled:
             phase = .choosing
         case .paidButIncomplete(let purchase, let message):
@@ -2733,6 +2784,30 @@ public final class SessionBookingModel {
             return [credit.name, left].compactMap { $0 }.joined(separator: " · ")
         }
         return amountDue > 0 ? money(amountDue) : nil
+    }
+
+    /// The booked step's payment card lines for the order just placed: the
+    /// pass or membership with what it has left, else what the card paid —
+    /// `paymentLine` as the card the session page's booked step draws.
+    nonisolated static func paymentChipLines(
+        credit: BookingCreditOption?,
+        places: Int,
+        singleUse: Bool,
+        amountDue: Int,
+        money: (Int) -> String
+    ) -> [BookedPaymentChipLine] {
+        var lines: [BookedPaymentChipLine] = []
+        if let credit {
+            let remaining = credit.creditsRemaining.map { max(0, $0 - credit.credits(for: places)) }
+            let left: String? = singleUse ? nil : remaining.map {
+                $0 == 0 ? L10n.string("booking.paid.noneRemaining") : L10n.string("booking.paid.remaining \($0)")
+            }
+            lines.append(.init(id: "credit", method: credit.kind == .membership ? .membership : .pass, label: credit.name, detail: left))
+        }
+        if amountDue > 0 {
+            lines.append(.init(id: "paid", method: nil, label: L10n.string("booking.payment.paidLabel"), amount: money(amountDue)))
+        }
+        return lines
     }
 
     /// Buys `pass` as its own order — the web's buy-a-pass chain — then puts

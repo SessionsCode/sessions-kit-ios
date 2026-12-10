@@ -307,6 +307,67 @@ extension SessionDetailBooking {
     }
 }
 
+/// A place the viewer booked for somebody else on the session — its own
+/// booking and order — for the booked card's guest step: who, which spot,
+/// what paid and its receipt. The web account booking page's guest rows.
+public struct BookedGuest: Sendable, Hashable, Identifiable {
+    /// The guest's own booking's id.
+    public let id: String
+    /// Their name, or "Guest 1" for a ticket guest never named
+    /// (``unnamedName(_:)``).
+    public let name: String
+    /// False for a ticket guest never named: the "Added" heading counts
+    /// them ("2 guests") rather than naming them.
+    public let isNamed: Bool
+    public let avatarURL: URL?
+    public let avatarThumbHash: String?
+    /// The spot they hold (its id, kept bare, and label), when the session has a map.
+    public let spotId: String?
+    public let spotLabel: String?
+    /// What paid for their place, as the payment card draws it.
+    public let payment: BookingPaymentLine?
+    public let confirmationCode: String?
+
+    public init(
+        id: String,
+        name: String,
+        isNamed: Bool = true,
+        avatarURL: URL? = nil,
+        avatarThumbHash: String? = nil,
+        spotId: String? = nil,
+        spotLabel: String? = nil,
+        payment: BookingPaymentLine? = nil,
+        confirmationCode: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.isNamed = isNamed
+        self.avatarURL = avatarURL
+        self.avatarThumbHash = avatarThumbHash
+        // Either spelling of a spot's id, compared bare.
+        self.spotId = spotId.map(SpotIds.bare)
+        self.spotLabel = spotLabel
+        self.payment = payment
+        self.confirmationCode = confirmationCode
+    }
+
+    /// "Guest 1", "Guest 2": a ticket guest never named, numbered among
+    /// the unnamed.
+    public static func unnamedName(_ number: Int) -> String {
+        L10n.string("session.party.guest \(number)")
+    }
+
+    /// The guest's booking id, for its own check-in code and sheets.
+    var bookingId: SessionsModels.ID { SessionsModels.ID(id) }
+
+    /// Their face on the map and in the step; a host-relative photo is
+    /// resolved on the app's origin.
+    func face(origin: URL?) -> BookingFace {
+        let url = avatarURL.flatMap { URL(string: $0.relativeString, relativeTo: origin)?.absoluteURL }
+        return BookingFace(id: "guest-\(id)", name: name, url: url, thumbHash: avatarThumbHash)
+    }
+}
+
 /// The viewer's place on the session, for the booking-status card.
 public struct SessionDetailBooking: Sendable, Hashable {
     public let status: BookingStatusCard.Status
@@ -393,6 +454,10 @@ public struct SessionDetailBody: View {
     /// "Book more at <business>" under a booking's More: the business's
     /// schedule, as the app reaches it. Nil leaves the row off.
     let bookMore: BookMore?
+    /// The places the viewer booked for others on the session: the booked
+    /// card's one "Added" step, a row each (or a card of its own when the
+    /// viewer holds no place), their faces on the booked map.
+    let guests: [BookedGuest]
 
     public struct BookMore {
         let businessName: String
@@ -437,7 +502,8 @@ public struct SessionDetailBody: View {
         onAcceptOffer: @escaping () -> Void,
         onCancel: @escaping () -> Void,
         onOpenAllDates: (() -> Void)? = nil,
-        bookMore: BookMore? = nil
+        bookMore: BookMore? = nil,
+        guests: [BookedGuest] = []
     ) {
         self.content = content
         self.booking = booking
@@ -453,6 +519,7 @@ public struct SessionDetailBody: View {
         self.onCancel = onCancel
         self.onOpenAllDates = onOpenAllDates
         self.bookMore = bookMore
+        self.guests = guests
     }
 
     public var body: some View {
@@ -513,7 +580,7 @@ public struct SessionDetailBody: View {
             if let booking, booking.status == .confirmed, !content.isPreview {
                 // The room with the party's spots lit leads the booked view,
                 // as the web's booked sheet does.
-                BookedPartyMapArea(sessionId: content.id, management: management)
+                BookedPartyMapArea(sessionId: content.id, management: management, guests: guests)
             }
 
             if let booking {
@@ -546,12 +613,22 @@ public struct SessionDetailBody: View {
                     cancelDetail: booking.cancelDetail
                 )
                 .payment(booking.payment)
+                .guests(booking.status == .confirmed ? guests : [], saysSeats: content.saysTickets)
                 .checkInPlace(content.locationName.map {
                     SessionPlace(name: $0, address: content.locationAddress, latitude: content.latitude, longitude: content.longitude)
                 })
                 // A row's status draws at once; cancelling or accepting waits
                 // for the booking itself.
                 .disabled(content.isPreview)
+            }
+
+            // Booked only for others: their places still have a card, so
+            // the page says who is coming and opens each receipt.
+            if booking?.status != .confirmed, !guests.isEmpty, !content.isPreview {
+                SessionsCard {
+                    BookedGuestsStep(guests: guests, continues: false, saysSeats: content.saysTickets)
+                }
+                .transition(.sessionsCollapse)
             }
 
             if !content.instructors.isEmpty {

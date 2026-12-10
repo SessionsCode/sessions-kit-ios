@@ -729,7 +729,16 @@ struct SessionPurchaseData: Decodable, Sendable {
     /// What the booked confirmation's chip shows. Optional so an answer
     /// without it still decodes.
     let confirmationCode: String?
+    /// The order's receipt, for the booked payment card's View receipt.
+    /// Optional so an answer without it still decodes; nil while pending.
+    var receipt: Receipt? = nil
+    struct Receipt: Decodable, Sendable { let url: String }
     let bookings: [Booking]
+
+    /// The receipt to open, once the order is no longer pending.
+    var receiptLink: String? {
+        status == "pending" ? nil : receipt?.url
+    }
 
     /// The order's code, else its first booking's.
     var bookedConfirmationCode: String? {
@@ -769,7 +778,7 @@ struct SessionCheckoutMutation: GraphQLOperation {
         ageRuleAccepted: $ageRuleAccepted
         attribution: $attribution
       ) {
-        purchase { id status confirmationCode bookings { id status admissions waitlistPosition confirmationCode spot { id label } } }
+        purchase { id status confirmationCode receipt { url } bookings { id status admissions waitlistPosition confirmationCode spot { id label } } }
         checkoutSession { clientSecret paymentId stripeAccountId }
         refusal
         placesLeft
@@ -844,7 +853,7 @@ struct CompleteSessionPurchaseMutation: GraphQLOperation {
     static let document = """
     mutation CompleteCheckout($purchase: ID!) {
       completePurchase(purchase: $purchase) {
-        purchase { id status confirmationCode bookings { id status admissions waitlistPosition confirmationCode spot { id label } } }
+        purchase { id status confirmationCode receipt { url } bookings { id status admissions waitlistPosition confirmationCode spot { id label } } }
         errors { field message }
       }
     }

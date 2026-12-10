@@ -127,14 +127,30 @@ extension SessionBookingModel {
         if occupants.isEmpty, let first = bookedSeatIds.first, attendee == .myself {
             occupants[first] = viewer
         }
+        // Booked for a guest beside a place of the viewer's own: the
+        // viewer's spot is lit with their face too, so the map reads as
+        // the party it is — the session page's booked map, which lights
+        // every spot the viewer's account holds.
+        var party = bookedSeatIds
+        var shown = people
+        if attendee == .guest, let own = detail.bookedSeatId, !party.contains(own) {
+            let me = BookingFace(
+                id: "viewer",
+                name: detail.viewerName?.nilIfBlank ?? viewerNameSeen?.nilIfBlank ?? L10n.string("session.party.you"),
+                url: detail.viewerAvatarURL ?? viewerAvatarSeen
+            )
+            party.insert(own, at: 0)
+            occupants[own] = me
+            shown.insert(me, at: 0)
+        }
         return BookedPartyRoom(
             seats: layout,
             radius: layoutRadius,
             stage: seatStage,
             markings: seatMarkings,
-            party: bookedSeatIds,
+            party: party,
             occupants: occupants,
-            people: people,
+            people: shown,
             saysSeats: detail.saysTicketsForPlaces
         )
     }
@@ -159,7 +175,7 @@ extension SessionBookingModel {
     /// it (`viewerSpotIds`, every place of theirs and their guests'), and
     /// each place's person from `booking`'s tickets. Reads the same two
     /// documents the picker does, under a key of its own that holds nothing.
-    static func bookedRoom(host: VerticalsHost, sessionId: ID, booking: ManagedBooking?) async throws -> BookedPartyRoom? {
+    static func bookedRoom(host: VerticalsHost, sessionId: ID, booking: ManagedBooking?, guests: [BookedGuest] = []) async throws -> BookedPartyRoom? {
         let data = try await host.client.run(SessionBookingQuery(variables: .init(
             id: sessionId,
             spotHolderKey: UUID().uuidString,
@@ -223,6 +239,18 @@ extension SessionBookingModel {
                 people += (0..<unnamed).map { BookingFace(id: "place-\($0)", name: "") }
             }
         }
+        // The guests the viewer booked on bookings of their own: their faces
+        // on the spots they hold, as the web's booked hero draws them.
+        for guest in guests {
+            let face = guest.face(origin: host.webOrigin)
+            people.append(face)
+            if let spot = guest.spotId, owned.contains(spot) {
+                occupants[spot] = face
+            } else if let label = guest.spotLabel,
+                      let seat = seats.first(where: { $0.label == label && owned.contains($0.bareId) && occupants[$0.bareId] == nil }) {
+                occupants[seat.bareId] = face
+            }
+        }
         return BookedPartyRoom(
             seats: seats,
             radius: SeatLayout(seats: seats).seatRadius,
@@ -236,17 +264,36 @@ extension SessionBookingModel {
     }
 }
 
+/// The booked room each session last drew, for the app's run: a page opened
+/// again, or straight after its booking sheet closes (which leaves the room
+/// it just drew here), draws the room at once rather than a skeleton, then
+/// confirms it with a fresh read.
+@MainActor enum BookedRoomCache {
+    static var rooms: [String: BookedPartyRoom] = [:]
+}
+
 /// The session page's booked map: drawn once the room is read, at its fixed
 /// height from the start when the booking is known to hold spots, so the
 /// card under it never moves.
 struct BookedPartyMapArea: View {
     let sessionId: ID
     let management: BookingManagementModel?
+    /// The guests the viewer booked on their own bookings, faced on their spots.
+    var guests: [BookedGuest] = []
 
     @Environment(VerticalsHost.self) private var host
     @State private var room: BookedPartyRoom?
     @State private var loaded = false
     @State private var showsWholeMap = false
+
+    init(sessionId: ID, management: BookingManagementModel?, guests: [BookedGuest] = []) {
+        self.sessionId = sessionId
+        self.management = management
+        self.guests = guests
+        // The room this session last drew, handed on from the booking sheet
+        // or an earlier visit: no skeleton while the fresh read lands.
+        _room = State(initialValue: BookedRoomCache.rooms[sessionId.rawValue])
+    }
 
     private var holdsSpots: Bool { management?.onSpotMap == true }
 
@@ -258,7 +305,14 @@ struct BookedPartyMapArea: View {
                 room.preview
                     .closeUp(opening: { showsWholeMap = true }, label: L10n.string("bookedMap.openWholeMap"))
                     .transition(.opacity)
-                    .sheet(isPresented: $showsWholeMap) {
+                    // Opened from the card or from the check-in step's Spot map.
+                    .sheet(isPresented: Binding(
+                        get: { showsWholeMap || management?.showsSpotMap == true },
+                        set: { shown in
+                            showsWholeMap = shown
+                            if !shown { management?.showsSpotMap = false }
+                        }
+                    )) {
                         BookedWholeMapSheet(room: room)
                     }
             } else if holdsSpots, !loaded {
@@ -266,12 +320,13 @@ struct BookedPartyMapArea: View {
             }
         }
         .sessionsAnimation(value: room)
-        .task(id: TaskKey(booking: management?.booking?.id, holdsSpots: holdsSpots)) {
+        .task(id: TaskKey(booking: management?.booking?.id, holdsSpots: holdsSpots, guests: guests)) {
             guard holdsSpots else { return }
-            let next = try? await SessionBookingModel.bookedRoom(host: host, sessionId: sessionId, booking: management?.booking)
+            let next = try? await SessionBookingModel.bookedRoom(host: host, sessionId: sessionId, booking: management?.booking, guests: guests)
             if !Task.isCancelled {
                 room = next
                 loaded = true
+                BookedRoomCache.rooms[sessionId.rawValue] = next
             }
         }
     }
@@ -279,6 +334,7 @@ struct BookedPartyMapArea: View {
     private struct TaskKey: Hashable {
         let booking: ID?
         let holdsSpots: Bool
+        let guests: [BookedGuest]
     }
 }
 
@@ -300,15 +356,19 @@ struct BookedPartyMapSkeleton: View {
                 GeometryReader { proxy in
                     let pitch = proxy.size.height / CGFloat(Self.rows)
                     let side = pitch * 0.78
+                    // A spot's silhouette, upright and narrower than its row
+                    // is deep — a reformer, a bike, a mat or a seat all read
+                    // as it — never a disc the room then swaps for reformers.
+                    let across = side * 0.5
                     // Odd, so one column sits on the card's centre line, as
                     // the party's spot does in the close-up.
-                    let columns = Int((proxy.size.width / pitch).rounded(.up)) | 1
+                    let columns = Int((proxy.size.width / (across * 2)).rounded(.up)) | 1
                     VStack(spacing: pitch - side) {
                         ForEach(0..<Self.rows, id: \.self) { _ in
-                            HStack(spacing: pitch - side) {
+                            HStack(spacing: across) {
                                 ForEach(0..<columns, id: \.self) { _ in
-                                    SkeletonView(cornerRadius: \.round)
-                                        .frame(width: side, height: side)
+                                    SkeletonView()
+                                        .frame(width: across, height: side)
                                 }
                             }
                         }

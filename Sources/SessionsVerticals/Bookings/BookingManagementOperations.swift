@@ -123,6 +123,8 @@ struct BookingManagementQuery: CachedGraphQLOperation {
             activity {
               id
               name
+              # A performance's places are tickets; a class's are checked in.
+              type
               reminders {
                 askToConfirm
               }
@@ -223,6 +225,8 @@ struct BookingManagementQuery: CachedGraphQLOperation {
                     }
                     let id: ID
                     let name: String
+                    /// Optional so an older cached answer still decodes.
+                    var type: String? = nil
                     let reminders: [Reminder]
                     let business: Business
                 }

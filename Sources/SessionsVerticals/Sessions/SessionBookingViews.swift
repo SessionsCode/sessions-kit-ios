@@ -188,10 +188,14 @@ public struct SessionBookingView: View {
                         .foregroundStyle(brand.accentTextColor)
                         .accessibilityValue(ticketsLabel(admissions))
                 } else if let admissions = detail.bookedAdmissions {
+                    // A performance's places are tickets and seats; a class's
+                    // are spots, as Android and the web say them.
+                    let places = detail.placeCountLabel(admissions)
                     Label(
-                        detail.bookedSeat.map { String(format: L10n.string("showtimes.youHaveSeat %@ %@"), ticketsLabel(admissions), $0) }
-                            ?? String(format: L10n.string("showtimes.youHave %@"), ticketsLabel(admissions)),
-                        systemImage: "ticket.fill"
+                        detail.bookedSeat.map {
+                            String(format: L10n.string(detail.saysTicketsForPlaces ? "showtimes.youHaveSeat %@ %@" : "showtimes.youHaveSpot %@ %@"), places, $0)
+                        } ?? String(format: L10n.string("showtimes.youHave %@"), places),
+                        systemImage: detail.saysTicketsForPlaces ? "ticket.fill" : "checkmark.circle.fill"
                     )
                     .font(SessionsTypography.rowSubtitle)
                     .foregroundStyle(brand.accentTextColor)
@@ -1075,6 +1079,9 @@ struct SeatMapView: View {
     @State private var width: CGFloat = 320
     /// How far two fingers have drawn the map in: 1 is fitted.
     @State private var zoom: CGFloat = 1
+    /// The stage's name measured as drawn, so the fit takes in the outline
+    /// that grows round it.
+    @State private var stageNameWidth: CGFloat = 0
 
     /// Big enough for the seat's number to read, small enough that a
     /// phone-width house of a dozen seats a row fits without scrolling.
@@ -1120,6 +1127,13 @@ struct SeatMapView: View {
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .background {
+            stageName?
+                .fixedSize()
+                .hidden()
+                .accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stageNameWidth = $0 }
+        }
         // Another section opens fitted, not zoomed into a corner of the last.
         .onChange(of: model.selectedSectionId) { zoom = 1 }
     }
@@ -1139,24 +1153,68 @@ struct SeatMapView: View {
     private static let boxAspect = 0.75
 
     /// The map fitted to the width, then drawn `zoom` times larger.
+    ///
+    /// Fitted to what the room draws — the spots' drawings, the row letters
+    /// just past their ends, the stage with its name — with the rows in the
+    /// middle of the card, so a reformer reads at a usable size on a phone.
+    /// The letters and the stage's name are sized in points, so the fit
+    /// takes them in at the scale it lands on.
     private func layoutGeometry(zoom: CGFloat) -> Geometry {
-        guard var bounds = model.seatBounds else {
+        guard let seatBounds = model.seatBounds else {
             return Geometry(origin: (0, 0), scale: 1, size: CGSize(width: width, height: 0))
         }
-        // Room for the row letters at either end, when there are any.
-        let letterRoom = rowsToLetter.isEmpty ? 0 : seatRadius * 1.6
-        bounds.minX -= letterRoom
-        bounds.maxX += letterRoom
-        let turned = SpotMapTurn.decide(
-            content: CGSize(width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY),
-            box: CGSize(width: Double(width), height: Double(width) * Self.boxAspect)
-        )
-        if turned {
-            bounds = (minX: bounds.minY, minY: -bounds.maxX, maxX: bounds.maxY, maxY: -bounds.minX)
+        let rows = rowsToLetter
+        let box = CGSize(width: Double(width), height: Double(width) * Self.boxAspect)
+        // The spots' own middle, which the card centres on.
+        let spots = model.layout.reduce((min: Double.infinity, max: -Double.infinity)) { span, seat in
+            let half = model.seatDrawnFootprint(seat)
+            return (Swift.min(span.min, seat.x - half.x), Swift.max(span.max, seat.x + half.x))
         }
+        let stageLabel = stageLabelWidth()
+        func fitted(atScale guess: Double?) -> (bounds: (minX: Double, minY: Double, maxX: Double, maxY: Double), turned: Bool, fit: Double) {
+            var bounds = seatBounds
+            if !rows.isEmpty {
+                let letter = guess.map { Double(letterPoints(scale: $0)) / $0 } ?? seatRadius * 0.95
+                let room = SpotMapFit.rowLetterRoom(letterSize: letter)
+                for row in rows {
+                    guard let first = row.first, let last = row.last else { continue }
+                    bounds.minX = Swift.min(bounds.minX, first.x - model.seatDrawnFootprint(first).x - room)
+                    bounds.maxX = Swift.max(bounds.maxX, last.x + model.seatDrawnFootprint(last).x + room)
+                }
+            }
+            // A stage drawn round its name grows past its authored width.
+            if let stage = model.seatStage, let stageLabel, let guess {
+                let half = stageLabel / guess / 2
+                bounds.minX = Swift.min(bounds.minX, stage.x - half)
+                bounds.maxX = Swift.max(bounds.maxX, stage.x + half)
+            }
+            if spots.min < spots.max {
+                let centred = SpotMapFit.centred(minX: bounds.minX, maxX: bounds.maxX, on: (spots.min + spots.max) / 2)
+                bounds.minX = centred.minX
+                bounds.maxX = centred.maxX
+            }
+            let turned = SpotMapTurn.decide(
+                content: CGSize(width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY),
+                box: box
+            )
+            if turned {
+                bounds = (minX: bounds.minY, minY: -bounds.maxX, maxX: bounds.maxY, maxY: -bounds.minX)
+            }
+            return (bounds, turned, Double(width) / max(bounds.maxX - bounds.minX, 1))
+        }
+        // Each pass reserves the letters and the stage's name at the last
+        // pass's scale, which the reservation then shrinks: passes until it
+        // holds still, so the name is reserved at the scale it is drawn at.
+        var pass = fitted(atScale: nil)
+        for _ in 0..<16 {
+            let next = fitted(atScale: pass.fit)
+            let settled = abs(next.fit - pass.fit) <= pass.fit * 0.0005
+            pass = next
+            if settled { break }
+        }
+        let (bounds, turned, fit) = pass
         let extentX = max(bounds.maxX - bounds.minX, 1)
         let extentY = max(bounds.maxY - bounds.minY, 1)
-        let fit = Double(width) / extentX
         // A drawn seat (a reformer, a bike) keeps its whole drawing in the
         // fit; only a seat that would shrink under a tap target scrolls.
         let legible = Double(minimumSeat) / max(model.seatMinimumSize, seatRadius * 2)
@@ -1167,6 +1225,27 @@ struct SeatMapView: View {
             size: CGSize(width: max(Double(width), extentX * scale), height: extentY * scale),
             turned: turned
         )
+    }
+
+    /// A row letter's size in points at `scale`: in step with the spots, but
+    /// never shouting over them nor too small to read.
+    private func letterPoints(scale: Double) -> CGFloat {
+        CGFloat(min(15, max(9, seatRadius * scale * 0.95)))
+    }
+
+    /// The stage's name as the map draws it: in the outline when the stage
+    /// has no mark.
+    private var stageName: Text? {
+        guard let stage = model.seatStage, stage.labelDisplay != "none", stage.mark == nil else { return nil }
+        let label = stage.label ?? (stage.isScreen ? L10n.string("showtimes.screen") : L10n.string("showtimes.stage"))
+        return Text(label.uppercased()).font(SessionsTypography.caption.weight(.bold)).tracking(1.5)
+    }
+
+    /// How wide, in points, a stage drawn round its name is: `nil` for a
+    /// stage that shows a mark or only an edge, which keep their own width.
+    private func stageLabelWidth() -> Double? {
+        guard stageName != nil, stageNameWidth > 0 else { return nil }
+        return Double(stageNameWidth) + Double(SessionsSpacing.md) * 2
     }
 
     /// Where an authored map point draws: turned first when the map is.
@@ -1199,25 +1278,33 @@ struct SeatMapView: View {
             // Turned, the stage's long side runs down the map's left.
             let across = (geometry.turned ? stage.depth : stage.width) * geometry.scale
             let down = (geometry.turned ? stage.width : stage.depth) * geometry.scale
-            let rect = CGRect(
+            var rect = CGRect(
                 x: center.x - across / 2,
                 y: center.y - down / 2,
                 width: max(across, geometry.turned ? 10 : 0),
                 height: max(down, geometry.turned ? 0 : 10)
             )
+            let label = stage.label ?? (stage.isScreen ? L10n.string("showtimes.screen") : L10n.string("showtimes.stage"))
+            let name = context.resolve(
+                Text(label.uppercased()).font(SessionsTypography.caption.weight(.bold)).tracking(1.5).foregroundStyle(palette.ink.opacity(0.62))
+            )
+            if stage.mark == nil {
+                // The outline holds its name: a short stage grows round the
+                // word rather than the word running out past both its ends.
+                let fits = name.measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
+                let width = max(rect.width, fits.width + SessionsSpacing.md * 2)
+                let height = max(rect.height, fits.height + SessionsSpacing.xs * 2)
+                rect = CGRect(x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height)
+            }
             let shape = Path(roundedRect: rect, cornerRadius: brand.radii.nested.sm)
             context.fill(shape, with: .color(palette.ink.opacity(0.14)))
             context.stroke(shape, with: .color(palette.ink.opacity(0.45)), lineWidth: 1)
-            let label = stage.label ?? (stage.isScreen ? L10n.string("showtimes.screen") : L10n.string("showtimes.stage"))
             if let mark = stage.mark {
                 // The mark stands in for the name, which the legend carries
                 // in full — a small studio stage read "IN…" as text.
                 SpotMapDrawing.drawStageMark(mark, label: label, labelDisplay: stage.labelDisplay, in: rect, scale: geometry.scale, context: &context, brand: brand)
             } else {
-                context.draw(
-                    Text(label.uppercased()).font(SessionsTypography.caption.weight(.bold)).tracking(1.5).foregroundStyle(palette.ink.opacity(0.62)),
-                    at: CGPoint(x: rect.midX, y: rect.midY)
-                )
+                context.draw(name, at: CGPoint(x: rect.midX, y: rect.midY))
             }
         }
         // Each seat in its block's own drawing, coloured as the web map
@@ -1267,19 +1354,29 @@ struct SeatMapView: View {
     /// Each row's letter at both its ends, a little past its outer seats and
     /// in line with the row, so a curved row's letters follow its curve.
     private func drawRowLetters(in context: inout GraphicsContext, geometry: Geometry, color: Color) {
-        let radius = seatRadius * geometry.scale
-        let font = Font.system(size: max(8, radius * 0.95), weight: .medium)
+        let size = letterPoints(scale: geometry.scale)
+        let font = Font.system(size: size, weight: .medium)
         for row in rowsToLetter {
             guard let first = row.first, let last = row.last else { continue }
             let start = point(first.x, first.y, geometry)
             let end = point(last.x, last.y, geometry)
             let length = hypot(end.x - start.x, end.y - start.y)
             let along = length > 0 ? CGVector(dx: (end.x - start.x) / length, dy: (end.y - start.y) / length) : CGVector(dx: 1, dy: 0)
-            let gap = radius * 1.9
+            // Just past the end spot's drawn edge, so the letter reads as its
+            // row's name rather than floating a spot's pitch away.
             let text = context.resolve(Text(first.rowLabel).font(font).foregroundStyle(color))
-            context.draw(text, at: CGPoint(x: start.x - along.dx * gap, y: start.y - along.dy * gap))
-            context.draw(text, at: CGPoint(x: end.x + along.dx * gap, y: end.y + along.dy * gap))
+            let startGap = SpotMapFit.rowLetterOffset(drawnHalfAlong: drawnHalf(first, along: along, geometry), letterSize: Double(size))
+            let endGap = SpotMapFit.rowLetterOffset(drawnHalfAlong: drawnHalf(last, along: along, geometry), letterSize: Double(size))
+            context.draw(text, at: CGPoint(x: start.x - along.dx * startGap, y: start.y - along.dy * startGap))
+            context.draw(text, at: CGPoint(x: end.x + along.dx * endGap, y: end.y + along.dy * endGap))
         }
+    }
+
+    /// Half `seat`'s drawing along `along` on the canvas, in points.
+    private func drawnHalf(_ seat: Seat, along: CGVector, _ geometry: Geometry) -> Double {
+        let footprint = model.seatDrawnFootprint(seat)
+        let half = geometry.turned ? (x: footprint.y, y: footprint.x) : footprint
+        return (half.x * abs(along.dx) + half.y * abs(along.dy)) * geometry.scale
     }
 
     /// The rows that say their name at their ends, each in order across: only a
@@ -2396,6 +2493,10 @@ struct BookingOutcomeView: View {
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
+    /// The whole room, opened from the booked map's close-up.
+    @State private var showsWholeMap = false
+    /// The timeline's medallion, which the head's title line is centred on.
+    @ScaledMetric(relativeTo: .body) private var medallion: CGFloat = 32
 
     var body: some View {
         Group {
@@ -2465,7 +2566,7 @@ struct BookingOutcomeView: View {
                     Text(detail.eventDateLine ?? BookingTimeline.longDateTime(detail.startAt, timeZone: detail.timeZone))
                         .font(SessionsTypography.rowSubtitle)
                         .foregroundStyle(brand.surfacePrimaryText)
-                    StatusBadge(L10n.string("schedule.status.booked"), tone: .positive)
+                    StatusBadge.booked(L10n.string("schedule.status.booked"))
                 }
             }
             .padding(.horizontal)
@@ -2478,9 +2579,12 @@ struct BookingOutcomeView: View {
     /// the web's booked card — on the hero's trailing edge, clear of the words.
     private func partyFaces(_ detail: BookableSession) -> some View {
         let guests = model.party.guests.map { $0.name.nilIfBlank }
-        let people: [(name: String?, url: URL?)] =
-            [(model.attendee == .myself ? (detail.viewerName ?? model.viewerNameSeen) : model.guestName.nilIfBlank, model.attendee == .myself ? (detail.viewerAvatarURL ?? model.viewerAvatarSeen) : nil)]
-            + guests.map { ($0, nil) }
+        let viewer: (name: String?, url: URL?) = (detail.viewerName ?? model.viewerNameSeen, detail.viewerAvatarURL ?? model.viewerAvatarSeen)
+        // The viewer leads, as on the session page — beside a guest they
+        // booked too, when they hold a place of their own.
+        let people: [(name: String?, url: URL?)] = model.attendee == .myself
+            ? [viewer] + guests.map { ($0, nil) }
+            : (detail.bookedAdmissions != nil ? [viewer] : []) + [(model.guestName.nilIfBlank, nil)] + guests.map { ($0, nil) }
         let shown = people.prefix(3)
         return HStack(spacing: -10) {
             ForEach(Array(shown.enumerated()), id: \.offset) { index, person in
@@ -2545,13 +2649,24 @@ struct BookingOutcomeView: View {
                     // them, and the party's faces and places on the corner
                     // away from them: drawn from the booking itself, so it is
                     // there from the moment the booking lands.
+                    // A close-up of the party's corner of the room, as the
+                    // session page's booked map draws it; a tap opens the
+                    // whole room.
                     if showsMap, let room = model.justBookedRoom {
                         room.preview
+                            .closeUp(opening: { showsWholeMap = true }, label: L10n.string("bookedMap.openWholeMap"))
+                            .sheet(isPresented: $showsWholeMap) {
+                                BookedWholeMapSheet(room: room)
+                            }
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         BookingTimelineStep(systemImage: "checkmark", emphasized: true, continues: !rows.isEmpty) {
-                            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                                HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                // The title's line is the medallion's height and
+                                // centred on it; the ⋯ keeps its 44pt target
+                                // without making the line taller, so the line
+                                // under the title sits right beneath it.
+                                HStack(alignment: .center) {
                                     Text(title)
                                         .font(SessionsTypography.heroTitle)
                                         .accessibilityAddTraits(.isHeader)
@@ -2570,24 +2685,34 @@ struct BookingOutcomeView: View {
                                                 .contentShape(Rectangle())
                                         }
                                         .accessibilityLabel(L10n.string("bookingCard.actions"))
+                                        .padding(.vertical, -6)
                                     }
                                 }
+                                .frame(minHeight: medallion)
                                 // The party's faces, the viewer first, beside who and where.
                                 HStack(spacing: SessionsSpacing.sm) {
                                     if !showsMap, let detail { partyFaces(detail) }
+                                    // Who and where, a subdued line under the
+                                    // news, as the session page's steps say it.
                                     if let party = partyLine {
                                         Text(party)
                                             .font(SessionsTypography.rowSubtitle)
-                                            .foregroundStyle(brand.surfacePrimaryText)
+                                            .foregroundStyle(Color.sessionsSubduedText)
                                     }
                                 }
-                                if let paid = model.bookedPaymentLine {
-                                    Text(paid)
-                                        .font(SessionsTypography.rowSubtitle)
-                                        .foregroundStyle(Color.sessionsSubduedText)
+                                // What paid and the code, on the payment card the
+                                // session page's booked step draws: one marker for
+                                // the viewer's own booking and a guest's.
+                                if !model.bookedPaymentChipLines.isEmpty || model.confirmationCode != nil {
+                                    BookedPaymentChip(
+                                        lines: model.bookedPaymentChipLines,
+                                        code: model.confirmationCode,
+                                        receiptLink: model.bookedReceiptLink
+                                    )
+                                    .padding(.top, SessionsSpacing.sm)
+                                    .transition(.opacity)
                                 }
                             }
-                            .padding(.top, SessionsSpacing.xs)
                         }
                         BookingTimelineView(rows: rows, place: detail.flatMap { detail in
                             detail.locationName.map {
@@ -2597,11 +2722,6 @@ struct BookingOutcomeView: View {
                     }
                     if let detail {
                         about(detail)
-                    }
-                    // The code is a reference at the foot, not a chip up top.
-                    if let code = model.confirmationCode {
-                        ConfirmationCodeLine(code: code)
-                            .transition(.opacity)
                     }
                 }
                 .padding()
@@ -2643,7 +2763,10 @@ struct BookingOutcomeView: View {
         } else {
             line = [model.bookedAdmissions > 1 ? L10n.string("manage.people \(model.bookedAdmissions)") : nil, seats]
         }
-        let parts = line.compactMap { $0 }
+        // A place booked for someone else says whose guest it is, as the
+        // session page's guest step does: "Your guest · Spot 6".
+        let guest = model.bookedAttendee == .guest ? L10n.string("booking.booked.yourGuest") : nil
+        let parts = ([guest] + line).compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

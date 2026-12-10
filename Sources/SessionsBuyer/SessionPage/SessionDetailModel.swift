@@ -34,6 +34,21 @@ final class SessionDetailModel {
     struct Payload: Sendable, Hashable {
         var summary: Summary
         var myBooking: MyBooking?
+        /// The places the viewer booked for others, live ones only, oldest first.
+        var guests: [GuestBooking] = []
+    }
+
+    /// A place the viewer booked for somebody else: its own booking and order.
+    struct GuestBooking: Sendable, Hashable {
+        let id: ID
+        /// Nil for a ticket guest who was never named.
+        let name: String?
+        let avatarURL: URL?
+        let avatarThumbHash: String?
+        let spotId: String?
+        let spotLabel: String?
+        let payment: BookingPayment
+        let confirmationCode: String?
     }
 
     struct Summary: Sendable, Hashable {
@@ -338,7 +353,22 @@ final class SessionDetailModel {
                 confirmationCode: $0.confirmationCode?.nilIfBlank
             )
         }
-        return Payload(summary: summary, myBooking: myBooking)
+        // A cancelled guest has no place left to show. A guest with no name
+        // is an unnamed ticket, counted as one of "2 guests".
+        let guests = (session.myGuestBookings ?? []).compactMap { guest -> GuestBooking? in
+            guard guest.status != "cancelled" else { return nil }
+            return GuestBooking(
+                id: guest.id,
+                name: guest.participant?.name?.nilIfBlank,
+                avatarURL: guest.participant?.avatar?.url.flatMap(URL.init(string:)),
+                avatarThumbHash: guest.participant?.avatar?.thumbhash,
+                spotId: guest.spot?.id.rawValue,
+                spotLabel: guest.spot?.label,
+                payment: Self.payment(purchase: guest.purchase, laterPurchases: [], items: guest.items),
+                confirmationCode: guest.confirmationCode?.nilIfBlank
+            )
+        }
+        return Payload(summary: summary, myBooking: myBooking, guests: guests)
     }
 
     /// What one admission of this activity is called, the unit its price is
@@ -358,7 +388,18 @@ final class SessionDetailModel {
     /// What paid for the booking: every order's money, and the pass or
     /// membership a line was settled with.
     nonisolated static func payment(of booking: PublicSessionDetailsQuery.Data.Session.MyBooking) -> BookingPayment {
-        let orders = ([booking.purchase].compactMap { $0 } + (booking.laterPurchases ?? [])).map { order in
+        payment(purchase: booking.purchase, laterPurchases: booking.laterPurchases ?? [], items: booking.items)
+    }
+
+    /// What paid for a booking's orders and lines — the viewer's own or a
+    /// guest's.
+    nonisolated static func payment(
+        purchase: PublicSessionDetailsQuery.Data.Session.MyBooking.Purchase?,
+        laterPurchases: [PublicSessionDetailsQuery.Data.Session.MyBooking.Purchase],
+        items: [PublicSessionDetailsQuery.Data.Session.MyBooking.BookingItem]
+    ) -> BookingPayment {
+        let all = [purchase].compactMap { $0 } + laterPurchases
+        let orders = all.map { order in
             BookingPayment.Order(
                 total: order.total,
                 balanceDue: order.balanceDue ?? 0,
@@ -366,7 +407,7 @@ final class SessionDetailModel {
                 refunded: (order.refunds ?? []).reduce(0) { $0 + $1.amount }
             )
         }
-        let credit = booking.items.lazy.compactMap(\.fundedBy).first.flatMap { funded -> BookingPayment.Credit? in
+        let credit = items.lazy.compactMap(\.fundedBy).first.flatMap { funded -> BookingPayment.Credit? in
             switch funded.kind {
             case "membership": return .init(kind: .membership, name: funded.product?.name)
             case "pass": return .init(kind: .pass, name: funded.product?.name)
@@ -375,9 +416,8 @@ final class SessionDetailModel {
         }
         // The receipt to open beside "Paid $X": the booking's own order's, else
         // the first later one's. A pending checkout has nothing to receipt.
-        let receiptLink = ([booking.purchase].compactMap { $0 } + (booking.laterPurchases ?? []))
-            .first { $0.status != "pending" && $0.receipt != nil }?.receipt?.url
-        return BookingPayment(orders: orders, credit: credit, hasItems: !booking.items.isEmpty, receiptLink: receiptLink)
+        let receiptLink = all.first { $0.status != "pending" && $0.receipt != nil }?.receipt?.url
+        return BookingPayment(orders: orders, credit: credit, hasItems: !items.isEmpty, receiptLink: receiptLink)
     }
 
     /// Resolves the tap action for the primary CTA given the current auth

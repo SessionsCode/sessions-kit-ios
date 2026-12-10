@@ -76,15 +76,24 @@ public struct StatusBadge: View {
     private let tone: Tone
     private let systemImage: String?
     private let filled: Bool
+    private let imageAtEnd: Bool
 
     /// `systemImage` replaces the dot, as a web `Tag`'s `icon` does.
     /// `filled` draws an accent badge in the accent itself with its on-accent
     /// label — a schedule row the viewer has booked.
-    public init(_ text: String, tone: Tone = .neutral, systemImage: String? = nil, filled: Bool = false) {
+    public init(_ text: String, tone: Tone = .neutral, systemImage: String? = nil, filled: Bool = false, imageAtEnd: Bool = false) {
         self.text = text
         self.tone = tone
         self.systemImage = systemImage
         self.filled = filled && tone == .accent
+        self.imageAtEnd = imageAtEnd && systemImage != nil
+    }
+
+    /// "Booked ✓": a held place, quiet, its check after the word — no tone,
+    /// which a brand's themed surface can't be trusted to carry. The web
+    /// sheet's and Android's booked tag.
+    public static func booked(_ text: String) -> StatusBadge {
+        StatusBadge(text, tone: .neutral, systemImage: "checkmark.circle.fill", imageAtEnd: true)
     }
 
     public var body: some View {
@@ -93,6 +102,11 @@ public struct StatusBadge: View {
         // `Tag`'s, so a pale brand's badge still clears AA.
         let ink = filled ? brand.accentOnColor : tone == .accent ? brand.accentTextColor : tone.color
         HStack(spacing: SessionsSpacing.xs) {
+            if imageAtEnd {
+                Text(text)
+                    .font(SessionsTypography.caption.weight(.semibold))
+                    .foregroundStyle(ink)
+            }
             if let systemImage {
                 Image(systemName: systemImage)
                     .font(.caption2.weight(.semibold))
@@ -103,9 +117,11 @@ public struct StatusBadge: View {
                     .fill(filled ? ink : color)
                     .frame(width: 6, height: 6)
             }
-            Text(text)
-                .font(SessionsTypography.caption.weight(.semibold))
-                .foregroundStyle(ink)
+            if !imageAtEnd {
+                Text(text)
+                    .font(SessionsTypography.caption.weight(.semibold))
+                    .foregroundStyle(ink)
+            }
         }
         .padding(.horizontal, SessionsSpacing.sm)
         .padding(.vertical, SessionsSpacing.xs)

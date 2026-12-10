@@ -121,14 +121,15 @@ public struct BookingDoorButton: View {
             Button {
                 model.sheet = action
             } label: {
-                Image(systemName: action == .tickets ? "ticket" : "qrcode")
+                // A ticket is a performance's; anything else is shown as a code.
+                Image(systemName: action == .tickets && model.booking?.isPerformance == true ? "ticket" : "qrcode")
                     .font(.title3)
                     .foregroundStyle(brand.accentTextColor)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(L10n.string(action == .tickets ? "tickets.showTickets" : "checkIn.menu"))
+            .accessibilityLabel(L10n.string(action == .tickets ? "tickets.showTickets" : model.hasGuestCodes ? "checkIn.menuPlural" : "checkIn.menu"))
         }
     }
 }

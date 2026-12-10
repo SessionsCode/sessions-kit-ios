@@ -73,11 +73,12 @@ struct BookedPaymentChip: View {
                             Text(L10n.string("booking.confirmationCode.eyebrow"))
                         }
                         Text(code)
-                            .monospaced()
                             .textSelection(.enabled)
                             .speechSpellsOutCharacters()
                     }
-                    .font(SessionsTypography.rowSubtitle)
+                    // A reference, not the news: the card's own type, a step
+                    // quieter than what paid.
+                    .font(SessionsTypography.caption)
                     .foregroundStyle(Color.sessionsSubduedText)
                     .accessibilityElement(children: .combine)
                 }
@@ -150,7 +151,9 @@ struct BookedPaymentChip: View {
 
 /// The check-in code on the check-in step, as a small ticket stub: the code
 /// on its own white card, and what it is for — opening the full code. The
-/// web's `CheckInTimelineAction`.
+/// web's `CheckInTimelineAction`. With guests booked too it reads "Check-in
+/// codes", "You and Goo Bar · 2 codes", and opens on the viewer's own. The
+/// stub hugs its content, never narrower than a ticket (``CheckInStubWidth``).
 struct CheckInStub: View {
     let model: BookingManagementModel
 
@@ -158,22 +161,68 @@ struct CheckInStub: View {
 
     var body: some View {
         if let url = model.checkInURL() {
-            Button {
-                model.sheet = .checkIn
-            } label: {
-                HStack(spacing: SessionsSpacing.md) {
-                    CheckInQRCode(url: url, booking: model.booking, size: 64)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L10n.string("checkIn.heading"))
-                            .font(SessionsTypography.rowTitleStrong)
-                            .foregroundStyle(.primary)
-                        Text(L10n.string("checkIn.subheading"))
-                            .font(SessionsTypography.rowSubtitle)
-                            .foregroundStyle(Color.sessionsSubduedText)
-                            .fixedSize(horizontal: false, vertical: true)
+            CheckInStubWidth(minWidth: 280) {
+                HStack(alignment: .center, spacing: SessionsSpacing.md) {
+                    Button {
+                        model.sheet = .checkIn
+                    } label: {
+                        CheckInQRCode(url: url, booking: model.booking, size: 64)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.string(model.hasGuestCodes ? "checkIn.headingPlural" : "checkIn.heading"))
+                    .accessibilityHint(caption)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button {
+                            model.sheet = .checkIn
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.string(model.hasGuestCodes ? "checkIn.headingPlural" : "checkIn.heading"))
+                                    .font(SessionsTypography.rowTitleStrong)
+                                    .foregroundStyle(.primary)
+                                Text(caption)
+                                    .font(SessionsTypography.caption)
+                                    .foregroundStyle(Color.sessionsSubduedText)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHidden(true)
+                        // The spot it checks in to, with the way to see it in
+                        // the room on the same line — the web's stub.
+                        if let spot = model.booking?.spotLabel {
+                            HStack(spacing: SessionsSpacing.sm) {
+                                HStack(spacing: SessionsSpacing.xs) {
+                                    Text(L10n.string(model.spotIsSeat ? "tickets.seat" : "manage.spot").uppercased())
+                                        .font(SessionsTypography.captionSmall.weight(.semibold))
+                                        .tracking(0.6)
+                                        .foregroundStyle(Color.sessionsSubduedText)
+                                    Text(spot)
+                                        .font(SessionsTypography.rowTitleStrong)
+                                        .foregroundStyle(.primary)
+                                }
+                                .fixedSize()
+                                .accessibilityElement(children: .combine)
+                                Button {
+                                    model.showsSpotMap = true
+                                } label: {
+                                    Label(L10n.string("bookedMap.heading"), systemImage: "map")
+                                        .font(SessionsTypography.captionSmall.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .padding(.horizontal, SessionsSpacing.sm)
+                                        .padding(.vertical, 4)
+                                        .background(Color.primary.opacity(0.08), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.top, 2)
+                        }
+                    }
+                    // Past a short stub's words, the chevron keeps to the
+                    // stub's own trailing edge.
+                    Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.sessionsSubduedText)
@@ -182,11 +231,93 @@ struct CheckInStub: View {
                 .padding(SessionsSpacing.sm)
                 .padding(.trailing, SessionsSpacing.xs)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.string("checkIn.heading"))
-            .accessibilityHint(L10n.string("checkIn.subheading"))
+        }
+    }
+
+    /// What the code is for, or — with guests' codes too — whose they are.
+    private var caption: String {
+        model.hasGuestCodes
+            ? BookedGuestNames.codesCaption(model.guestCodes.map(\.namedOrNil))
+            : L10n.string("checkIn.subheading")
+    }
+}
+
+/// The stub's width: its content's own, never under `minWidth` (so a short
+/// stub doesn't read as a chip) nor wider than the column, at its leading
+/// edge — rather than stretching across the column because it can.
+struct CheckInStubWidth: Layout {
+    let minWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let width = width(proposal, child)
+        let height = child.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    }
+
+    private func width(_ proposal: ProposedViewSize, _ child: LayoutSubview) -> CGFloat {
+        let ideal = max(minWidth, child.sizeThatFits(.unspecified).width)
+        guard let limit = proposal.width, limit.isFinite else { return ideal }
+        return min(ideal, limit)
+    }
+}
+
+
+/// The check-in step's heading buttons: the code as a QR button when the
+/// booking has no spot for a stub to show (or the tickets, for a party), and
+/// a ⋯ with what can be done at the door. The web's `CheckInRowActions`.
+struct CheckInRowButtons: View {
+    let model: BookingManagementModel
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        let action = model.doorAction
+        HStack(spacing: 0) {
+            if action == .tickets || (action == .checkIn && model.booking?.spotLabel == nil) {
+                BookingDoorButton(model: model)
+            }
+            Menu {
+                if action == .tickets {
+                    Button {
+                        model.sheet = .tickets
+                    } label: {
+                        Label(L10n.string("tickets.showTickets"), systemImage: "qrcode")
+                    }
+                } else {
+                    Button {
+                        model.sheet = .checkIn
+                    } label: {
+                        Label(L10n.string(model.hasGuestCodes ? "checkIn.menuPlural" : "checkIn.menu"), systemImage: "qrcode")
+                    }
+                }
+                if model.onSpotMap {
+                    Button {
+                        model.showsSpotMap = true
+                    } label: {
+                        Label(L10n.string("bookedMap.heading"), systemImage: "map")
+                    }
+                }
+                if model.canChangeSpot {
+                    Button {
+                        model.sheet = .changeSpot
+                    } label: {
+                        Label(L10n.string(model.spotIsSeat ? "changeSpot.heading.seat" : "changeSpot.heading.spot"), systemImage: "arrow.left.arrow.right")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.title3)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(L10n.string("checkIn.actions"))
         }
     }
 }

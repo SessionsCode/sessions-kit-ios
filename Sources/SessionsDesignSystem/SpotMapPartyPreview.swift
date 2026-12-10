@@ -195,10 +195,17 @@ public struct SpotMapPartyPreview: View {
             ZStack(alignment: .topLeading) {
                 ForEach(layout.spots.filter { occupants[$0.id] != nil }) { spot in
                     if let face = occupants[spot.id] {
-                        let side = max(14, min(spot.cellWidth, spot.cellDepth) * scale * 0.62)
+                        // At the far end of a long spot, clear of its number,
+                        // as large as its short side; on a seat, in the
+                        // number's place — the web map's placement.
+                        let placement = SpotMapDrawing.occupantPlacement(spot, scale: scale)
+                        let side = max(14, placement.diameter)
                         Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: side)
                             .overlay(brand.radii.roundShape.stroke(brand.surfacePrimaryBackground, lineWidth: 1.5))
-                            .position(x: (spot.x - layout.window.minX) * scale, y: (spot.y - layout.window.minY) * scale)
+                            .position(
+                                x: (spot.x - layout.window.minX) * scale + placement.offset.x,
+                                y: (spot.y - layout.window.minY) * scale + placement.offset.y
+                            )
                     }
                 }
             }
@@ -408,9 +415,12 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         func fit(_ center: Double, _ size: Double, _ start: Double, _ length: Double) -> Double {
             size >= length ? start + length / 2 - size / 2 : min(max(center - size / 2, start), start + length - size)
         }
+        // Slid inside the room grown by the ring, so a party by the wall keeps
+        // the ring on that side too: a party in the back row is never cut by
+        // the card's edge.
         return CGRect(
-            x: fit(party.midX, width, room.minX, room.width),
-            y: fit(party.midY, height, room.minY, room.height),
+            x: fit(party.midX, width, room.minX - around, room.width + around * 2),
+            y: fit(party.midY, height, room.minY - around, room.height + around * 2),
             width: width,
             height: height
         )

@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import SessionsDesignSystem
+import SessionsModels
 
 /// The viewer's own place on a session's page — the web's
 /// `RegistrationStatusCardArea`, shared by the Go and white-label apps so the
@@ -52,6 +53,11 @@ public struct BookingStatusCard: View {
     /// What paid, as the booked step's payment card with the confirmation
     /// code, its receipt under the card's ⋯ (``BookedPaymentChip``).
     var payment: BookingPaymentLine? = nil
+    /// The places the viewer booked for others: a step each under their
+    /// own: one "Added" step, a row per guest (``BookedGuestsStep``).
+    var guests: [BookedGuest] = []
+    /// The guests' places are a show's seats rather than a class's spots.
+    var guestsSaySeats = false
 
     public init(
         status: Status,
@@ -89,6 +95,18 @@ public struct BookingStatusCard: View {
 
     public var body: some View {
         card
+            // The guests' door codes ride on the viewer's booking, so its
+            // check-in stub and code sheet offer theirs too.
+            .onChange(of: GuestCodesKey(bookingId: management?.bookingId, guests: guests), initial: true) { _, key in
+                management?.guestCodes = key.guests.map {
+                    GuestCheckInCode(bookingId: $0.bookingId, name: $0.name, isNamed: $0.isNamed, spotLabel: $0.spotLabel)
+                }
+            }
+    }
+
+    private struct GuestCodesKey: Equatable {
+        let bookingId: ID?
+        let guests: [BookedGuest]
     }
 
     private var card: some View {
@@ -129,17 +147,17 @@ public struct BookingStatusCard: View {
     }
 
     /// Whether the timeline under the booked step has a check-in step to
-    /// carry the check-in code, as a ticket stub.
+    /// carry the door's code or tickets — a stub with the spot, or the
+    /// step's own QR button and ⋯.
     private var checkInStepCarriesCode: Bool {
         status == .confirmed && !isPreview
-            && management?.doorAction == .checkIn
+            && management?.doorAction != nil
             && timeline.contains { $0.kind == .checkIn }
     }
 
     /// The door button and the ⋯ menu, at the card's top trailing edge. The
-    /// check-in code is the check-in step's own when the timeline has one;
-    /// the button stays for a ticket order's tickets, and for a code with no
-    /// such step to carry it.
+    /// code or tickets are the check-in step's own when the timeline has
+    /// one; the button stays only when no such step can carry them.
     @ViewBuilder private var trailingActions: some View {
         if let management, status != .cancelled, !checkInStepCarriesCode {
             BookingDoorButton(model: management)
@@ -160,7 +178,7 @@ public struct BookingStatusCard: View {
             BookingTimelineStep(
                 systemImage: "checkmark",
                 emphasized: true,
-                continues: !shown.isEmpty
+                continues: !shown.isEmpty || (!isPreview && !guests.isEmpty)
             ) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .top, spacing: SessionsSpacing.xs) {
@@ -198,6 +216,12 @@ public struct BookingStatusCard: View {
                         .transition(.sessionsCollapse)
                     }
                 }
+            }
+            // Each guest's place, as a done step of its own: on the
+            // timeline, with its receipt a tap away.
+            if !isPreview, !guests.isEmpty {
+                BookedGuestsStep(guests: guests, continues: !shown.isEmpty, saysSeats: guestsSaySeats)
+                    .transition(.sessionsCollapse)
             }
             if !shown.isEmpty {
                 BookingTimelineView(rows: shown, place: checkInPlace, ringsCheckIn: true, checkInCode: management)
@@ -315,6 +339,139 @@ extension BookingStatusCard {
         var card = self
         card.checkInPlace = place
         return card
+    }
+}
+
+extension BookingStatusCard {
+    /// The places the viewer booked for others, a step each.
+    func guests(_ guests: [BookedGuest], saysSeats: Bool = false) -> BookingStatusCard {
+        var card = self
+        card.guests = guests
+        card.guestsSaySeats = saysSeats
+        return card
+    }
+}
+
+/// How the "Added" step and the check-in stub name the viewer's guests:
+/// "Goo Bar and Sam Lee", "Goo Bar, Sam Lee and 2 others", "2 guests",
+/// "Goo Bar and 2 guests" — the platform's list formatter joining them.
+enum BookedGuestNames {
+    /// The pieces the list joins: up to three names, else two and "N
+    /// others"; the guests never named as one count.
+    static func items(_ names: [String?]) -> [String] {
+        let named = names.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let unnamed = names.count - named.count
+        if named.count > 3 {
+            return Array(named.prefix(2)) + [L10n.string("booking.guests.others \(named.count - 2 + unnamed)")]
+        }
+        return named + (unnamed > 0 ? [L10n.string("booking.guests.count \(unnamed)")] : [])
+    }
+
+    /// "Added: Goo Bar and 2 guests".
+    static func addedHeading(_ names: [String?], locale: Locale = .current) -> String {
+        L10n.format("booking.guests.added %@", items(names).formatted(.list(type: .and).locale(locale)))
+    }
+
+    /// The check-in stub's caption once guests have codes too: "You and Goo
+    /// Bar · 2 codes", "You and 2 guests · 3 codes".
+    static func codesCaption(_ names: [String?], locale: Locale = .current) -> String {
+        let who = ([L10n.string("checkIn.you")] + items(names)).formatted(.list(type: .and).locale(locale))
+        return "\(who) · \(L10n.string("checkIn.codesCount \(names.count + 1)"))"
+    }
+}
+
+/// The places the viewer booked for others on a session, as one done step of
+/// the booked timeline: a person-add medallion, "Added: Goo Bar and Sam Lee",
+/// their spots, and a row per guest booking — their face, name and spot —
+/// opening that booking's own door code, with its payment card (code and
+/// receipt) under it, so a guest's booking is never out of reach.
+struct BookedGuestsStep: View {
+    let guests: [BookedGuest]
+    /// Draws the rail on past the step, to the steps still to come.
+    let continues: Bool
+    /// A show's places are seats, a class's spots, as the page says them.
+    var saysSeats = false
+
+    @Environment(VerticalsHost.self) private var host
+    /// The guest booking opened from its row: its door code or tickets.
+    @State private var opened: BookingManagementModel?
+
+    var body: some View {
+        BookingTimelineStep(systemImage: "person.badge.plus", emphasized: true, continues: continues) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(BookedGuestNames.addedHeading(guests.map { $0.isNamed ? $0.name : nil }))
+                    .font(SessionsTypography.rowTitleStrong)
+                    .foregroundStyle(.primary)
+                    // Level with the medallion's middle, as the head's title.
+                    .padding(.top, SessionsSpacing.xs)
+                if let spots = seatsLabel(guests.compactMap(\.spotLabel), spots: !saysSeats) {
+                    Text(spots)
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                }
+                VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                    ForEach(guests) { guest in
+                        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                            row(guest)
+                            if guest.payment?.lines.isEmpty == false || guest.confirmationCode != nil {
+                                BookedPaymentChip(
+                                    lines: guest.payment?.lines ?? [],
+                                    code: guest.confirmationCode,
+                                    receiptLink: guest.payment?.receiptLink
+                                )
+                            }
+                        }
+                    }
+                }
+                .padding(.top, SessionsSpacing.sm)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .bookingManagementSheets(opened)
+    }
+
+    /// The guest's child booking: face, name, spot and a chevron.
+    private func row(_ guest: BookedGuest) -> some View {
+        let face = guest.face(origin: host.webOrigin)
+        return Button {
+            open(guest)
+        } label: {
+            HStack(spacing: SessionsSpacing.sm) {
+                Avatar(name: guest.isNamed ? guest.name : nil, url: face.url, thumbHash: face.thumbHash, size: 28)
+                Text(guest.name)
+                    .font(SessionsTypography.rowTitle)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: SessionsSpacing.sm)
+                if let spot = guest.spotLabel.flatMap({ seatsLabel([$0], spots: !saysSeats) }) {
+                    Text(spot)
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                        .lineLimit(1)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Opens the guest's own booking at its door code (or tickets), as the
+    /// viewer's own booking opens its.
+    private func open(_ guest: BookedGuest) {
+        let model = opened?.bookingId == guest.bookingId
+            ? opened!
+            : BookingManagementModel(host: host, bookingId: guest.bookingId)
+        model.guestName = guest.name
+        opened = model
+        Task {
+            if model.booking == nil { await model.load() }
+            model.sheet = model.doorAction ?? .checkIn
+        }
     }
 }
 

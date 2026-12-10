@@ -150,6 +150,10 @@ public struct BookingTimelineStep<Content: View>: View {
     /// already leads with its filled check: an accent ring and glyph rather
     /// than a second filled medallion — the web booked page's door step.
     var ringed = false
+    /// A person's step (a guest booked on a booking of their own): their
+    /// face is the medallion, ringed in the accent, so the step's title and
+    /// line sit in the same column as every other step's.
+    var face: BookingFace? = nil
     let content: Content
 
     @Environment(\.brandTheme) private var brand
@@ -176,7 +180,11 @@ public struct BookingTimelineStep<Content: View>: View {
     public var body: some View {
         HStack(alignment: .top, spacing: SessionsSpacing.md) {
             VStack(spacing: 0) {
-                if requestSent {
+                if let face {
+                    Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: iconSize)
+                        .overlay { Circle().strokeBorder(brand.accentColor, lineWidth: 2) }
+                        .accessibilityHidden(true)
+                } else if requestSent {
                     requestMedallion
                 } else if ringed {
                     Image(systemName: systemImage)
@@ -232,6 +240,13 @@ public struct BookingTimelineStep<Content: View>: View {
                 .padding(.bottom, continues ? SessionsSpacing.lg : 0)
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The medallion as a person's face rather than a glyph.
+    func face(_ face: BookingFace?) -> Self {
+        var step = self
+        step.face = face
+        return step
     }
 
     /// The send mark drifts up and over into place as the medallion rises:
@@ -293,6 +308,7 @@ public struct BookingTimelineView: View {
                     ringed: row.kind == .checkIn && ringsCheckIn
                 ) {
                     VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .top, spacing: SessionsSpacing.xs) {
                     VStack(alignment: .leading, spacing: 2) {
                         if row.timeBesideTitle {
                             HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
@@ -319,8 +335,21 @@ public struct BookingTimelineView: View {
                     }
                     // Level with the round icon's middle.
                     .padding(.top, SessionsSpacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
-                    if row.kind == .checkIn, let checkInCode, checkInCode.doorAction == .checkIn {
+                    // The check-in step's heading buttons: the code as a QR
+                    // button when there's no spot for a stub to show, and a ⋯
+                    // with what can be done at the door — the web's
+                    // `CheckInRowActions`.
+                    if row.kind == .checkIn, let checkInCode, checkInCode.doorAction != nil {
+                        CheckInRowButtons(model: checkInCode)
+                            // The 44pt targets centred on the medallion.
+                            .padding(.top, -6)
+                    }
+                    }
+                    // With a spot, the code is a ticket stub under the step,
+                    // the spot on it; a bare code is the heading's button.
+                    if row.kind == .checkIn, let checkInCode, checkInCode.doorAction == .checkIn, checkInCode.booking?.spotLabel != nil {
                         CheckInStub(model: checkInCode)
                             .padding(.top, SessionsSpacing.sm)
                     }

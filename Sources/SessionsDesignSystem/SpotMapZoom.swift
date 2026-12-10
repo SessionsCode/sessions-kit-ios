@@ -42,10 +42,13 @@ public struct SpotMapZoomScroll<Content: View>: View {
         ScrollView([.horizontal, .vertical], showsIndicators: false) {
             content()
                 .simultaneousGesture(pinch)
+                // A strip under the map for the − and + buttons, so they
+                // never sit over a row's letter or its last seat.
+                .padding(.bottom, Self.controlsRoom)
         }
         // Fitted, the map fills this box exactly and only scrolls sideways
         // when its seats would be too small to tap, as it always has.
-        .frame(height: fittedHeight)
+        .frame(height: fittedHeight + Self.controlsRoom)
         .scrollBounceBehavior(.basedOnSize)
         .scrollPosition($position)
         .onScrollGeometryChange(for: CGPoint.self, of: { $0.contentOffset }) { _, new in offset = new }
@@ -102,11 +105,15 @@ public struct SpotMapZoomScroll<Content: View>: View {
 
     // MARK: Controls
 
+    /// The strip under the map the − and + buttons sit in.
+    static var controlsRoom: CGFloat { 36 + SessionsSpacing.sm * 2 }
+
     private var controls: some View {
-        VStack(spacing: 0) {
-            control("plus", label: L10n.string("spotMap.zoomIn"), enabled: zoom < Self.maximum) { step(Self.step) }
-            Divider().frame(width: 20)
+        // Side by side, the strip's own height, as a map app's zoom.
+        HStack(spacing: 0) {
             control("minus", label: L10n.string("spotMap.zoomOut"), enabled: zoom > 1) { step(1 / Self.step) }
+            Divider().frame(height: 20)
+            control("plus", label: L10n.string("spotMap.zoomIn"), enabled: zoom < Self.maximum) { step(Self.step) }
         }
         .background(.regularMaterial, in: brand.radii.roundShape)
         .padding(SessionsSpacing.sm)

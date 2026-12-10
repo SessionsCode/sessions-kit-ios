@@ -131,6 +131,27 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             receipt { url }
           }
         }
+        # The places the viewer booked for somebody else, each its own
+        # booking and order: the booked card's guest steps, their spots on
+        # the map and their receipts.
+        myGuestBookings {
+          id
+          status
+          createdAt
+          confirmationCode
+          participant { id name avatar { url thumbhash } }
+          spot { id label }
+          items { id fundedBy { id kind product { id name } } }
+          purchase {
+            id
+            status
+            total
+            balanceDue
+            fundings { id source amount }
+            refunds { id amount }
+            receipt { url }
+          }
+        }
         myWaitlistBooking {
           id
           admissions
@@ -343,6 +364,24 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                     struct Receipt: Decodable, Sendable { let url: String }
                 }
             }
+            /// A place the viewer booked for somebody else.
+            struct GuestBooking: Decodable, Sendable {
+                struct Participant: Decodable, Sendable {
+                    struct Avatar: Decodable, Sendable { let url: String?; let thumbhash: String? }
+                    let id: ID
+                    let name: String?
+                    let avatar: Avatar?
+                }
+                struct Spot: Decodable, Sendable { let id: ID; let label: String }
+                let id: ID
+                let status: String
+                let createdAt: DateTime?
+                var confirmationCode: String? = nil
+                let participant: Participant?
+                let spot: Spot?
+                let items: [MyBooking.BookingItem]
+                let purchase: MyBooking.Purchase?
+            }
             /// The session's league fixture, when it is one: both sides drawn.
             struct Match: Decodable, Sendable {
                 struct Competitor: Decodable, Sendable { let id: ID }
@@ -407,6 +446,8 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             let myBooking: MyBooking?
             /// A queued or offered place, which `myBooking` leaves out.
             let myWaitlistBooking: MyBooking?
+            /// Optional so an older cached answer still decodes.
+            var myGuestBookings: [GuestBooking]? = nil
             let paymentResolution: PaymentResolution?
             let availability: String?
             let metadata: [Lineup.Artist.MetadataEntry]?
