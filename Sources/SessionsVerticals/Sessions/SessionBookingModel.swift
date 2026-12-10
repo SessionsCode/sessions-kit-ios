@@ -701,6 +701,23 @@ public final class SessionBookingModel {
         didSet { syncSeatHold() }
     }
     public private(set) var isHolding = false
+    /// Seat taps the map has shown whose holds or releases are still on
+    /// their way, in order — see `runSeatTap`.
+    private var seatTapsPending = 0
+    @ObservationIgnored private var seatTapWork: Task<Void, Never>?
+    /// Bare ids picked on the map whose hold hasn't answered yet, counted
+    /// per tap: a seat read meanwhile can't know them, and mustn't drop them
+    /// from the pick.
+    @ObservationIgnored private var pendingSeatIds: [String: Int] = [:]
+    /// Bare ids let go on the map whose release hasn't gone out yet: a seat
+    /// read meanwhile still sees them held, and mustn't put them back.
+    @ObservationIgnored private var pendingReleaseIds: [String: Int] = [:]
+    /// Counts every tap the map shows, so a refused tap knows whether
+    /// another came after it.
+    @ObservationIgnored private var seatTapCount = 0
+    /// Bumped when the buyer leaves: a tap still queued is dropped, never
+    /// sent after the holds were let go.
+    @ObservationIgnored private var seatTapGeneration = 0
     public private(set) var seatMessage: String?
     /// Picking several seats at once — new tickets for a booking that already
     /// has its own — rather than the one seat a booking holds. Each tap holds
@@ -1225,6 +1242,7 @@ public final class SessionBookingModel {
                 viewerHeld += spotMap.viewerHeldSpotIds.map { SpotIds.bare($0.rawValue) }
                 if !picksMany, heldSeatIds.isEmpty {
                     heldSeatIds = spotMap.viewerHeldSpotIds.map { SpotIds.bare($0.rawValue) }
+                        .filter { pendingReleaseIds[$0] == nil }
                 }
                 seats += SeatLayout(
                     spots: spotMap.map.spots,
@@ -1246,8 +1264,8 @@ public final class SessionBookingModel {
                 // screen while the key still holds them — in the order they
                 // were picked, then any the key holds that the pick hadn't.
                 let onScreen = Set(seats.map(\.bareId))
-                let fresh = viewerHeld.filter(onScreen.contains)
-                var picked = heldSeatIds.filter { !onScreen.contains($0) || fresh.contains($0) }
+                let fresh = viewerHeld.filter { onScreen.contains($0) && pendingReleaseIds[$0] == nil }
+                var picked = heldSeatIds.filter { !onScreen.contains($0) || fresh.contains($0) || pendingSeatIds[$0] != nil }
                 for id in fresh where !picked.contains(id) {
                     picked.append(id)
                 }
@@ -1333,12 +1351,16 @@ public final class SessionBookingModel {
     /// The room around the spots: the street outside, walls, the way in.
     public var seatMarkings: [SpotMapMarking] { markings }
 
-    /// Holds a seat the moment it's picked (swapping away releases the old
-    /// pick), or lets the held seat go when it's tapped again. A companion
-    /// seat sold with its wheelchair space picks a free space with it, and
-    /// the order grows to a ticket for each.
+    /// Picks a seat the moment it's tapped, then holds it (swapping away
+    /// releases the old pick), or lets the held seat go when it's tapped
+    /// again. A companion seat sold with its wheelchair space picks a free
+    /// space with it, and the order grows to a ticket for each.
+    ///
+    /// The map answers the tap at once, as the web's does: the hold follows
+    /// behind it (``runSeatTap(_:)``), and a seat the server refuses comes
+    /// back out of the pick with the reason.
     public func toggleSeat(_ seat: Seat) async {
-        guard !isHolding, phase == .choosing else { return }
+        guard !seatTapsBlocked, phase == .choosing else { return }
         if picksMany || seatDriven || partyPicks {
             seatMessage = nil
             await togglePickedSeat(seat)
@@ -1346,61 +1368,143 @@ public final class SessionBookingModel {
         }
         guard let tap = SeatLayout.tap(seat, in: layout, held: heldSeatIds) else { return }
         seatMessage = nil
-        isHolding = true
-        defer { isHolding = false }
+        let before = heldSeatIds
         switch tap {
         case .release(let ids):
-            await release(ids)
+            seatTapCount += 1
             heldSeatIds.removeAll(where: ids.contains)
             fitTicketsToPick()
             updateLayout()
+            Self.count(ids, into: &pendingReleaseIds)
+            await runSeatTap { await self.release(ids) } after: { Self.uncount(ids, from: &self.pendingReleaseIds) }
         case .hold(let ids, let releasing):
-            do {
-                let result = try await host.client.run(HoldSpotsMutation(variables: .init(
-                    session: EntityRef(id: sessionId), spots: refs(ids), holderKey: holderKey,
-                    admissionToken: admissionToken
-                ))).holdSpots
-                // A turn that ran out while picking: the hold was refused, and
-                // the screen goes back to the line.
-                if admissionLapsed {
-                    seatMessage = result.errors.combinedMessage
-                    rejoinIfAdmissionLapsed()
-                    return
-                }
-                let held = Set(result.heldSpots.map { SpotIds.bare($0.id.rawValue) })
-                let kept = heldSeatIds.filter { !releasing.contains($0) }
-                if ids.allSatisfy(held.contains) {
-                    seatHoldExpiresAt = result.expiresAt?.date ?? seatHoldExpiresAt
-                    heldSeatIds = kept + ids.filter { !kept.contains($0) }
-                    fitTicketsToPick()
-                    updateLayout()
-                    if heldSeatIds.count > 1 { announcePick() }
-                    await release(releasing)
-                    return
-                }
-                // Half a pair is no pick: a space without the companion it
-                // was taken for, or a companion the hold refused alone. What
-                // was newly held goes back; a seat already theirs that came
-                // back lost is gone from the pick.
-                await release(ids.filter { held.contains($0) && !kept.contains($0) })
-                heldSeatIds = kept.filter { !ids.contains($0) || held.contains($0) }
-                fitTicketsToPick()
-                let lost = ids.first { !held.contains($0) } ?? seat.bareId
-                if lost != seat.bareId {
-                    // The space beside the tapped companion is the news.
-                    seatMessage = String(format: L10n.string("showtimes.spaceTaken %@"), seat.label)
-                } else {
-                    seatMessage = result.errors.combinedMessage
-                        ?? String(format: L10n.string("showtimes.seatTaken %@"), seat.label)
-                }
-            } catch {
-                seatMessage = error.userFacingMessage
-                rejoinIfAdmissionLapsed()
-            }
-            await loadSeats(seatedSections)
+            seatTapCount += 1
+            let tap = seatTapCount
+            let kept = before.filter { !releasing.contains($0) }
+            heldSeatIds = kept + ids.filter { !kept.contains($0) }
+            fitTicketsToPick()
+            updateLayout()
+            Self.count(ids, into: &pendingSeatIds)
+            await runSeatTap {
+                await self.settleHold(seat, ids: ids, releasing: releasing, before: before, tap: tap)
+            } after: { Self.uncount(ids, from: &self.pendingSeatIds) }
         }
     }
 
+    /// The hold behind a single-seat tap the map already shows as picked.
+    private func settleHold(_ seat: Seat, ids: [String], releasing: [String], before: [String], tap: Int) async {
+        do {
+            let result = try await host.client.run(HoldSpotsMutation(variables: .init(
+                session: EntityRef(id: sessionId), spots: refs(ids), holderKey: holderKey,
+                admissionToken: admissionToken
+            ))).holdSpots
+            let held = Set(result.heldSpots.map { SpotIds.bare($0.id.rawValue) })
+            // A turn that ran out while picking: the hold was refused, and
+            // the screen goes back to the line.
+            if admissionLapsed {
+                await unpick(ids, held: held, before: before, tap: tap, releasing: releasing)
+                seatMessage = result.errors.combinedMessage
+                rejoinIfAdmissionLapsed()
+                return
+            }
+            if ids.allSatisfy(held.contains) {
+                seatHoldExpiresAt = result.expiresAt?.date ?? seatHoldExpiresAt
+                if ids.count > 1 { announcePick() }
+                await release(releasing)
+                return
+            }
+            // Half a pair is no pick: a space without the companion it was
+            // taken for, or a companion the hold refused alone. What was
+            // newly held goes back; a seat already theirs that came back
+            // lost is gone from the pick.
+            await unpick(ids, held: held, before: before, tap: tap, releasing: releasing)
+            let lost = ids.first { !held.contains($0) } ?? seat.bareId
+            if lost != seat.bareId {
+                // The space beside the tapped companion is the news.
+                seatMessage = String(format: L10n.string("showtimes.spaceTaken %@"), seat.label)
+            } else {
+                seatMessage = result.errors.combinedMessage
+                    ?? String(format: L10n.string("showtimes.seatTaken %@"), seat.label)
+            }
+            announceSeatMessage()
+        } catch {
+            await unpick(ids, held: [], before: before, tap: tap, releasing: releasing)
+            seatMessage = error.userFacingMessage
+            announceSeatMessage()
+            rejoinIfAdmissionLapsed()
+        }
+        await loadSeats(seatedSections)
+    }
+
+    /// A seat the map showed picked came back out: said aloud, since a
+    /// VoiceOver user heard it picked and the message under the map isn't
+    /// read on its own.
+    private func announceSeatMessage() {
+        guard let seatMessage else { return }
+        AccessibilityNotification.Announcement(seatMessage).post()
+    }
+
+    private static func count(_ ids: [String], into counts: inout [String: Int]) {
+        for id in ids { counts[id, default: 0] += 1 }
+    }
+
+    private static func uncount(_ ids: [String], from counts: inout [String: Int]) {
+        for id in ids {
+            let left = (counts[id] ?? 1) - 1
+            counts[id] = left > 0 ? left : nil
+        }
+    }
+
+    /// Takes back a tap the server didn't hold. When nothing was tapped since
+    /// (`tap` is still the last), the pick goes back to what it was — the
+    /// seat a swap was leaving is still held, so it stays the buyer's — less
+    /// any seat the hold lost. Otherwise just this tap's seats leave the
+    /// pick, and a seat the swap was leaving is let go.
+    private func unpick(_ ids: [String], held: Set<String>, before: [String], tap: Int, releasing: [String]) async {
+        let lost = Set(ids.filter { !held.contains($0) })
+        if tap == seatTapCount {
+            heldSeatIds = before.filter { !lost.contains($0) }
+        } else {
+            heldSeatIds.removeAll { ids.contains($0) && (!before.contains($0) || lost.contains($0)) }
+            await release(releasing.filter { !heldSeatIds.contains($0) })
+        }
+        // What this hold newly took goes back.
+        await release(ids.filter { held.contains($0) && !heldSeatIds.contains($0) })
+        fitTicketsToPick()
+        updateLayout()
+    }
+
+    /// A seat tap's trip to the server, after the map has shown it. Taps
+    /// keep coming while one is on its way, so their holds and releases go
+    /// out one after another, in the order they were tapped: each answers
+    /// against the server as the taps before it left it. Continue (and
+    /// anything else that holds seats) waits on `isHolding` until the last
+    /// has answered.
+    ///
+    /// A tap still queued when the buyer leaves (`releaseHolds`) is dropped;
+    /// `after` runs either way.
+    private func runSeatTap(_ work: @escaping @MainActor () async -> Void, after: @escaping @MainActor () -> Void = {}) async {
+        let previous = seatTapWork
+        let generation = seatTapGeneration
+        seatTapsPending += 1
+        isHolding = true
+        let task = Task { @MainActor in
+            await previous?.value
+            if generation == self.seatTapGeneration { await work() }
+            after()
+        }
+        seatTapWork = task
+        await task.value
+        seatTapsPending -= 1
+        if seatTapsPending == 0 {
+            seatTapWork = nil
+            isHolding = false
+        }
+    }
+
+    /// Whether a seat tap has to wait: something other than a tap — a
+    /// ticket stepper's seat, Clear — is holding. Taps behind taps don't.
+    public var seatTapsBlocked: Bool { isHolding && seatTapsPending == 0 }
     /// Says what a pair hold picked, since the buyer tapped one seat.
     private func announcePick() {
         guard let pick = seatsLabel(heldSeatLabels) else { return }
@@ -1456,23 +1560,24 @@ public final class SessionBookingModel {
     }
 
     /// A multi-seat pick's tap — an addition to a booking, or a seat-driven
-    /// pick: hold one more seat — or a companion seat with its wheelchair
+    /// pick: pick one more seat — or a companion seat with its wheelchair
     /// space — or let a picked one go, with any companion seat that was only
     /// the buyer's beside it. The rest of the pick stays. A seat-driven pick
-    /// brings a ticket with each seat and takes it away with it.
+    /// brings a ticket with each seat and takes it away with it. The map
+    /// shows the tap at once; its hold follows (``runSeatTap(_:)``).
     private func togglePickedSeat(_ seat: Seat) async {
         guard let tap = SeatLayout.tap(seat, in: layout, held: heldSeatIds) else { return }
-        isHolding = true
-        defer { isHolding = false }
         let before = heldSeatIds
         let cap = picksMany ? seatCap : maxSeats
         switch tap {
         case .release(let ids):
-            await release(ids)
+            seatTapCount += 1
             heldSeatIds.removeAll(where: ids.contains)
             heldHere.subtract(ids)
             fitTicketsToPick()
             updateLayout()
+            Self.count(ids, into: &pendingReleaseIds)
+            await runSeatTap { await self.release(ids) } after: { Self.uncount(ids, from: &self.pendingReleaseIds) }
         case .hold(let tapped, _):
             // Adding never lets another picked seat go. A companion joining
             // its picked space holds the space again with it, so the pair's
@@ -1485,59 +1590,72 @@ public final class SessionBookingModel {
                     : String(format: L10n.string("showtimes.maxPerOrder %lld"), cap)
                 return
             }
-            let generation = pickGeneration
-            do {
-                let result = try await host.client.run(HoldSpotsMutation(variables: .init(
-                    session: EntityRef(id: sessionId), spots: refs(ids), holderKey: holderKey,
-                    admissionToken: picksMany ? nil : admissionToken
-                ))).holdSpots
-                // A turn that ran out while picking: the hold was refused, and
-                // the screen goes back to the line.
-                if !picksMany, admissionLapsed {
-                    seatMessage = result.errors.combinedMessage
-                    rejoinIfAdmissionLapsed()
-                    return
-                }
-                let held = Set(result.heldSpots.map { SpotIds.bare($0.id.rawValue) })
-                if generation != pickGeneration {
-                    // The pick closed while this hold was on its way: let go
-                    // what it newly held, never a hold made elsewhere.
-                    await release(added.filter(held.contains))
-                    return
-                }
-                if ids.allSatisfy(held.contains) {
-                    if !picksMany { seatHoldExpiresAt = result.expiresAt?.date ?? seatHoldExpiresAt }
-                    heldSeatIds = before + added
-                    heldHere.formUnion(added)
-                    fitTicketsToPick()
-                    updateLayout()
-                    if added.count > 1, let pick = seatsLabel(pickedSeats.filter { added.contains($0.bareId) }.map(\.label)) {
-                        AccessibilityNotification.Announcement(pick).post()
-                    }
-                    return
-                }
-                // Half a pair is no pick: what was newly held goes back; a
-                // picked space that came back lost is gone from the pick.
-                await release(added.filter(held.contains))
-                heldSeatIds = before.filter { !ids.contains($0) || held.contains($0) }
-                heldHere = heldHere.filter(heldSeatIds.contains)
-                fitTicketsToPick()
-                let lost = ids.first { !held.contains($0) } ?? seat.bareId
-                if lost != seat.bareId {
-                    seatMessage = String(format: L10n.string("showtimes.spaceTaken %@"), seat.label)
-                } else {
-                    seatMessage = result.errors.combinedMessage
-                        ?? String(format: L10n.string("showtimes.seatTaken %@"), seat.label)
-                }
-            } catch {
-                seatMessage = error.userFacingMessage
-                if !picksMany { rejoinIfAdmissionLapsed() }
-            }
-            await loadSeats(seatedSections)
+            seatTapCount += 1
+            let tap = seatTapCount
+            heldSeatIds = before + added
             fitTicketsToPick()
+            updateLayout()
+            let generation = pickGeneration
+            Self.count(added, into: &pendingSeatIds)
+            await runSeatTap {
+                await self.settlePickedHold(seat, ids: ids, added: added, before: before, tap: tap, generation: generation)
+            } after: { Self.uncount(added, from: &self.pendingSeatIds) }
         }
     }
 
+    /// The hold behind a multi-seat pick's tap the map already shows.
+    private func settlePickedHold(_ seat: Seat, ids: [String], added: [String], before: [String], tap: Int, generation: Int) async {
+        do {
+            let result = try await host.client.run(HoldSpotsMutation(variables: .init(
+                session: EntityRef(id: sessionId), spots: refs(ids), holderKey: holderKey,
+                admissionToken: picksMany ? nil : admissionToken
+            ))).holdSpots
+            let held = Set(result.heldSpots.map { SpotIds.bare($0.id.rawValue) })
+            if generation != pickGeneration {
+                // The pick closed while this hold was on its way: let go
+                // what it newly held, never a hold made elsewhere.
+                await release(added.filter(held.contains))
+                return
+            }
+            // A turn that ran out while picking: the hold was refused, and
+            // the screen goes back to the line.
+            if !picksMany, admissionLapsed {
+                await unpick(ids, held: held, before: before, tap: tap, releasing: [])
+                seatMessage = result.errors.combinedMessage
+                rejoinIfAdmissionLapsed()
+                return
+            }
+            if ids.allSatisfy(held.contains) {
+                if !picksMany { seatHoldExpiresAt = result.expiresAt?.date ?? seatHoldExpiresAt }
+                heldHere.formUnion(added)
+                if added.count > 1, let pick = seatsLabel(pickedSeats.filter { added.contains($0.bareId) }.map(\.label)) {
+                    AccessibilityNotification.Announcement(pick).post()
+                }
+                return
+            }
+            // Half a pair is no pick: what was newly held goes back; a
+            // picked space that came back lost is gone from the pick.
+            await unpick(ids, held: held, before: before, tap: tap, releasing: [])
+            heldHere = heldHere.filter(heldSeatIds.contains)
+            let lost = ids.first { !held.contains($0) } ?? seat.bareId
+            if lost != seat.bareId {
+                seatMessage = String(format: L10n.string("showtimes.spaceTaken %@"), seat.label)
+            } else {
+                seatMessage = result.errors.combinedMessage
+                    ?? String(format: L10n.string("showtimes.seatTaken %@"), seat.label)
+            }
+            announceSeatMessage()
+        } catch {
+            if generation != pickGeneration { return }
+            await unpick(ids, held: [], before: before, tap: tap, releasing: [])
+            heldHere = heldHere.filter(heldSeatIds.contains)
+            seatMessage = error.userFacingMessage
+            announceSeatMessage()
+            if !picksMany { rejoinIfAdmissionLapsed() }
+        }
+        await loadSeats(seatedSections)
+        fitTicketsToPick()
+    }
     // MARK: Seat-driven tickets
 
     /// Whether a seat is the buyer's to pick: free, or already in the pick —
@@ -1892,6 +2010,8 @@ public final class SessionBookingModel {
     /// Lets the held seat go when the buyer leaves without buying — for a
     /// multi-seat pick (an addition to a booking), only the seats it held.
     public func releaseHolds() {
+        // A seat tap still queued is dropped rather than held after this.
+        seatTapGeneration += 1
         if picksMany {
             // A hold still on its way back lets itself go (`pickGeneration`).
             pickGeneration += 1
@@ -1914,10 +2034,13 @@ public final class SessionBookingModel {
         // lapses. Only a capped session holds any.
         if detail?.holdsPlaces == true { placeHold.release() }
         soldOutAtPay = false
-        guard !heldSeatIds.isEmpty else { return }
+        guard !heldSeatIds.isEmpty || seatTapWork != nil else { return }
         let client = host.client, session = EntityRef(id: sessionId), key = holderKey
         heldSeatIds = []
+        // After a tap's hold already on its way, so that hold is let go too.
+        let inFlight = seatTapWork
         Task {
+            await inFlight?.value
             _ = try? await client.run(ReleaseSpotsMutation(variables: .init(session: session, holderKey: key, spots: nil)))
         }
     }

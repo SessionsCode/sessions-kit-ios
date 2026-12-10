@@ -1053,7 +1053,7 @@ struct SeatSelectionBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(model.isHolding)
+            .disabled(model.seatTapsBlocked)
             .accessibilityLabel(String(format: L10n.string("showtimes.remove %@"), seat.label))
         }
         .padding(.leading, SessionsSpacing.sm)
@@ -1068,6 +1068,8 @@ struct SeatMapView: View {
 
     @Environment(\.brandTheme) private var brand
     @State private var width: CGFloat = 320
+    /// How far two fingers have drawn the map in: 1 is fitted.
+    @State private var zoom: CGFloat = 1
 
     /// Big enough for the seat's number to read, small enough that a
     /// phone-width house of a dozen seats a row fits without scrolling.
@@ -1079,8 +1081,8 @@ struct SeatMapView: View {
     private var seatRadius: Double { model.layoutRadius * 1.15 }
 
     var body: some View {
-        let geometry = layoutGeometry()
-        ScrollView(.horizontal, showsIndicators: false) {
+        let geometry = layoutGeometry(zoom: zoom)
+        SpotMapZoomScroll(fittedHeight: layoutGeometry(zoom: 1).size.height, zoom: $zoom) {
             Canvas { context, _ in
                 draw(in: &context, geometry: geometry)
             }
@@ -1113,6 +1115,8 @@ struct SeatMapView: View {
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // Another section opens fitted, not zoomed into a corner of the last.
+        .onChange(of: model.selectedSectionId) { zoom = 1 }
     }
 
     private struct Geometry {
@@ -1129,7 +1133,8 @@ struct SeatMapView: View {
     /// than deep — a tall thin studio turns, a wide or square room doesn't.
     private static let boxAspect = 0.75
 
-    private func layoutGeometry() -> Geometry {
+    /// The map fitted to the width, then drawn `zoom` times larger.
+    private func layoutGeometry(zoom: CGFloat) -> Geometry {
         guard var bounds = model.seatBounds else {
             return Geometry(origin: (0, 0), scale: 1, size: CGSize(width: width, height: 0))
         }
@@ -1150,7 +1155,7 @@ struct SeatMapView: View {
         // A drawn seat (a reformer, a bike) keeps its whole drawing in the
         // fit; only a seat that would shrink under a tap target scrolls.
         let legible = Double(minimumSeat) / max(model.seatMinimumSize, seatRadius * 2)
-        let scale = max(fit, legible)
+        let scale = max(fit, legible) * Double(zoom)
         return Geometry(
             origin: (bounds.minX, bounds.minY),
             scale: scale,

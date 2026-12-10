@@ -314,6 +314,9 @@ public struct SpotMapCanvas: View {
 
     @Environment(\.brandTheme) private var brand
     @State private var width: CGFloat = 320
+    /// How far two fingers have drawn the map in: 1 is fitted. A framed
+    /// preview never zooms.
+    @State private var zoom: CGFloat = 1
 
     /// The smallest a spot is drawn before the map scrolls instead.
     private let minimumSpot: CGFloat = 26
@@ -352,35 +355,42 @@ public struct SpotMapCanvas: View {
         }
     }
 
-    private var canvas: some View {
-        let geometry = layout()
-        return ScrollView(.horizontal, showsIndicators: false) {
-            Canvas { context, _ in draw(in: &context, geometry: geometry) }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .contentShape(Rectangle())
-                .onTapGesture(coordinateSpace: .local) { location in
-                    if let spot = spot(at: location, geometry: geometry) { onTap(spot) }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(accessibilityLabel)
-                // The street outside and an edge stage are drawn, not
-                // laid out, so they are read with the map.
-                .accessibilityValue(SpotMapMarking.spokenNames(markings, stage: stage?.isEdge == true ? stage?.label : nil))
-                .accessibilityChildren {
-                    // Every spot, so VoiceOver finds the taken ones too and
-                    // hears why, as the web map reads them.
-                    ForEach(spots) { spot in
-                        if spot.state == .available || spot.state == .selected {
-                            Button(spotAccessibilityLabel(spot)) { onTap(spot) }
-                                .accessibilityAddTraits(spot.state == .selected ? .isSelected : [])
-                        } else {
-                            Text(spotAccessibilityLabel(spot))
-                        }
+    @ViewBuilder private var canvas: some View {
+        if framing != nil {
+            ScrollView(.horizontal, showsIndicators: false) { map(layout(zoom: 1)) }
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        } else {
+            SpotMapZoomScroll(fittedHeight: layout(zoom: 1).size.height, zoom: $zoom) { map(layout(zoom: zoom)) }
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+    }
+
+    private func map(_ geometry: Geometry) -> some View {
+        Canvas { context, _ in draw(in: &context, geometry: geometry) }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .contentShape(Rectangle())
+            .onTapGesture(coordinateSpace: .local) { location in
+                if let spot = spot(at: location, geometry: geometry) { onTap(spot) }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(accessibilityLabel)
+            // The street outside and an edge stage are drawn, not
+            // laid out, so they are read with the map.
+            .accessibilityValue(SpotMapMarking.spokenNames(markings, stage: stage?.isEdge == true ? stage?.label : nil))
+            .accessibilityChildren {
+                // Every spot, so VoiceOver finds the taken ones too and
+                // hears why, as the web map reads them.
+                ForEach(spots) { spot in
+                    if spot.state == .available || spot.state == .selected {
+                        Button(spotAccessibilityLabel(spot)) { onTap(spot) }
+                            .accessibilityAddTraits(spot.state == .selected ? .isSelected : [])
+                    } else {
+                        Text(spotAccessibilityLabel(spot))
                     }
                 }
-        }
-        .frame(maxWidth: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            }
     }
 
     // MARK: Geometry
@@ -392,7 +402,8 @@ public struct SpotMapCanvas: View {
         var size: CGSize
     }
 
-    private func layout() -> Geometry {
+    /// The map fitted to the width (or its framing), then drawn `zoom` times larger.
+    private func layout(zoom: CGFloat) -> Geometry {
         if let framing, framing.width > 0, framing.height > 0 {
             let scale = Double(width) / framing.width
             return Geometry(
@@ -424,7 +435,7 @@ public struct SpotMapCanvas: View {
         let extentX = max(maxX - minX, 1)
         let extentY = max(maxY - minY, 1)
         let cell = spots.map { min($0.cellWidth, $0.cellDepth) }.min() ?? 1
-        let scale = max(Double(width) / extentX, Double(minimumSpot) / max(cell, 0.001))
+        let scale = max(Double(width) / extentX, Double(minimumSpot) / max(cell, 0.001)) * Double(zoom)
         return Geometry(
             minX: minX, minY: minY, scale: scale,
             size: CGSize(width: max(Double(width), extentX * scale), height: extentY * scale)
