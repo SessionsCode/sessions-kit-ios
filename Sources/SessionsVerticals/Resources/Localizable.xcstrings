@@ -12107,13 +12107,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plus rien pour le moment"
+            "value": "Plus rien en ce moment"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nada disponible por ahora"
+            "value": "Nada disponible en este momento"
           }
         }
       }

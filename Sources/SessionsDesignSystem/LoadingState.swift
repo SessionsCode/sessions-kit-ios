@@ -192,10 +192,7 @@ public struct SessionsEmptyState<Actions: View>: View {
     public var body: some View {
         if compact {
             HStack(alignment: .top, spacing: SessionsSpacing.md) {
-                Image(systemName: systemImage)
-                    .font(.title3)
-                    .foregroundStyle(Color.sessionsSubduedText)
-                    .frame(width: 28)
+                SessionsIconTile(systemImage: systemImage, size: SessionsIconTile.rowSize)
                 VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
                     Text(title).font(SessionsTypography.rowTitle)
                     if let message {
@@ -211,13 +208,66 @@ public struct SessionsEmptyState<Actions: View>: View {
             .accessibilityElement(children: .combine)
         } else {
             ContentUnavailableView {
-                Label(title, systemImage: systemImage)
+                Label {
+                    Text(title)
+                } icon: {
+                    SessionsIconTile(systemImage: systemImage)
+                }
             } description: {
                 if let message { Text(message) }
             } actions: {
                 actions
             }
         }
+    }
+}
+
+/// An empty state's symbol on its tile, the iPhone twin of the web's
+/// `IconTile` inside `EmptyState`: a round wash of the surface's ink at 6%,
+/// the symbol at 45% of the tile in the subdued text colour. `screenSize`
+/// (112) is the web's full empty state (`IconTile` `large`, 7rem);
+/// `rowSize` (40) its row form (`small`, 2.5rem). Both scale with Dynamic
+/// Type up to 1.35×, as the web's rem sizes follow the reader's font size,
+/// then stop, so the title and actions under it stay on screen at the
+/// largest sizes. The corner follows the brand's round radius, so a brand
+/// that squares its corners squares the tile too. An app with its own page
+/// colours (ScoreKeep) passes its `ink` and subdued `tint`. A resource with
+/// no picture of its own wears the accent tone instead:
+/// `SessionsResourceIconTile`.
+public struct SessionsIconTile: View {
+    public static let screenSize: CGFloat = 112
+    public static let rowSize: CGFloat = 40
+
+    @Environment(\.brandTheme) private var brand
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    private let systemImage: String
+    private let size: CGFloat
+    private let ink: Color?
+    private let tint: Color?
+
+    public init(
+        systemImage: String,
+        size: CGFloat = SessionsIconTile.screenSize,
+        ink: Color? = nil,
+        tint: Color? = nil
+    ) {
+        self.systemImage = systemImage
+        self.size = size
+        self.ink = ink
+        self.tint = tint
+    }
+
+    public var body: some View {
+        let side = size * min(scale, 1.35)
+        Image(systemName: systemImage)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.regular)
+            .frame(width: side * 0.45, height: side * 0.45)
+            .foregroundStyle(tint ?? brand.surfacePrimaryTextSubdued)
+            .frame(width: side, height: side)
+            .background((ink ?? brand.surfacePrimaryText).opacity(0.06), in: brand.radii.roundShape)
+            .accessibilityHidden(true)
     }
 }
 

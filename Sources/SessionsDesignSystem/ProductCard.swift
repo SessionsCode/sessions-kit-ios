@@ -178,13 +178,19 @@ public enum ProductCardMeterLayout {
 struct ProductCardSegmentedMeter: View {
     let fills: [Double]
     let ink: Color
+    @Environment(\.brandTheme) private var brand
 
     var body: some View {
         GeometryReader { proxy in
             let count = max(1, fills.count)
             let gap = count > 1 ? max(0.75, proxy.size.height * 0.05) : 0
             let height = (proxy.size.height - gap * CGFloat(count - 1)) / CGFloat(count)
-            let radius = count > 1 ? min(1.5, proxy.size.width * 0.3) : proxy.size.width / 2
+            // 1.5pt on the default scale, scaled with the brand's xs step; one
+            // segment is a capsule clamped by `round` — both square off with a
+            // brand that squares its corners, as the web's meter does.
+            let radius = count > 1
+                ? min(1.5 * brand.radii.xs / BrandRadii.standard.xs, proxy.size.width * 0.3)
+                : min(proxy.size.width / 2, brand.radii.round)
             VStack(spacing: gap) {
                 // The foot is the first segment: draw top-down from the last.
                 ForEach(Array(fills.enumerated().reversed()), id: \.offset) { _, fill in
@@ -212,6 +218,7 @@ struct ProductCardMark: View {
     let ink: Color
     var fallbackSymbol = "ticket"
     @Environment(\.sessionsAssetOrigin) private var origin
+    @Environment(\.brandTheme) private var brand
 
     var body: some View {
         Group {
@@ -243,7 +250,9 @@ struct ProductCardMark: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+        // 24% of the mark (the web's and the email tile's), clamped by
+        // `round` so a brand that squares its corners squares the mark too.
+        .clipShape(RoundedRectangle(cornerRadius: min(size * 0.24, brand.radii.round), style: .continuous))
         .shadow(color: .black.opacity(0.25), radius: size * 0.04, y: size * 0.03)
     }
 

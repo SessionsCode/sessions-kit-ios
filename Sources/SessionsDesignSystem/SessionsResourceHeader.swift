@@ -107,7 +107,8 @@ public extension SessionsResourceHeader where Media == EmptyView, Accessory == E
 }
 
 /// The media for a resource with no picture of its own: its section's symbol
-/// on an accent tile, the iPhone twin of the web's `IconTile`. Sized by the
+/// on an accent tile, the iPhone twin of the web's `IconTile` in its accent
+/// tone (an empty state's subdued tile is `SessionsIconTile`). Sized by the
 /// frame it's given (64 in the header, 24 as the bar's mark).
 public struct SessionsResourceIconTile: View {
     private let systemImage: String
