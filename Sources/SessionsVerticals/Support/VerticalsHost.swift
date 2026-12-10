@@ -126,14 +126,26 @@ public final class VerticalsHost {
         }
     }
 
+    /// True while Stripe's own payment sheet stands over the app — never for
+    /// a test-mode business, whose test card confirms without one. A
+    /// checkout's progress steps aside while it does: the buyer is in
+    /// Stripe's sheet, not waiting on ours.
+    public private(set) var isPresentingPayment = false
+
     /// Presents Stripe for a server-minted intent.
     public func presentPayment(_ request: PaymentRequest) async -> PaymentPresentation {
-        await payment(request)
+        let showsSheet = !TestCard.isTestMode(publishableKey: request.publishableKey)
+        if showsSheet { isPresentingPayment = true }
+        defer { if showsSheet { isPresentingPayment = false } }
+        return await payment(request)
     }
 
     /// Presents Stripe to collect a card against a server-minted SetupIntent.
     public func presentSetup(_ request: SetupRequest) async -> PaymentPresentation {
-        await setup(request)
+        let showsSheet = !TestCard.isTestMode(publishableKey: request.publishableKey)
+        if showsSheet { isPresentingPayment = true }
+        defer { if showsSheet { isPresentingPayment = false } }
+        return await setup(request)
     }
 
     /// Formats an amount in subunits (cents) in the business currency.

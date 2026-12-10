@@ -631,6 +631,7 @@ struct ProductCheckoutPage: View {
     /// Pay, for a viewer who has to sign in first.
     let requestSignIn: () -> Void
     @Environment(\.brandTheme) private var brand
+    @Environment(VerticalsHost.self) private var host
     @State private var showsSummary = false
 
     private var product: ProductOffer { model.product }
@@ -657,13 +658,15 @@ struct ProductCheckoutPage: View {
         // out of the bar.
         .sessionsSummaryTray(
             isPresented: $showsSummary,
+            // The purchase being made, never behind Stripe's own sheet.
+            isBusy: model.phase == .submitting && !host.isPresentingPayment,
             trayLabel: L10n.string("checkout.orderSummary", table: .products)
         ) {
             ProductOrderSummary(model: model)
         } bar: {
             // No hairline while the order summary stands on the bar: the two
             // are one surface.
-            SessionsActionBar(showsHairline: !showsSummary) {
+            SessionsActionBar(showsHairline: !showsSummary && model.phase != .submitting) {
                 SessionsSummaryToggle(
                     L10n.string("booking.total"),
                     value: totalText,
@@ -673,6 +676,11 @@ struct ProductCheckoutPage: View {
             } action: {
                 payButton
             }
+        }
+        // A refusal is said in the page under the order summary: put it
+        // away so the buyer reads it.
+        .onChange(of: model.error) { _, error in
+            if error != nil { showsSummary = false }
         }
         .navigationTitle(L10n.string("checkout.title", table: .products))
         #if os(iOS)
@@ -821,10 +829,12 @@ struct ProductCheckoutPage: View {
 
     private var payButton: some View {
         Button {
-            showsSummary = false
             if model.gate == .signIn {
+                showsSummary = false
                 requestSignIn()
             } else {
+                // The order summary stays up while it is paid for, the
+                // progress line running along its top.
                 Task { await model.submit() }
             }
         } label: {
@@ -940,37 +950,29 @@ struct ProductOrderSummary: View {
                     .font(SessionsTypography.rowTitleStrong)
                     .monospacedDigit()
             }
-            Divider()
-            if let preview = model.preview {
-                // A subtotal only when something adjusts it; alone it just
-                // restates the amount due (the web's PaymentSummary). With
-                // nothing adjusting it the block isn't drawn at all: an empty
-                // stack still takes a slot, and the amount due sat two gaps
-                // under the rule instead of one.
-                if preview.discount > 0 || preview.tax > 0 || preview.giftCard > 0 {
-                    VStack(spacing: SessionsSpacing.xs) {
+            // What adjusts the price, under a rule, only when something
+            // does. The amount due is the bar's, right under the tray: never
+            // said twice.
+            if let preview = model.preview, preview.discount > 0 || preview.tax > 0 || preview.giftCard > 0 {
+                Divider()
+                VStack(spacing: SessionsSpacing.xs) {
                         row(L10n.string("checkout.subtotal"), preview.subtotal)
                         if preview.discount > 0 { row(L10n.string("checkout.discount"), -preview.discount) }
                         ForEach(checkoutTaxRows(lines: preview.taxLines, taxCents: preview.tax, fallbackLabel: L10n.string("checkout.tax"))) { line in
                             row(line.label, line.cents)
                         }
                         if preview.giftCard > 0 { row(L10n.string("checkout.giftCard"), -min(preview.giftCard, preview.total)) }
-                    }
                 }
-                row(L10n.string("checkout.amountDue"), preview.amountDue, isTotal: true)
-            } else {
-                row(L10n.string("checkout.amountDue"), product.effectivePrice, isTotal: true)
-                    .skeleton()
             }
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func row(_ label: String, _ amount: Int, isTotal: Bool = false) -> some View {
+    private func row(_ label: String, _ amount: Int) -> some View {
         SessionsSummaryRow(
             label,
             value: amount < 0 ? "−\(model.seller.money(-amount))" : model.seller.moneyOrFree(amount),
-            emphasis: isTotal ? .total : .adjustment
+            emphasis: .adjustment
         )
     }
 }

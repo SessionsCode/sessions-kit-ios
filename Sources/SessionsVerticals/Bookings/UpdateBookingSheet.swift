@@ -510,6 +510,8 @@ struct UpdateBookingSheet: View {
         .sessionsSummaryTray(
             isPresented: $showsSummary,
             isEnabled: itemizes,
+            // The change being made, never behind Stripe's own sheet.
+            isBusy: draft?.submitting == true && !host.isPresentingPayment,
             trayLabel: L10n.string("booking.orderSummary")
         ) {
             trayContent
@@ -518,7 +520,7 @@ struct UpdateBookingSheet: View {
             // comes to over the full-width action. A tap on the summary
             // raises the itemized charge or refund from the bar.
             if let draft, let booking = model.booking {
-                SessionsActionBar(showsHairline: !showsSummary) {
+                SessionsActionBar(showsHairline: !showsSummary && !draft.submitting) {
                     SessionsSummaryToggle(
                         barLabel(draft, booking),
                         value: barValue(draft, booking),
@@ -578,23 +580,15 @@ struct UpdateBookingSheet: View {
     /// The itemized charge or refund the bar raises: the web's payment
     /// summary block, every line led by its picture — the session's photo
     /// with the guests it adds, each place given back with its person, the
-    /// card or pass the money goes to — then what it comes to, set apart by
-    /// a rule.
+    /// card or pass the money goes to. What it comes to is the bar's.
     @ViewBuilder
     private var trayContent: some View {
         if let draft, let booking = model.booking {
-            VStack(spacing: 0) {
-                money(booking, draft)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(SessionsSpacing.md)
-                // A charge's bill ends on what is due, and a free addition's
-                // line says "No charge" itself; a refund sums up under a rule.
-                if draft.release != nil {
-                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
-                    SessionsSummaryRow(changeLabel(draft), value: barValue(draft, booking), emphasis: .total)
-                        .padding(SessionsSpacing.md)
-                }
-            }
+            // What it all comes to is the bar's, right under the tray: never
+            // said twice.
+            money(booking, draft)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(SessionsSpacing.md)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
         }
     }
@@ -638,17 +632,20 @@ struct UpdateBookingSheet: View {
         L10n.string("session.party.guest \(held + index + 1)")
     }
 
-    /// Pay (or Add, or Remove): it puts the tray away as it goes.
+    /// Pay (or Add, or Remove): the tray stays up while it is made, its
+    /// progress line running along its top, and goes if it is refused, so
+    /// the reason under it shows.
     @ViewBuilder
     private var barAction: some View {
         if let draft {
             Button {
-                showsSummary = false
                 Task {
                     if await draft.submit() {
                         // Saved: the next Update starts from the booking as it is.
                         model.updateDraft = nil
                         dismiss()
+                    } else {
+                        showsSummary = false
                     }
                 }
             } label: {
@@ -1109,11 +1106,10 @@ struct UpdateBookingSheet: View {
                         ForEach(bill.adjustments) { row in
                             moneyLine(row.label, format(row.cents), detail: row.detail, credit: row.cents < 0)
                         }
-                        // What is due stands apart under a rule, as the
-                        // web's payment summary sets its total, marked with
-                        // the card that pays it.
+                        // The card that pays, under a rule; what it comes to
+                        // is the bar's.
                         Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
-                        dueLine(bill.due.label, format(bill.due.cents), draft)
+                        dueLine(bill.due.label, draft)
                     } else {
                         ForEach(Array(addition.lines.enumerated()), id: \.offset) { index, line in
                             SessionsSummaryLine(
@@ -1127,7 +1123,7 @@ struct UpdateBookingSheet: View {
                             moneyLine(L10n.string("manage.update.moneyTax"), format(addition.tax))
                         }
                         Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
-                        dueLine(L10n.string("manage.update.moneyDueNow"), format(addition.amount), draft)
+                        dueLine(L10n.string("manage.update.moneyDueNow"), draft)
                     }
                 } else {
                     // Nothing to pay: the session, with the guests it adds.
@@ -1155,7 +1151,7 @@ struct UpdateBookingSheet: View {
     /// What is due now, strong, led by the card that pays it: the test card's
     /// brand at a business in test mode, a plain card otherwise (the payment
     /// sheet picks the real one).
-    private func dueLine(_ label: String, _ value: String, _ draft: UpdateBookingDraft) -> some View {
+    private func dueLine(_ label: String, _ draft: UpdateBookingDraft) -> some View {
         HStack(alignment: .center, spacing: SessionsSpacing.sm) {
             SessionsCardBrandTile(brand: draft.isTestMode ? "visa" : nil)
                 .frame(width: 40)
@@ -1169,10 +1165,6 @@ struct UpdateBookingSheet: View {
                 }
             }
             Spacer()
-            Text(value)
-                .font(SessionsTypography.rowTitleStrong)
-                .monospacedDigit()
-                .contentTransition(.numericText())
         }
         .accessibilityElement(children: .combine)
     }

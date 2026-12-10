@@ -38,6 +38,8 @@ struct BalancePaySheet: View {
     @State private var applying = false
     @State private var error: String?
     @State private var testCard: TestCard = .success
+    /// The balance's lines, risen from the bar's total.
+    @State private var showsSummary = false
     private let purchaseId: ID
     private let publishableKey: String?
 
@@ -63,7 +65,6 @@ struct BalancePaySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
-                    ladder
                     if collection.businessSellsGiftCards {
                         giftCard
                     }
@@ -89,16 +90,39 @@ struct BalancePaySheet: View {
                 .sessionsAnimation(value: error)
             }
             .brandedSheetSurface(brand)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button(coversAll
-                    ? L10n.string("balance.settleWithGiftCard", table: .commerce)
-                    : L10n.string("balance.payAmount \(money(amountDue))", table: .commerce)) {
-                    Task { await pay() }
+            // Every checkout's bar: what is left to pay on one line over a
+            // full-width Pay, raising the balance's lines as a tray.
+            .sessionsSummaryTray(
+                isPresented: $showsSummary,
+                isBusy: payment.isPaying && !payment.isPresentingPayment,
+                trayLabel: L10n.string("booking.orderSummary")
+            ) {
+                ladder
+            } bar: {
+                SessionsActionBar(showsHairline: !showsSummary && !payment.isPaying) {
+                    SessionsSummaryToggle(
+                        L10n.string("balance.total", table: .commerce),
+                        // A gift card's share, said where the amount is, so
+                        // the figure explains itself.
+                        detail: credit > 0 ? "\(L10n.string("balance.giftCard", table: .commerce)) −\(money(credit))" : nil,
+                        value: money(amountDue),
+                        isPresented: $showsSummary,
+                        accessibilityHint: L10n.string("booking.orderSummary.hint")
+                    )
+                } action: {
+                    Button(coversAll
+                        ? L10n.string("balance.settleWithGiftCard", table: .commerce)
+                        : L10n.string("checkout.pay", table: .products)) {
+                        // The lines stay up while it is paid, the progress
+                        // line running along their top.
+                        Task { await pay() }
+                    }
+                    .buttonStyle(.sessions(.primary, isLoading: payment.isPaying))
+                    .disabled(payment.isPaying || applying)
                 }
-                .buttonStyle(.sessions(.primary, isLoading: payment.isPaying))
-                .disabled(payment.isPaying || applying)
-                .padding()
-                .background(.bar)
+            }
+            .onChange(of: error) { _, error in
+                if error != nil { showsSummary = false }
             }
             .navigationTitle(L10n.string("balance.sheetTitle", table: .commerce))
             .accountInlineTitle()
@@ -110,16 +134,15 @@ struct BalancePaySheet: View {
         .interactiveDismissDisabled(payment.isPaying)
     }
 
-    /// Outstanding balance, the gift card's share, then what is left to pay.
+    /// Outstanding balance and the gift card's share. What is left to pay is
+    /// the bar's, right under it: never said twice.
     private var ladder: some View {
         VStack(spacing: 0) {
-            row(L10n.string("balance.outstanding", table: .commerce), money(balance), subdued: true)
+            row(L10n.string("balance.outstanding", table: .commerce), money(balance), strong: credit == 0)
             if credit > 0 {
                 row(L10n.string("balance.giftCard", table: .commerce), "−\(money(credit))", subdued: true)
                     .transition(.sessionsCollapse)
             }
-            Divider().padding(.horizontal, SessionsSpacing.md)
-            row(L10n.string("balance.total", table: .commerce), money(amountDue), strong: true)
         }
         .sessionsCardSurface(padding: 0)
         .sessionsAnimation(value: credit)

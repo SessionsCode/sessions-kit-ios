@@ -672,6 +672,7 @@ private struct SheetFitsContent: ViewModifier {
     /// When the sheet came up. Its first measures run before its bars and
     /// insets settle, so for a moment it fits whatever it measures, either way.
     @State private var appeared: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Measure: Equatable {
         var content: CGFloat
@@ -703,7 +704,15 @@ private struct SheetFitsContent: ViewModifier {
                     // when only a keyboard went.
                     let settling = appeared.map { Date.now.timeIntervalSince($0) < 0.8 } ?? true
                     if target > height + 0.5 || measured.content < old.content - 1 || ((settling || learned) && abs(target - height) > 0.5) {
-                        height = target
+                        // Once it has come up, it grows and shrinks with what
+                        // opens in it — buying a pass, a card's form, a long
+                        // list of passes — on the same curve its content
+                        // moves on, rather than jumping to fit.
+                        if settling || height == 0 || reduceMotion {
+                            height = target
+                        } else {
+                            withAnimation(SessionsMotion.reveal) { height = target }
+                        }
                     }
                 }
                 .onAppear { if appeared == nil { appeared = .now } }

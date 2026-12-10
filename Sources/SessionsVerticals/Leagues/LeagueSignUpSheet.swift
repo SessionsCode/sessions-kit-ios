@@ -12,6 +12,8 @@ struct LeagueSignUpSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
+    /// The itemized entry, risen from the bar's total.
+    @State private var showsSummary = false
 
     var body: some View {
         NavigationStack {
@@ -132,18 +134,29 @@ struct LeagueSignUpSheet: View {
             .sessionsAnimation(value: model.error)
             .padding()
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: SessionsSpacing.sm) {
+        // Every checkout's bar: the total on one line over a full-width
+        // Pay, the total raising what is being bought as a tray out of it.
+        .sessionsSummaryTray(
+            isPresented: $showsSummary,
+            isEnabled: model.price != nil,
+            isBusy: model.phase == .submitting && !host.isPresentingPayment,
+            trayLabel: L10n.string("booking.orderSummary")
+        ) {
+            orderSummary
+        } bar: {
+            SessionsActionBar(showsHairline: !showsSummary && model.phase != .submitting) {
                 if let price = model.price {
-                    HStack {
-                        Text(L10n.string("league.signUp.total"))
-                            .foregroundStyle(Color.sessionsSubduedText)
-                        Spacer()
-                        Text(host.moneyOrFree(price)).font(SessionsTypography.rowTitleStrong)
-                    }
-                    .font(SessionsTypography.rowSubtitle)
+                    SessionsSummaryToggle(
+                        L10n.string("league.signUp.total"),
+                        value: host.moneyOrFree(price),
+                        isPresented: $showsSummary,
+                        accessibilityHint: L10n.string("booking.orderSummary.hint")
+                    )
                 }
+            } action: {
                 Button {
+                    // The summary stays up while it is paid for, the progress
+                    // line running along its top.
                     Task { await model.submit() }
                 } label: {
                     Text((model.price ?? 0) > 0
@@ -153,9 +166,35 @@ struct LeagueSignUpSheet: View {
                 .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting))
                 .disabled(!model.canSubmit)
             }
-            .padding()
-            .background(.bar)
         }
+        // A refusal is said in the sheet under the summary: put it away so
+        // the buyer reads it.
+        .onChange(of: model.error) { _, error in
+            if error != nil { showsSummary = false }
+        }
+    }
+
+    /// What is being bought: the league, the division and how they join, at
+    /// its price. The total is the bar's, right under it.
+    private var orderSummary: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.detail.name).font(SessionsTypography.rowTitleStrong)
+                Text([
+                    model.division?.name,
+                    L10n.string(model.mode == .team ? "league.signUp.mode.team" : "league.signUp.mode.individual"),
+                ].compactMap { $0 }.joined(separator: " · "))
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(Color.sessionsSubduedText)
+            }
+            Spacer(minLength: SessionsSpacing.sm)
+            Text(host.moneyOrFree(model.price ?? 0))
+                .font(SessionsTypography.rowTitleStrong)
+                .monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(SessionsSpacing.md)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

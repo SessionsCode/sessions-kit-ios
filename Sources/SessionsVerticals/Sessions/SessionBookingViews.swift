@@ -269,14 +269,10 @@ public struct SessionBookingView: View {
                     }
 
                     // Nothing to choose: how to pay sits on this sheet too.
-                    // With choices, what they come to rises from the bar's
-                    // total as a tray, as on the web: never a second summary
-                    // in the body.
+                    // What it comes to rises from the bar's total as a tray,
+                    // as on the web: never a second summary in the body.
                     if paysInline(model, detail) {
                         CheckoutPaymentFields(model: model)
-                        if !model.joinsWaitlist, model.spendingCreditId == nil, model.amountDue > 0 || model.buyingPass != nil {
-                            BookingPaymentSummary(model: model, detail: detail)
-                        }
                     }
                 }
 
@@ -334,11 +330,13 @@ public struct SessionBookingView: View {
             isPresented: Binding(get: { model.showsOrderSummary }, set: { model.showsOrderSummary = $0 }),
             isBarShown: paysInline(model, detail),
             isEnabled: !model.joinsWaitlist,
+            isBusy: model.showsCheckoutProgress,
             trayLabel: L10n.string("booking.orderSummary")
         ) {
-            BookingPaymentSummary(model: model, detail: detail)
+            // The total is the bar's, right under it: never said twice.
+            BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
         } bar: {
-            CheckoutPayBar(model: model, step: (steps: 1, current: 0), close: { dismiss() }, changeOrder: { model.changeOrder() })
+            CheckoutPayBar(model: model, close: { dismiss() }, changeOrder: { model.changeOrder() })
         }
         // With choices: Continue's bar, whose total raises the order summary
         // out of it the same way.
@@ -347,18 +345,17 @@ public struct SessionBookingView: View {
             isBarShown: !paysInline(model, detail) && showsCheckout(model, detail),
             // An empty ticket basket has nothing to itemize.
             isEnabled: !model.joinsWaitlist && (detail.ticketTypes.isEmpty || model.tickets.partySize > 0),
+            isBusy: model.placeHold.holding,
             trayLabel: L10n.string("booking.orderSummary")
         ) {
-            BookingPaymentSummary(model: model, detail: detail)
+            // The total is the bar's, right under it: never said twice.
+            BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
         } bar: {
             if !paysInline(model, detail), showsCheckout(model, detail) {
-                let showsMeter = model.hasBookingChoices || model.placeHold.holding
                 let opensSummary = !model.joinsWaitlist && (detail.ticketTypes.isEmpty || model.tickets.partySize > 0)
                 // No hairline while the order summary stands on the bar: the
                 // two are one surface.
-                SessionsActionBar(showsHairline: !showsMeter && !model.showsOrderSummary) {
-                    // The chevron sits before the amount, so the amount
-                    // stays flush with the bar's trailing edge.
+                SessionsActionBar(showsHairline: !model.placeHold.holding && !model.showsOrderSummary) {
                     SessionsSummaryToggle(
                         // The class by name, as the web's bar says it, with
                         // "3 spots" under it when there is more than one. A
@@ -422,11 +419,6 @@ public struct SessionBookingView: View {
                     // dead and grey.
                     .buttonStyle(.sessions(.primary, isLoading: model.placeHold.holding))
                     .disabled(model.inWaitingRoom || !continueEnabled(model, detail))
-                }
-                .overlay(alignment: .top) {
-                    if showsMeter {
-                        BookingStepMeter(model: model, steps: model.bookingSteps, current: 0)
-                    }
                 }
             }
         }
@@ -1868,16 +1860,10 @@ struct SessionCheckoutSheet: View {
                     .opacity(model.holdLost ? 0.4 : 1)
                 }
 
-                CheckoutPaymentFields(model: model)
-
                 // What it all comes to — the session, a pass being bought,
-                // tax and what is due — for every way to pay alike.
-                // (A pass the buyer holds leaves only the total, which the bar says.)
-                if let detail = model.detail, !model.joinsWaitlist, model.spendingCreditId == nil,
-                   model.amountDue > 0 || model.buyingPass != nil {
-                    BookingPaymentSummary(model: model, detail: detail)
-                        .opacity(model.holdLost ? 0.4 : 1)
-                }
+                // tax and what is due — rises from the bar's total as a
+                // tray: never a second summary in the body.
+                CheckoutPaymentFields(model: model)
             }
             .padding()
             .dismissesKeyboardOnTap()
@@ -1894,15 +1880,15 @@ struct SessionCheckoutSheet: View {
         .sessionsSummaryTray(
             isPresented: $model.showsOrderSummary,
             isEnabled: !model.joinsWaitlist && model.detail != nil,
+            isBusy: model.showsCheckoutProgress,
             trayLabel: L10n.string("booking.orderSummary")
         ) {
             if let detail = model.detail {
-                BookingPaymentSummary(model: model, detail: detail)
+                BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
             }
         } bar: {
             CheckoutPayBar(
                 model: model,
-                step: (steps: model.bookingSteps, current: model.bookingSteps - 1),
                 close: { dismiss() },
                 changeOrder: {
                     model.changeOrder()
@@ -1939,7 +1925,25 @@ struct CheckoutPaymentFields: View {
     @Environment(\.brandTheme) private var brand
     @State private var showCodes = false
 
+    /// What a way to pay opens when picked (the card's form in its row),
+    /// scrolled into view rather than left under the bar.
+    private static let openedChoice = "payment.openedChoice"
+
     var body: some View {
+        ScrollViewReader { proxy in
+        fields
+            .onChange(of: paymentChoice.wrappedValue) { _, choice in
+                guard choice == .card, chargesCard else { return }
+                // Once it has opened: the row grows on the reveal curve.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(320))
+                    withAnimation(SessionsMotion.reveal) { proxy.scrollTo(Self.openedChoice) }
+                }
+            }
+        }
+    }
+
+    private var fields: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
             // A hold that ended without being lost (renewals spent, or sold
             // out with a waitlist to join instead) says so here; a lost one
@@ -1982,6 +1986,7 @@ struct CheckoutPaymentFields: View {
                             // The card's form inside its row, once chosen.
                             if choice == .card {
                                 CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                                    .id(Self.openedChoice)
                             }
                         }
                         if !model.buyablePasses.isEmpty {
@@ -2314,9 +2319,6 @@ private struct BuyPassCheckBadge: View {
 /// payment, with the hold's countdown as the summary's last line.
 struct CheckoutPayBar: View {
     @Bindable var model: SessionBookingModel
-    /// Where Pay sits in the booking's steps, for the meter over it: the
-    /// last of two on the stacked checkout, the only one on "Your booking".
-    let step: (steps: Int, current: Int)
     /// A lost hold's Close.
     let close: () -> Void
     /// A lost hold's "Change your order": back to the choices.
@@ -2329,18 +2331,11 @@ struct CheckoutPayBar: View {
     /// the top.
     @AccessibilityFocusState private var payFocused: Bool
 
-    /// The hold's countdown owns the bar's top edge; the meter steps aside for
-    /// it until the booking is being made. One step and nothing happening has
-    /// nothing to show.
-    private var showsMeter: Bool {
-        if model.phase == .submitting { return true }
-        return step.steps > 1 && model.placeHold.notice == nil
-    }
-
     var body: some View {
-        // No hairline while the order summary stands on the bar: the two are
-        // one surface.
-        SessionsActionBar(showsHairline: !showsMeter && !model.showsOrderSummary) {
+        // No hairline while the order summary stands on the bar (the two are
+        // one surface), or while the progress line or the hold's countdown
+        // takes the bar's top edge.
+        SessionsActionBar(showsHairline: !model.showsCheckoutProgress && model.placeHold.notice == nil && !model.showsOrderSummary) {
             if model.joinsWaitlist {
                 Text(L10n.string("session.waitlist.noCharge"))
                     .font(SessionsTypography.rowSubtitle)
@@ -2349,13 +2344,14 @@ struct CheckoutPayBar: View {
             } else {
                 // How many places and what they come to — in credits when a
                 // pass covers them — opening the order summary line by line.
-                // The chevron sits before the amount, so the amount stays
-                // flush with the bar's trailing edge.
                 SessionsSummaryToggle(
                     // The class by name, as the web's bar says it, with
-                    // "3 spots" under it when there is more than one.
+                    // "3 spots" under it when there is more than one — or,
+                    // buying a pass to book it with, the pass, which is what
+                    // the amount pays for.
                     model.detail?.title ?? L10n.string("booking.total"),
-                    detail: model.placesCount > 1 ? model.detail?.placeCountLabel(model.placesCount) : nil,
+                    detail: model.buyingPass.map { "+ \($0.name)" }
+                        ?? (model.placesCount > 1 ? model.detail?.placeCountLabel(model.placesCount) : nil),
                     value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
                     isPresented: $model.showsOrderSummary,
                     accessibilityHint: L10n.string("booking.orderSummary.hint")
@@ -2396,11 +2392,17 @@ struct CheckoutPayBar: View {
             .sessionsAnimation(value: model.ageRuleLabel)
         }
         .overlay(alignment: .top) {
-            if showsMeter {
-                BookingStepMeter(model: model, steps: step.steps, current: step.current)
-            } else if let notice = model.placeHold.notice {
+            // The hold's countdown owns the bar's top edge until the booking
+            // is being made; then the summary tray's progress line runs there
+            // (or along the tray, while it is up).
+            if !model.showsCheckoutProgress, !model.showsOrderSummary, let notice = model.placeHold.notice {
                 PlaceHoldDrain(notice: notice)
             }
+        }
+        // A refusal is said in the sheet under the order summary: put it
+        // away so the buyer reads it.
+        .onChange(of: model.error) { _, error in
+            if error != nil { model.showsOrderSummary = false }
         }
         // Said once each — the last minute, how the hold ended — never the
         // ticking time.
@@ -2437,7 +2439,9 @@ struct CheckoutPayBar: View {
             case .close:
                 close()
             case nil:
-                model.showsOrderSummary = false
+                // The order summary stays up while the booking is made, its
+                // progress line running along its top: what is being paid
+                // for stays in view through Stripe's sheet and the charge.
                 Task { await model.submit() }
             }
         } label: {
@@ -3181,7 +3185,8 @@ struct BookingPartyList: View {
 struct BookingPaymentSummary: View {
     let model: SessionBookingModel
     let detail: BookableSession
-    /// Ends on the amount due, as the web's summary always does.
+    /// Ends on the total. Off in the summary tray, which stands on a bar
+    /// that already says it: the total is never said twice.
     var showsTotal = true
 
     @Environment(VerticalsHost.self) private var host
@@ -3477,25 +3482,6 @@ private struct PassTile: View {
             artURL: pass.imageURL.flatMap { URL(string: $0.relativeString, relativeTo: host.webOrigin)?.absoluteURL }
         )
         .padding(.top, 2)
-    }
-}
-
-/// The booking's step meter on its bar's top edge, named "Step 1 of 2"; the
-/// current segment runs while the booking is being made (or, on "Your
-/// booking", while Continue holds the places).
-struct BookingStepMeter: View {
-    let model: SessionBookingModel
-    let steps: Int
-    let current: Int
-
-    var body: some View {
-        let busy = model.phase == .submitting || (current == 0 && model.placeHold.holding)
-        SessionsStepMeter(
-            steps: steps,
-            current: current,
-            busy: busy,
-            label: L10n.string("session.bookingStep \(current + 1) \(steps)")
-        )
     }
 }
 

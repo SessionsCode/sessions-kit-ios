@@ -987,9 +987,13 @@ public final class SessionBookingModel {
         detail?.saysTicketsForPlaces == false ? L10n.string("placeHold.spots \(count)") : ticketsLabel(count)
     }
 
-    /// The step meter: one segment per sheet that asks something of the
-    /// buyer (Your booking, then Pay), or one when Pay sits on Your booking.
-    public var bookingSteps: Int { hasBookingChoices ? 2 : 1 }
+    /// Whether the checkout's progress line runs along the bar (or the order
+    /// summary standing on it): while the places are held or the booking is
+    /// made — never while Stripe's own sheet stands over it, where the buyer
+    /// is choosing, not waiting.
+    public var showsCheckoutProgress: Bool {
+        (phase == .submitting && !host.isPresentingPayment) || placeHold.holding
+    }
 
     /// The held seats' countdown, for a single pick (an addition to a
     /// booking shows none).

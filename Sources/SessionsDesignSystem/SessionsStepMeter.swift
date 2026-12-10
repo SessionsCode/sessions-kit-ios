@@ -65,7 +65,7 @@ public struct SessionsStepMeter: View {
 }
 
 /// A bar that sweeps across its track and starts again, until it goes.
-private struct RunningBar: View {
+struct RunningBar: View {
     let color: Color
 
     var body: some View {

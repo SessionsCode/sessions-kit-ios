@@ -1197,6 +1197,30 @@
         }
       }
     },
+    "summaryTray.busy": {
+      "comment": "VoiceOver label of the progress line along a checkout's bar or order summary while a payment or booking is being made.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Processing"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procesando"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traitement en cours"
+          }
+        }
+      }
+    },
     "summaryTray.expanded": {
       "extractionState": "manual",
       "localizations": {

@@ -1,4 +1,8 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
+#endif
 
 /// A checkout's bottom bar with its itemization folded into it: what is being
 /// bought, quietly, at the leading edge, the one action (Pay) at the trailing
@@ -8,11 +12,12 @@ import SwiftUI
 ///
 /// The tray is the bar's own surface, with no rule between them and a grabber
 /// at its top. Nothing dims: the content above stays as it is, and a tap
-/// anywhere on it, on the summary again, a swipe down on the tray, or the
-/// action puts the tray away (the action's own handler should set
-/// `isPresented` to false). It rises on a light spring with a slight
-/// overshoot as its surface fades in, and drops quickly as it fades out;
-/// under Reduce Motion it only fades.
+/// anywhere on it or on the summary again puts the tray away. It moves as a
+/// sheet does: a finger on the bar or the tray carries it up and down 1:1,
+/// and on letting go it springs open or away by where it was headed (past
+/// halfway, or flicked); a pull past open gives less and less. Its content
+/// never scrolls on its own unless it is taller than its room. Under Reduce
+/// Motion a tap only fades it.
 ///
 /// Apply it to the scrolling body of a sheet, in place of a
 /// `.safeAreaInset(edge: .bottom) { SessionsActionBar { … } }`:
@@ -82,6 +87,10 @@ public extension View {
     ///   - isPresented: Whether the tray is up.
     ///   - isBarShown: False while there is no bar: nothing is inset.
     ///   - isEnabled: False when there is nothing to itemize.
+    ///   - isBusy: True while the checkout is being made: a progress line
+    ///     sweeps end to end along the top edge — the tray's while it is up,
+    ///     riding it as it moves, else the bar's. Keep it false while
+    ///     Stripe's own sheet stands over the checkout.
     ///   - trayLabel: Names the risen itemization for VoiceOver.
     ///   - tray: The itemization.
     ///   - bar: The bar, inset at the bottom edge in place of a
@@ -90,6 +99,7 @@ public extension View {
         isPresented: Binding<Bool>,
         isBarShown: Bool = true,
         isEnabled: Bool = true,
+        isBusy: Bool = false,
         trayLabel: String? = nil,
         @ViewBuilder tray: @escaping () -> Tray,
         @ViewBuilder bar: @escaping () -> Bar
@@ -98,6 +108,7 @@ public extension View {
             isPresented: isPresented,
             isBarShown: isBarShown,
             isEnabled: isEnabled,
+            isBusy: isBusy,
             trayLabel: trayLabel,
             tray: tray,
             bar: bar
@@ -106,12 +117,12 @@ public extension View {
 }
 
 /// The summary line of a checkout's bar, over its full-width Pay: what the
-/// order comes to ("Total", "2 spots") at the leading edge, and the amount
-/// ("$59.00", "1 credit") at the trailing edge, with the chevron *before* it
-/// so the amount stays flush with the bar's edge, and with the hold's line
-/// under it. A tap raises the order summary; put it in a
+/// order is ("Vinyasa Flow", "Total") at the leading edge with the chevron
+/// beside it and an optional quiet line under it ("3 spots"), and the amount
+/// ("$59.00", "1 credit") alone at the trailing edge, flush with the bar's,
+/// with the hold's line under it. A tap raises the order summary; put it in a
 /// ``SessionsActionBar``'s summary under
-/// ``sessionsSummaryTray(isPresented:isBarShown:isEnabled:trayLabel:tray:bar:)``.
+/// ``sessionsSummaryTray(isPresented:isBarShown:isEnabled:isBusy:trayLabel:tray:bar:)``.
 /// The session checkout and the product checkout both use it.
 public struct SessionsSummaryToggle: View {
     private let label: String
@@ -148,11 +159,23 @@ public struct SessionsSummaryToggle: View {
 
     public var body: some View {
         Button { isPresented.toggle() } label: {
-            HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label)
-                        .font(SessionsTypography.rowTitle)
-                        .foregroundStyle(brand.surfacePrimaryText)
+                    // The chevron rides beside what it opens, the label, not
+                    // the amount.
+                    HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs) {
+                        Text(label)
+                            .font(SessionsTypography.rowTitle)
+                            .foregroundStyle(brand.surfacePrimaryText)
+                        if isEnabled {
+                            Image(systemName: "chevron.up")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.sessionsSubduedText)
+                                .rotationEffect(.degrees(isPresented ? 180 : 0))
+                                .accessibilityHidden(true)
+                                .transition(.opacity)
+                        }
+                    }
                     if let detail {
                         Text(detail)
                             .font(SessionsTypography.caption)
@@ -160,14 +183,6 @@ public struct SessionsSummaryToggle: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if isEnabled {
-                    Image(systemName: "chevron.up")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.sessionsSubduedText)
-                        .rotationEffect(.degrees(isPresented ? 180 : 0))
-                        .accessibilityHidden(true)
-                        .transition(.opacity)
-                }
                 Text(value)
                     .font(SessionsTypography.numberMedium)
                     .foregroundStyle(brand.surfacePrimaryText)
@@ -191,20 +206,20 @@ private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifi
     @Binding var isPresented: Bool
     let isBarShown: Bool
     let isEnabled: Bool
+    let isBusy: Bool
     let trayLabel: String?
     let tray: () -> Tray
     let bar: () -> Bar
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var contentHeight: CGFloat = 600
+    /// How far a finger has moved the tray from where it stands, while one is on it.
+    @State private var drag: CGFloat?
+    /// The tray's height, measured, for how far is far enough.
+    @State private var trayHeight: CGFloat = 0
     @AccessibilityFocusState private var trayFocused: Bool
 
     private var open: Bool { isPresented && isEnabled && isBarShown }
-
-    private var animation: Animation {
-        if reduceMotion { return .easeOut(duration: 0.12) }
-        return open ? SessionsMotion.trayRise : SessionsMotion.trayFall
-    }
 
     func body(content: Content) -> some View {
         content
@@ -216,26 +231,33 @@ private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifi
                 if open {
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { isPresented = false }
+                        // Never mid-charge: what is being paid for stays up
+                        // until it is done.
+                        .onTapGesture { if !isBusy { isPresented = false } }
                         .accessibilityHidden(true)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isBarShown {
                     bar()
+                        .summaryTrayDrag(isPresented: $isPresented, drag: $drag, trayHeight: trayHeight, isEnabled: isEnabled)
                         .background(alignment: .top) {
                             SummaryTrayRoom(
                                 isPresented: $isPresented,
+                                drag: $drag,
+                                panelHeight: $trayHeight,
                                 open: open,
+                                isBusy: isBusy,
                                 maxTrayHeight: max(160, contentHeight * 0.85),
                                 trayLabel: trayLabel,
                                 trayFocused: $trayFocused,
+                                close: { isPresented = false },
                                 tray: tray
                             )
                         }
                 }
             }
-            .animation(animation, value: open)
+            .animation(SummaryTrayMotion.animation(open: open, reduceMotion: reduceMotion), value: open)
             .onChange(of: isEnabled && isBarShown) { _, enabled in
                 if !enabled { isPresented = false }
             }
@@ -246,42 +268,372 @@ private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifi
     }
 }
 
+/// The tray's motion, shared by a tap and a finger letting go.
+enum SummaryTrayMotion {
+    static func animation(open: Bool, reduceMotion: Bool, velocity: CGFloat = 0) -> Animation {
+        if reduceMotion { return .easeOut(duration: 0.12) }
+        return open
+            ? .interpolatingSpring(duration: 0.42, bounce: 0.12, initialVelocity: velocity)
+            : .interpolatingSpring(duration: 0.32, bounce: 0, initialVelocity: velocity)
+    }
+
+    /// A pull past where the tray can go gives less and less, as a sheet's does.
+    static func rubberBand(_ overshoot: CGFloat) -> CGFloat {
+        let limit: CGFloat = 60
+        return limit * (1 - 1 / (overshoot / limit * 0.55 + 1))
+    }
+}
+
+private extension View {
+    /// A vertical drag on the bar moves the tray: up raises it under the
+    /// finger, down puts it away.
+    func summaryTrayDrag(isPresented: Binding<Bool>, drag: Binding<CGFloat?>, trayHeight: CGFloat, isEnabled: Bool) -> some View {
+        modifier(SummaryTrayDrag(isPresented: isPresented, drag: drag, trayHeight: trayHeight, isEnabled: isEnabled))
+    }
+}
+
+/// The finger on the bar or the tray: the tray follows it 1:1, and on letting
+/// go settles open or away by where it was headed.
+private struct SummaryTrayDrag: ViewModifier {
+    @Binding var isPresented: Bool
+    @Binding var drag: CGFloat?
+    let trayHeight: CGFloat
+    let isEnabled: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        // With the tray away, a drag down on the bar has nothing of the
+        // tray's to move: it is the sheet's, as on any sheet.
+        content.summaryTrayPan(isEnabled: isEnabled, allowsDownward: isPresented) { translation in
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { drag = translation }
+        } onEnded: { translation, velocity in
+            SummaryTraySettle.settle(
+                moved: translation,
+                velocity: velocity,
+                predicted: translation + velocity * SummaryTraySettle.projection,
+                trayHeight: max(trayHeight, 1),
+                isPresented: $isPresented,
+                drag: $drag,
+                reduceMotion: reduceMotion
+            )
+        }
+    }
+}
+
+private extension View {
+    /// A vertical pan that is the tray's alone. On iPhone it is UIKit's, so
+    /// the sheet the checkout stands in waits for it: a drag on the tray or
+    /// its bar moves the tray and never the sheet as well. A drag that starts
+    /// sideways is left to whatever else wants it.
+    @ViewBuilder
+    func summaryTrayPan(
+        isEnabled: Bool,
+        allowsDownward: Bool,
+        onChanged: @escaping (CGFloat) -> Void,
+        onEnded: @escaping (_ translation: CGFloat, _ velocity: CGFloat) -> Void
+    ) -> some View {
+        #if os(iOS)
+        gesture(SummaryTrayPan(isEnabled: isEnabled, allowsDownward: allowsDownward, onChanged: onChanged, onEnded: onEnded))
+        #else
+        gesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                .onChanged { onChanged($0.translation.height) }
+                .onEnded { onEnded($0.translation.height, $0.velocity.height) },
+            isEnabled: isEnabled
+        )
+        #endif
+    }
+}
+
+#if os(iOS)
+/// The tray's pan, in UIKit so it can hold the sheet's own pan off: the
+/// sheet's recognizer, on a view the tray stands in, waits for this one to
+/// fail, so the sheet only moves for drags the tray didn't take.
+private struct SummaryTrayPan: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    /// False where a drag down has nothing to move: it is left to the sheet.
+    let allowsDownward: Bool
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> TrayPanRecognizer {
+        TrayPanRecognizer()
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: TrayPanRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
+        recognizer.allowsDownward = allowsDownward
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: TrayPanRecognizer, context: Context) {
+        let translation = recognizer.translation(in: nil).y
+        switch recognizer.state {
+        case .began, .changed:
+            onChanged(translation)
+        case .ended, .cancelled:
+            onEnded(translation, recognizer.velocity(in: nil).y)
+        default:
+            break
+        }
+    }
+
+    final class TrayPanRecognizer: UIPanGestureRecognizer {
+        var allowsDownward = true
+        private var start: CGPoint?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            super.touchesBegan(touches, with: event)
+            if start == nil { start = touches.first?.location(in: nil) }
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            // Sideways first, or down with nothing to put away: not the
+            // tray's. Judged once the finger has really moved, as UIKit's own
+            // pan waits, so a wobble at the start doesn't lose a drag.
+            if state == .possible, let start, let point = touches.first?.location(in: nil) {
+                let dx = point.x - start.x, dy = point.y - start.y
+                if hypot(dx, dy) < 10 { super.touchesMoved(touches, with: event); return }
+                if abs(dx) > abs(dy) || (!allowsDownward && dy > 0) {
+                    state = .failed
+                    return
+                }
+            }
+            super.touchesMoved(touches, with: event)
+        }
+
+        override func reset() {
+            super.reset()
+            start = nil
+        }
+
+        /// A pan on a view the tray stands in (the sheet's own drag) or on a
+        /// scroll view the tray is drawn over (the page's scroll) waits for
+        /// this one: while the tray is under the finger, nothing else moves.
+        override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool {
+            guard other is UIPanGestureRecognizer, let mine = view, let theirs = other.view, theirs !== mine else {
+                return super.shouldBeRequiredToFail(by: other)
+            }
+            return mine.isDescendant(of: theirs) || (theirs is UIScrollView && theirs.isDescendant(of: mine))
+        }
+    }
+}
+#endif
+
+enum SummaryTraySettle {
+    /// How far ahead a finger's speed carries where it was headed, in
+    /// seconds of travel.
+    static let projection: CGFloat = 0.2
+
+    /// Where the finger left the tray, and where it was headed, decide it:
+    /// past halfway, or flicked, it goes that way.
+    @MainActor
+    static func settle(
+        moved: CGFloat,
+        velocity: CGFloat,
+        predicted: CGFloat,
+        trayHeight: CGFloat,
+        isPresented: Binding<Bool>,
+        drag: Binding<CGFloat?>,
+        reduceMotion: Bool
+    ) {
+        let wasOpen = isPresented.wrappedValue
+        let start: CGFloat = wasOpen ? 0 : trayHeight
+        let headed = min(max(start + predicted, 0), trayHeight)
+        let opens: Bool
+        if abs(velocity) > 500 {
+            opens = velocity < 0
+        } else {
+            opens = headed < trayHeight / 2
+        }
+        let at = min(max(start + moved, 0), trayHeight)
+        let remaining = (opens ? 0 : trayHeight) - at
+        // The spring carries on at the speed the finger let go at.
+        let relative = abs(remaining) > 1 ? velocity / remaining : 0
+        withAnimation(SummaryTrayMotion.animation(open: opens, reduceMotion: reduceMotion, velocity: relative)) {
+            drag.wrappedValue = nil
+            isPresented.wrappedValue = opens
+        }
+    }
+}
+
 /// The room above a bar's top edge that the tray stands in: it rises out of
-/// the bar, and only what stands above the bar is drawn.
+/// the bar under a finger or a tap, and only what stands above the bar is
+/// drawn. Along its top edge — the bar's, with the tray away — runs the
+/// checkout's progress while it is busy, end to end.
 private struct SummaryTrayRoom<Tray: View>: View {
     @Binding var isPresented: Bool
+    @Binding var drag: CGFloat?
+    /// The tray's height, measured here for the drag on the bar.
+    @Binding var panelHeight: CGFloat
     let open: Bool
+    let isBusy: Bool
     let maxTrayHeight: CGFloat
     let trayLabel: String?
     var trayFocused: AccessibilityFocusState<Bool>.Binding
+    /// Puts the tray away from within it (a swipe, escape).
+    let close: () -> Void
     let tray: () -> Tray
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.brandTheme) private var brand
+
+    /// Where it stands away: past the bar's edge by the progress line's
+    /// height too, as that much below the edge is drawn.
+    private var awayOffset: CGFloat { panelHeight + SummaryTrayProgress.height }
+
+    /// How far below where it stands open the tray is: 0 open, under the bar
+    /// away, and wherever a finger has it in between. Pulled past open it
+    /// gives, as a sheet does. Under Reduce Motion a tap only fades it.
+    private var offset: CGFloat {
+        if reduceMotion, drag == nil { return 0 }
+        let start: CGFloat = open ? 0 : awayOffset
+        guard let drag else { return start }
+        let at = start + drag
+        if at < 0 { return -SummaryTrayMotion.rubberBand(-at) }
+        return min(at, awayOffset)
+    }
+
+    /// How much of the tray stands above the bar: where its top edge is.
+    private var risen: CGFloat {
+        if reduceMotion, drag == nil { return open ? panelHeight : 0 }
+        return max(0, panelHeight - offset)
+    }
+
+    /// Up, or on its way: drawn and in reach.
+    private var shown: Bool { open || drag != nil }
+
+    /// How far in from each side the tray's rounded top corner is, at the
+    /// progress line's middle.
+    private var cornerInset: CGFloat {
+        let r = brand.radii.sheet
+        let y = SummaryTrayProgress.height / 2
+        guard r > y else { return 0 }
+        return r - (r * r - (r - y) * (r - y)).squareRoot()
+    }
+
+    /// Set while the tray drops away after it is put down, so it is drawn
+    /// until it is under the bar.
+    @State private var dropping = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if open {
-                SummaryTrayPanel(trayLabel: trayLabel, close: { isPresented = false }, tray: tray)
-                    .accessibilityFocused(trayFocused)
-                    // Its surface fades in as it rises, and out as it drops.
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            // Away and settled, the tray isn't there at all — not merely
+            // hidden — so VoiceOver and the accessibility tree never find a
+            // closed drawer's lines, as a system sheet's dismissed content
+            // isn't there. It is drawn from the moment a finger or a tap
+            // raises it.
+            if shown || dropping {
+                SummaryTrayPanel(
+                    trayLabel: trayLabel,
+                    raised: shown,
+                    canDrag: open,
+                    onDrag: { translation in
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) { drag = translation }
+                    },
+                    onRelease: { translation, velocity in
+                        SummaryTraySettle.settle(
+                            moved: translation,
+                            velocity: velocity,
+                            predicted: translation + velocity * SummaryTraySettle.projection,
+                            trayHeight: max(panelHeight, 1),
+                            isPresented: $isPresented,
+                            drag: $drag,
+                            reduceMotion: reduceMotion
+                        )
+                    },
+                    close: close,
+                    tray: tray
+                )
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+                .accessibilityFocused(trayFocused)
+                .accessibilityHidden(!open)
+                .allowsHitTesting(open)
+                // Unmeasured, it would stand up for a frame before it knows
+                // how far down to go.
+                .opacity(panelHeight == 0 || (reduceMotion && !shown) ? 0 : 1)
+                .offset(y: offset)
+                // Raised by a tap, it rises out of the bar from under it.
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+            }
+
+            // The checkout's progress, end to end along whichever edge is
+            // the top — the tray's while it is up, riding it as it moves,
+            // else the bar's, in place of its hairline.
+            if isBusy {
+                // Along the tray's top it starts where the rounded corners
+                // meet the line's height, never out past them; along the
+                // bar's it runs edge to edge.
+                SummaryTrayProgress()
+                    .padding(.horizontal, risen > SummaryTrayProgress.height ? cornerInset : 0)
+                    .offset(y: SummaryTrayProgress.height - risen)
+                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity)
         .frame(height: maxTrayHeight, alignment: .bottom)
         .alignmentGuide(.top) { $0[.bottom] }
+        // Only what stands above the bar shows, and the progress line's own
+        // height under its edge.
         .mask(alignment: .bottom) {
-            Rectangle().frame(height: 4000)
+            Rectangle().frame(height: 4000).offset(y: SummaryTrayProgress.height)
+        }
+        .animation(.easeOut(duration: 0.2), value: isBusy)
+        .onChange(of: shown) { _, now in
+            guard !now else { dropping = false; return }
+            // Drawn while it drops; gone once it is under the bar.
+            dropping = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                if !shown {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { dropping = false }
+                }
+            }
         }
     }
 }
 
+/// A checkout's progress while it is busy: a bar sweeping across the full
+/// width, end to end, sat on the tray's or the bar's top edge in place of
+/// its hairline — a still, dimmer fill under Reduce Motion. Never a step
+/// count: nothing is ever drawn half done.
+struct SummaryTrayProgress: View {
+    static let height: CGFloat = 2
+
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.sessionsSeparator)
+            .overlay {
+                if reduceMotion {
+                    Rectangle().fill(brand.accentColor.opacity(0.6))
+                } else {
+                    RunningBar(color: brand.accentColor)
+                }
+            }
+            .clipped()
+            .frame(height: Self.height)
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityElement()
+            .accessibilityLabel(Text(L10n.string("summaryTray.busy")))
+            .accessibilityAddTraits(.updatesFrequently)
+    }
+}
+
 public extension SessionsMotion {
-    /// The tray rising from the bar: a light spring that overshoots a touch,
-    /// settling in about 460 ms.
-    static let trayRise = Animation.spring(duration: 0.46, bounce: 0.24)
-    /// The tray dropping back into the bar: quick, accelerating away.
-    static let trayFall = Animation.easeIn(duration: 0.24)
+    /// The tray rising from the bar: a spring that settles quickly with
+    /// barely an overshoot, as a sheet does.
+    static let trayRise = Animation.spring(duration: 0.42, bounce: 0.12)
+    /// The tray dropping back into the bar: a quick spring with no bounce.
+    static let trayFall = Animation.spring(duration: 0.32, bounce: 0)
 }
 
 private struct SessionsSummaryTrayModifier<Tray: View, Action: View>: ViewModifier {
@@ -299,17 +651,16 @@ private struct SessionsSummaryTrayModifier<Tray: View, Action: View>: ViewModifi
     /// The height of the content above the bar, which the tray may take most
     /// of before it scrolls.
     @State private var contentHeight: CGFloat = 600
+    /// How far a finger has moved the tray, while one is on it.
+    @State private var drag: CGFloat?
+    /// The tray's height, measured, for how far is far enough.
+    @State private var trayHeight: CGFloat = 0
     /// Set when the tray is put away from within (the summary, a tap behind
     /// it, a swipe, escape), so VoiceOver comes back to the summary. Not when
     /// the action closes it: Pay's payment sheet or spinner is where focus goes.
     @State private var refocusesSummary = false
 
     private var open: Bool { isPresented && isEnabled && isBarShown }
-
-    private var animation: Animation {
-        if reduceMotion { return .easeOut(duration: 0.12) }
-        return open ? SessionsMotion.trayRise : SessionsMotion.trayFall
-    }
 
     func body(content: Content) -> some View {
         content
@@ -335,6 +686,8 @@ private struct SessionsSummaryTrayModifier<Tray: View, Action: View>: ViewModifi
                 SessionsSummaryTrayBar(
                     isPresented: $isPresented,
                     refocusesSummary: $refocusesSummary,
+                    drag: $drag,
+                    trayHeight: $trayHeight,
                     open: open,
                     title: title,
                     detail: detail,
@@ -348,7 +701,7 @@ private struct SessionsSummaryTrayModifier<Tray: View, Action: View>: ViewModifi
                 .transition(.opacity)
                 }
             }
-            .animation(animation, value: open)
+            .animation(SummaryTrayMotion.animation(open: open, reduceMotion: reduceMotion), value: open)
             // Nothing left to itemize closes it, so it isn't up again the
             // next time there is.
             .onChange(of: isEnabled && isBarShown) { _, enabled in
@@ -361,6 +714,8 @@ private struct SessionsSummaryTrayModifier<Tray: View, Action: View>: ViewModifi
 private struct SessionsSummaryTrayBar<Tray: View, Action: View>: View {
     @Binding var isPresented: Bool
     @Binding var refocusesSummary: Bool
+    @Binding var drag: CGFloat?
+    @Binding var trayHeight: CGFloat
     let open: Bool
     let title: String
     let detail: String?
@@ -372,7 +727,6 @@ private struct SessionsSummaryTrayBar<Tray: View, Action: View>: View {
     let action: () -> Action
 
     @Environment(\.brandTheme) private var brand
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.sessionsBarHairline) private var hairline
     @AccessibilityFocusState private var trayFocused: Bool
@@ -414,23 +768,22 @@ private struct SessionsSummaryTrayBar<Tray: View, Action: View>: View {
                     .transition(.opacity)
             }
         }
+        .summaryTrayDrag(isPresented: $isPresented, drag: $drag, trayHeight: trayHeight, isEnabled: isEnabled)
         // Behind the bar, so it rises out of it rather than over it; only
         // what stands above the bar's top edge is drawn.
         .background(alignment: .top) {
-            ZStack(alignment: .bottom) {
-                if open {
-                    // Its surface fades in as it rises, and out as it drops.
-                    panel
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            // Room for the tray to stand in; past it, the itemization scrolls.
-            .frame(maxWidth: .infinity)
-            .frame(height: maxTrayHeight, alignment: .bottom)
-            .alignmentGuide(.top) { $0[.bottom] }
-            .mask(alignment: .bottom) {
-                Rectangle().frame(height: 4000)
-            }
+            SummaryTrayRoom(
+                isPresented: $isPresented,
+                drag: $drag,
+                panelHeight: $trayHeight,
+                open: open,
+                isBusy: false,
+                maxTrayHeight: maxTrayHeight,
+                trayLabel: trayLabel,
+                trayFocused: $trayFocused,
+                close: close,
+                tray: tray
+            )
         }
         .onChange(of: open) { _, now in
             // Focus follows the tray up, and comes back to the summary as
@@ -496,60 +849,79 @@ private struct SessionsSummaryTrayBar<Tray: View, Action: View>: View {
         refocusesSummary = true
         isPresented = false
     }
-
-    private var panel: some View {
-        SummaryTrayPanel(trayLabel: trayLabel, close: close, tray: tray)
-            .accessibilityFocused($trayFocused)
-    }
 }
 
-/// The risen itemization: a grabber, the tray's content (scrolling past the
-/// room it has), on the bar's surface reaching on under the bar.
+/// The risen itemization: a grabber, the tray's content, on the bar's surface
+/// reaching on under the bar. It stands whole — the whole tray moves under
+/// the finger, never its content on its own — and only an itemization taller
+/// than the room it has scrolls.
 private struct SummaryTrayPanel<Tray: View>: View {
     let trayLabel: String?
+    /// Up, or under a finger: its shadow shows.
+    let raised: Bool
+    /// Up and settled: a finger can carry it.
+    let canDrag: Bool
+    /// The finger's travel while it carries the tray.
+    let onDrag: (CGFloat) -> Void
+    /// The finger lifting: its travel and speed.
+    let onRelease: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
     /// Puts the tray away.
     let close: () -> Void
     let tray: () -> Tray
 
     @Environment(\.brandTheme) private var brand
+    /// The itemization's own height, so the tray is no taller than it.
+    @State private var contentHeight: CGFloat = 0
+    /// Taller than the room the tray has: it scrolls, and the tray is then
+    /// carried by its grabber alone, as a sheet with a scrolling list is.
+    @State private var overflows = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-            // A grabber, as on a sheet, so it reads as something that rose.
+            // A grabber, as on a sheet, so it reads as something that moves.
             Capsule()
                 .fill(Color.sessionsSubduedText.opacity(0.35))
                 .frame(width: 36, height: 5)
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, SessionsSpacing.sm)
+                .contentShape(Rectangle())
+                .padding(.vertical, -SessionsSpacing.sm)
                 .padding(.bottom, SessionsSpacing.xs)
+                .summaryTrayPan(isEnabled: canDrag && overflows, allowsDownward: true, onChanged: onDrag, onEnded: onRelease)
                 .accessibilityHidden(true)
-            // Short enough, the itemization stands whole; longer, it scrolls
-            // in the room the tray has.
-            ViewThatFits(in: .vertical) {
+            // The whole itemization stands, the tray moving under the finger;
+            // only when it is taller than its room does it scroll.
+            ScrollView {
                 tray()
-                ScrollView { tray() }
-                    .scrollBounceBehavior(.basedOnSize)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .scrollDisabled(!overflows)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: contentHeight > 0 ? contentHeight : nil)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height > geometry.containerSize.height + 0.5
+            } action: { _, now in
+                overflows = now
             }
         }
         .padding(.top, SessionsSpacing.sm)
         .padding(.horizontal, SessionsSpacing.lg)
         .padding(.bottom, SessionsSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .summaryTrayPan(isEnabled: canDrag && !overflows, allowsDownward: true, onChanged: onDrag, onEnded: onRelease)
         .background(alignment: .top) {
-            // Reaches on under the bar, so the spring's overshoot never opens
-            // a gap between the two.
+            // Reaches on under the bar, so a pull past open never opens a
+            // gap between the two.
             BarSurface(brand: brand)
                 .clipShape(UnevenRoundedRectangle(
                     topLeadingRadius: brand.radii.sheet,
                     topTrailingRadius: brand.radii.sheet,
                     style: .continuous
                 ))
-                .padding(.bottom, -32)
-                .shadow(color: Color.black.opacity(0.12), radius: 16, y: -6)
+                .padding(.bottom, -160)
+                .shadow(color: Color.black.opacity(raised ? 0.12 : 0), radius: 16, y: -6)
         }
-        // A swipe down on it puts it away, as its grabber promises.
-        .gesture(DragGesture(minimumDistance: 12).onEnded { drag in
-            if drag.translation.height > 40 { close() }
-        })
         .accessibilityElement(children: .contain)
         .accessibilityLabel(trayLabel.map { Text($0) } ?? Text(""))
         // VoiceOver's escape puts it away.

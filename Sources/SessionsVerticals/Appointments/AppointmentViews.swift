@@ -466,6 +466,8 @@ struct AppointmentCheckoutSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
+    /// The itemized order, risen from the bar's total.
+    @State private var showsSummary = false
 
     var body: some View {
         NavigationStack {
@@ -555,21 +557,27 @@ struct AppointmentCheckoutSheet: View {
         #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
         #endif
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            SessionsActionBar {
-                if let preview = model.preview, model.creditId == nil {
-                    ForEach(checkoutTaxRows(lines: preview.taxBreakdown ?? [], taxCents: preview.taxTotal, fallbackLabel: L10n.string("booking.tax"))) { row in totalRow(row.label, row.cents) }
-                    if preview.tipTotal > 0 { totalRow(L10n.string("booking.tip"), preview.tipTotal) }
-                    totalRow(L10n.string("booking.total"), preview.total, isTotal: true)
-                } else if let credits = creditsTotal {
-                    // A pass covers it: say what it costs on the pass, never
-                    // a dollar figure the credits cancel out.
-                    SessionsSummaryRow(L10n.string("booking.total"), value: credits, emphasis: .total)
-                } else {
-                    totalRow(L10n.string("booking.total"), model.basePrice + (model.tipAmount ?? 0), isTotal: true)
-                }
+        // The session checkout's bar: the total on one line over a
+        // full-width Book, the total raising the itemized order as a tray
+        // out of the bar.
+        .sessionsSummaryTray(
+            isPresented: $showsSummary,
+            isBusy: model.phase == .submitting && !host.isPresentingPayment,
+            trayLabel: L10n.string("booking.orderSummary")
+        ) {
+            orderSummary
+        } bar: {
+            SessionsActionBar(showsHairline: !showsSummary && model.phase != .submitting) {
+                SessionsSummaryToggle(
+                    L10n.string("booking.total"),
+                    value: totalText,
+                    isPresented: $showsSummary,
+                    accessibilityHint: L10n.string("booking.orderSummary.hint")
+                )
             } action: {
                 Button {
+                    // The order summary stays up while it is booked, the
+                    // progress line running along its top.
                     Task { await model.submit() }
                 } label: {
                     Text(model.activity.requiresApproval
@@ -580,6 +588,51 @@ struct AppointmentCheckoutSheet: View {
                 .disabled(!model.canSubmit)
             }
         }
+        // A refusal is said in the sheet under the order summary: put it
+        // away so the buyer reads it.
+        .onChange(of: model.error) { _, error in
+            if error != nil { showsSummary = false }
+        }
+    }
+
+    /// What the bar says it comes to: the priced total, or what it costs on
+    /// the pass picked — never a dollar figure the credits cancel out.
+    private var totalText: String {
+        if let credits = creditsTotal { return credits }
+        if let preview = model.preview { return host.moneyOrFree(preview.total) }
+        return host.moneyOrFree(model.basePrice + (model.tipAmount ?? 0))
+    }
+
+    /// The itemized order the bar raises: the appointment at its price, then
+    /// what changes it. Its total is the bar's, right under it.
+    private var orderSummary: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.activity.name).font(SessionsTypography.rowTitleStrong)
+                    if let whenLabel {
+                        Text(whenLabel)
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                }
+                Spacer(minLength: SessionsSpacing.sm)
+                Text(creditsTotal ?? host.moneyOrFree(model.preview?.subtotal ?? model.basePrice))
+                    .font(SessionsTypography.rowTitleStrong)
+                    .monospacedDigit()
+            }
+            if let preview = model.preview, model.creditId == nil,
+               preview.taxTotal > 0 || preview.tipTotal > 0 {
+                Divider()
+                ForEach(checkoutTaxRows(lines: preview.taxBreakdown ?? [], taxCents: preview.taxTotal, fallbackLabel: L10n.string("booking.tax"))) { row in
+                    totalRow(row.label, row.cents)
+                }
+                if preview.tipTotal > 0 { totalRow(L10n.string("booking.tip"), preview.tipTotal) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(SessionsSpacing.md)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
     }
 
     private func totalRow(_ label: String, _ amount: Int, isTotal: Bool = false) -> some View {

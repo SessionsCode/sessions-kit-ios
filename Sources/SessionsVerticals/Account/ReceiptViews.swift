@@ -81,6 +81,9 @@ final class BalancePayment {
     }
 
     private(set) var isPaying = false
+    /// True while Stripe's own sheet stands over the pay sheet (never for a
+    /// test-mode business): its progress steps aside.
+    private(set) var isPresentingPayment = false
     var notice: Toast?
     /// The server's word on the gift-card code, for the pay sheet's field.
     private(set) var giftCardError: String?
@@ -237,12 +240,16 @@ final class BalancePayment {
                 return .changed
             }
 
-            switch await steps.present(PaymentRequest(
+            let showsSheet = !TestCard.isTestMode(publishableKey: key)
+            if showsSheet { isPresentingPayment = true }
+            let presented = await steps.present(PaymentRequest(
                 clientSecret: session.clientSecret,
                 publishableKey: key,
                 stripeAccountId: session.stripeAccountId,
                 testCard: testCard
-            )) {
+            ))
+            isPresentingPayment = false
+            switch presented {
             case .completed:
                 confirmed.insert(purchaseId)
             case .canceled:
