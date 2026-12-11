@@ -128,16 +128,22 @@ public extension LoadingView where Skeleton == SkeletonList {
 public struct SessionsErrorState: View {
     private let title: LocalizedStringKey?
     private let message: LocalizedStringKey?
+    private let isRetrying: Bool
     private let retry: (@MainActor () -> Void)?
 
     /// Leave `title` and `message` nil for the standard load-failure copy.
+    /// `isRetrying` keeps the state in place with Try again spinning while
+    /// the next try runs, so a VoiceOver user's focus stays on the button
+    /// they pressed rather than falling off a view swapped for a skeleton.
     public init(
         title: LocalizedStringKey? = nil,
         message: LocalizedStringKey? = nil,
+        isRetrying: Bool = false,
         retry: (@MainActor () -> Void)? = nil
     ) {
         self.title = title
         self.message = message
+        self.isRetrying = isRetrying
         self.retry = retry
     }
 
@@ -157,9 +163,19 @@ public struct SessionsErrorState: View {
                 } label: {
                     Text("loadError.retry", bundle: .module)
                 }
-                .buttonStyle(.sessions(.primary, fullWidth: false))
+                .buttonStyle(.sessions(.primary, isLoading: isRetrying, fullWidth: false))
+                .disabled(isRetrying)
             }
         }
+    }
+}
+
+public extension SessionsErrorState {
+    /// The standard failure copy as one sentence, for a VoiceOver
+    /// announcement when the state replaces content in place (a map inside a
+    /// sheet) rather than arriving as a screen of its own.
+    static var standardAnnouncement: String {
+        "\(L10n.string("loadError.title")). \(L10n.string("loadError.message"))"
     }
 }
 

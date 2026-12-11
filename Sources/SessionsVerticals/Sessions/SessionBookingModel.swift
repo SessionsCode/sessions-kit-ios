@@ -685,6 +685,10 @@ public final class SessionBookingModel {
     public private(set) var seatsLoad: SeatsLoad = .loading
     /// The map's place is held by its skeleton while its seats are on the way.
     public var isLoadingSeats: Bool { seatsLoad == .loading }
+    /// Try again is fetching the seats: the map stays `.failed`, with the
+    /// error and its button in place, until the try lands, so a screen
+    /// reader's focus isn't dropped by a swap to the skeleton.
+    public private(set) var isRetryingSeats = false
     /// Bare ids of the seats this buyer holds, in the order they were held:
     /// one seat, or a wheelchair space and the companion seat sold with it.
     public private(set) var heldSeatIds: [String] = [] {
@@ -1112,7 +1116,37 @@ public final class SessionBookingModel {
     public private(set) var viewerNameSeen: String?
     public private(set) var viewerAvatarSeen: URL?
 
+    /// The first read in flight, and whether it books a guest: a second
+    /// `load` before the first answer joins it rather than racing it.
+    @ObservationIgnored private var firstRead: (forGuest: Bool, task: Task<Void, Never>)?
+
+    /// Reads the session, then its seats.
+    ///
+    /// A freshly opened sheet starts two loads at once — the sheet's own task
+    /// and `LoadingView`'s retry of its idle status — and two reads of the
+    /// session and its seats racing each other could land in either order:
+    /// one failing after the other drew the page, or a hand-off's tickets
+    /// spent by the first and missed by the second. So until the first
+    /// answer, a load for the same attendee joins the one in flight. Later
+    /// loads (a refresh, after booking) read afresh, and cancelling the caller
+    /// still cancels its read.
     public func load() async {
+        let forGuest = attendee == .guest
+        if !loadedFresh, let pending = firstRead, pending.forGuest == forGuest {
+            await pending.task.value
+            return
+        }
+        let task = Task { await read() }
+        if !loadedFresh { firstRead = (forGuest, task) }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if firstRead?.task == task { firstRead = nil }
+    }
+
+    private func read() async {
         switch status {
         case .idle, .failed: status = .loading
         case .loading, .loaded: break
@@ -1240,6 +1274,9 @@ public final class SessionBookingModel {
 
     /// Fetches the seats again after they failed to load.
     public func retrySeats() async {
+        guard !isRetryingSeats else { return }
+        isRetryingSeats = true
+        defer { isRetryingSeats = false }
         if let selectedSectionId, detail?.opensSectionFirst == true {
             await selectSection(selectedSectionId)
         } else {
@@ -1267,7 +1304,7 @@ public final class SessionBookingModel {
     /// (`seatsLoad`), never an empty room with nothing to pick. One that
     /// fails over seats already drawn keeps them.
     private func loadSeats(_ sections: [SeatSection]) async {
-        if layout.isEmpty { seatsLoad = .loading }
+        if layout.isEmpty, !isRetryingSeats { seatsLoad = .loading }
         do {
             var seats: [Seat] = []
             var viewerHeld: [String] = []
@@ -1312,6 +1349,10 @@ public final class SessionBookingModel {
                 }
                 heldSeatIds = picked
             }
+            // Sections the session seats, answered with no seats at all, are
+            // a map that didn't come, not an empty room: drawn, it was a map
+            // of no height with Continue held back and nothing to pick.
+            guard sections.isEmpty || !seats.isEmpty else { throw GraphQLClientError.missingData }
             // Spaces before their companion seats, as the checkout deals them.
             let companions = Set(seats.filter(\.isPairedCompanion).map(\.bareId))
             heldSeatIds = heldSeatIds.filter { !companions.contains($0) } + heldSeatIds.filter(companions.contains)

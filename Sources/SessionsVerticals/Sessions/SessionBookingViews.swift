@@ -859,6 +859,8 @@ struct SeatPicker: View {
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
+    /// Where VoiceOver lands when Try again draws the map.
+    @AccessibilityFocusState private var mapFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
@@ -978,16 +980,37 @@ struct SeatPicker: View {
                 case .failed:
                     // Never an empty room with nothing to pick: the seats
                     // didn't come, so say so and offer them again.
-                    SessionsErrorState(retry: { Task { await model.retrySeats() } })
+                    // Kept in place while Try again runs, its button spinning,
+                    // so focus stays on what the buyer pressed.
+                    SessionsErrorState(isRetrying: model.isRetryingSeats, retry: { Task { await model.retrySeats() } })
                         .frame(maxWidth: .infinity, minHeight: 160)
                 case .loaded:
                     SeatMapView(model: model)
+                        .accessibilityFocused($mapFocused)
                 }
             }
             .padding(SessionsSpacing.md)
             // The map's own ground: a faint accent wash across the card.
             .background(brand.accentColor.opacity(0.05))
             .sessionsAnimation(value: model.seatsLoad)
+            // The error takes the skeleton's place inside the sheet, so
+            // VoiceOver hears nothing unless it is told; Android's is a
+            // polite live region.
+            .onChange(of: model.seatsLoad) { previous, load in
+                if load == .failed {
+                    AccessibilityNotification.Announcement(SessionsErrorState.standardAnnouncement).post()
+                } else if previous == .failed, load == .loaded {
+                    // Try again drew the map: focus moves onto it.
+                    mapFocused = true
+                }
+            }
+            // A Try again that fails again leaves the state where it was, so
+            // say so: the button stopped spinning and nothing else changed.
+            .onChange(of: model.isRetryingSeats) { _, retrying in
+                if !retrying, model.seatsLoad == .failed {
+                    AccessibilityNotification.Announcement(SessionsErrorState.standardAnnouncement).post()
+                }
+            }
             VStack(alignment: .leading, spacing: SessionsSpacing.md) {
                 if model.seatsLoad == .loaded {
                     SeatLegend(
@@ -2543,6 +2566,7 @@ struct BookingOutcomeView: View {
     let done: () -> Void
 
     @Environment(VerticalsHost.self) private var host
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.brandTheme) private var brand
     /// The whole room, opened from the booked map's close-up.
     @State private var showsWholeMap = false
@@ -2569,10 +2593,13 @@ struct BookingOutcomeView: View {
                     .environment(\.bookingAssemblyPlays, assembles)
                     .onAppear { model.outcomeAssembled = true }
                     // Asked of the app once, as the page arrives: the step
-                    // drops in with the rest when there is something to ask.
+                    // drops in with the rest — Turn on while the system can
+                    // still ask, "Reminders on" when the app already may —
+                    // so a buyer who allowed notifications earlier is told
+                    // they'll be reminded rather than shown nothing.
                     .task {
-                        guard reminder == nil, await host.pushReminderStatus() == .notDetermined else { return }
-                        withAnimation(SessionsMotion.reveal) { reminder = .offered }
+                        guard reminder == nil, let step = ReminderStep(await host.pushReminderStatus()) else { return }
+                        withAnimation(SessionsMotion.animation(SessionsMotion.reveal, reduceMotion: reduceMotion)) { reminder = step }
                     }
             }
         }
@@ -2701,7 +2728,8 @@ struct BookingOutcomeView: View {
         let rows = detail.map {
             BookingTimeline.rows(
                 justBooked: true,
-                ticketed: $0.saysTicketsForPlaces,
+                // A show is entered on its tickets, whatever it sells; a class is checked in to.
+                ticketed: $0.saysTickets,
                 freeCancellationUntil: $0.freeCancellationUntil,
                 startAt: $0.startAt,
                 placeName: $0.locationName,
@@ -2865,7 +2893,7 @@ struct BookingOutcomeView: View {
     /// A performance keeps its own words; a place booked for a guest is
     /// theirs ("Sam is in!"); everything else is the web's "You're in!".
     private var title: String {
-        if model.detail?.saysTicketsForPlaces == true {
+        if model.detail?.saysTickets == true {
             return L10n.string("showtimes.booked.title")
         }
         // Who it was booked for: the session rereads once booked, and the

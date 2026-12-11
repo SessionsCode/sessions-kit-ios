@@ -234,7 +234,8 @@ public struct SpotMapPartyPreview: View {
     }
 
     private var partyCapsule: some View {
-        let shown = Array(people.prefix(3))
+        // A place that names nobody has no face to show: it counts in "+N" only.
+        let shown = Array(people.filter { !$0.name.isEmpty || $0.url != nil }.prefix(3))
         return HStack(spacing: SessionsSpacing.sm) {
             if !shown.isEmpty {
                 HStack(spacing: -8) {

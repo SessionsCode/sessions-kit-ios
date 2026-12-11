@@ -182,8 +182,8 @@ struct CelebrationBurst: View {
 // MARK: - Reminders before class
 
 /// Whether this device will get a push before the booked session: what the
-/// app's host says of the system's notification permission. The step that
-/// offers reminders shows only while it is `.notDetermined`.
+/// app's host says of the system's notification permission. The step offers
+/// reminders while it is `.notDetermined`, and says they're on once `.granted`.
 public enum PushReminderStatus: Sendable, Equatable {
     case notDetermined
     case granted
@@ -214,4 +214,16 @@ public enum ReminderStep: Sendable, Hashable {
     case offered
     /// "Reminders on for this class", a done step.
     case on
+
+    /// The step a booked page opens with, from how the app's notification
+    /// permission stands: offered while the system can still ask, on when the
+    /// app already may notify (Go and Blueprint draw the same row either
+    /// way), none when the buyer declined or the app can't say.
+    public init?(_ status: PushReminderStatus?) {
+        switch status {
+        case .notDetermined: self = .offered
+        case .granted: self = .on
+        case .declined, nil: return nil
+        }
+    }
 }

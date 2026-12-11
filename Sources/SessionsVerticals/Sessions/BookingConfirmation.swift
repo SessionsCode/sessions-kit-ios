@@ -516,14 +516,23 @@ public struct BookingTimelineView: View {
                     }
                     // Only this asks the system for notifications: nothing
                     // pops up over the booking on its own.
+                    // A quiet outlined pill, never a filled one: the step is
+                    // an offer beside the booking, not its next action
+                    // (Android's `TurnOnRemindersButton`).
                     if row.offersReminder, let turnOnReminders {
-                        Button(L10n.string("booking.next.turnOn"), action: turnOnReminders)
-                            .font(SessionsTypography.rowSubtitle.weight(.semibold))
-                            .buttonStyle(.bordered)
-                            .buttonBorderShape(.capsule)
-                            .controlSize(.small)
-                            .tint(brand.accentTextColor)
-                            .timelineHeadingAccessory()
+                        Button(action: turnOnReminders) {
+                            Text(L10n.string("booking.next.turnOn"))
+                                .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                                .foregroundStyle(brand.accentTextColor)
+                                .padding(.horizontal, SessionsSpacing.md)
+                                .frame(minHeight: 32)
+                                .overlay(Capsule().strokeBorder(brand.accentTextColor, lineWidth: 1))
+                                // The pill is drawn 32pt tall; its target is 44.
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .timelineHeadingAccessory()
                     }
                     }
                     // With a spot, the code is a ticket stub under the step,

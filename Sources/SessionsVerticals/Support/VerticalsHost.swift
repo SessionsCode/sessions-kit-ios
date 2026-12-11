@@ -87,9 +87,12 @@ public final class VerticalsHost {
     }
 
     /// How the app's notification permission stands; nil in an app that
-    /// sends no push.
+    /// sends no push, and nil with no viewer signed in: the device registers
+    /// for push only with an account, so a buyer who checked out signed out
+    /// is neither offered reminders nor told they're on.
     public func pushReminderStatus() async -> PushReminderStatus? {
-        await pushReminders?.status()
+        guard isSignedIn else { return nil }
+        return await pushReminders?.status()
     }
 
     /// Shows the system's notification prompt — only ever from a tap on
