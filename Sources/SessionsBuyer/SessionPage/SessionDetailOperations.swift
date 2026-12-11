@@ -37,8 +37,6 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
         # The status card's "Free cancellation closes" row.
         freeCancellationUntil
         calendar { url googleUrl }
-        # The card a messaging app shows for its link: the Share sheet's preview.
-        linkPreviewImage
         # A league fixture leads its page with the match (`SessionFixtureCover`).
         match { homeCompetitor { id } awayCompetitor { id } }
         registration { waitlist { enabled } }
@@ -53,18 +51,40 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
           url { go }
           showtimeCount
           description
-          # The class photo that leads its page, as on the web.
-          coverImage { url(width: 900) thumbhash }
+          # The class photo that leads its page, as on the web. Its size and
+          # the poster's pick which one the Share sheet's live link card
+          # wears (portrait key art shown whole, else a landscape cover), as
+          # the og-image card does. The card draws the cover the page already
+          # loads; the poster, which the page doesn't show, at card size.
+          coverImage { url(width: 900) thumbhash width height }
+          posterImage { width height cardUrl: url(width: 400) }
           price
           individualRegistrationPriceTiers { priceCents }
           # The door age rule: a minimum age checked against photo ID.
           registration { restrictions { age { minimumAge checkedAtDoor } } }
-          business { id taxAddedAtCheckout localization { currency timezone } }
+          business {
+            id
+            taxAddedAtCheckout
+            localization { currency timezone }
+            # The Share sheet's link card: in the business's brand tokens,
+            # as the og-image worker draws it. (Its `defaultLocale` is staff
+            # only, so the card is set in the reader's language, as the
+            # web's is.)
+            name
+            handle
+            brand {
+              icon { cardUrl: url(width: 160) }
+              theming { name value }
+            }
+          }
         }
         location {
           id
           name
           address
+          # The link card's venue line: "Studio · Ottawa, ON".
+          addressCity
+          addressRegion
           latitude
           longitude
         }
@@ -244,11 +264,34 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 }
                 struct Business: Decodable, Sendable {
                     struct Localization: Decodable, Sendable { let currency: String; let timezone: String? }
+                    /// The brand tokens the link card is themed from.
+                    struct Brand: Decodable, Sendable {
+                        struct Icon: Decodable, Sendable { let cardUrl: String? }
+                        struct Token: Decodable, Sendable { let name: String; let value: String }
+                        let icon: Icon?
+                        let theming: [Token]?
+                    }
                     let taxAddedAtCheckout: Bool
                     let localization: Localization?
+                    /// Optional so an older cached answer still decodes.
+                    var name: String? = nil
+                    var handle: String? = nil
+                    var brand: Brand? = nil
                 }
                 struct ActivityURL: Decodable, Sendable { let go: String? }
-                struct CoverImage: Decodable, Sendable { let url: String?; let thumbhash: String? }
+                struct CoverImage: Decodable, Sendable {
+                    let url: String?
+                    let thumbhash: String?
+                    /// Optional so an older cached answer still decodes.
+                    var width: Int? = nil
+                    var height: Int? = nil
+                }
+                /// Portrait key art, for the link card.
+                struct PosterImage: Decodable, Sendable {
+                    let width: Int?
+                    let height: Int?
+                    let cardUrl: String?
+                }
                 let id: ID
                 let name: String
                 /// Optional so an answer without them still decodes: what
@@ -262,6 +305,7 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 let description: String?
                 /// Optional so an answer without it still decodes.
                 let coverImage: CoverImage?
+                var posterImage: PosterImage? = nil
                 let price: Int?
                 let individualRegistrationPriceTiers: [Tier]?
                 let business: Business?
@@ -280,6 +324,8 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 let id: ID
                 let name: String
                 let address: String
+                var addressCity: String? = nil
+                var addressRegion: String? = nil
                 let latitude: Double?
                 let longitude: Double?
             }
@@ -453,7 +499,6 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             let metadata: [Lineup.Artist.MetadataEntry]?
             let lineup: Lineup?
             let calendar: Calendar?
-            let linkPreviewImage: String?
             let match: Match?
             let registration: Registration
         }

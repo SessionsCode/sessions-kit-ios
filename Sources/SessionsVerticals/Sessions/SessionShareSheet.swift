@@ -2,17 +2,19 @@
 import SessionsDesignSystem
 import SwiftUI
 
-/// What a public link's share sheet shows: the link's own preview image (its
-/// page's `og:image`, e.g. `Session.linkPreviewImage`) and its title.
+/// What a public link's share sheet shows: its title and, for a session,
+/// the link card a messaging app will unfurl, drawn live.
 public struct LinkSharePreview: Sendable, Hashable {
-    public var imageURL: URL?
     public var title: String
-    /// Shown while the preview renders, or if it fails: the page's own photo.
+    /// The session's link card.
+    public var card: SessionsLinkCardContent?
+    /// The page's own photo, shown in the card's place when there is none
+    /// to draw (the web's `LinkPreviewPhoto`).
     public var photoURL: URL?
 
-    public init(imageURL: URL? = nil, title: String, photoURL: URL? = nil) {
-        self.imageURL = imageURL
+    public init(title: String, card: SessionsLinkCardContent? = nil, photoURL: URL? = nil) {
         self.title = title
+        self.card = card
         self.photoURL = photoURL
     }
 }
@@ -47,11 +49,15 @@ public struct LinkShareSheet: View {
                 open: { openURL($0) },
                 more: { sharing = true })
         ) {
-            SessionsLinkPreviewBubble(image: preview.imageURL, title: preview.title, url: url) {
-                AsyncImage(url: preview.photoURL) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Color.primary.opacity(0.06)
+            SessionsLinkPreviewBubble(title: preview.title, url: url) {
+                if let card = preview.card {
+                    SessionsLinkCard(content: card)
+                } else {
+                    AsyncImage(url: preview.photoURL) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        Color.primary.opacity(0.06)
+                    }
                 }
             }
         }

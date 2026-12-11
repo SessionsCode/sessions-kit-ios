@@ -70,8 +70,9 @@ final class SessionDetailModel {
         let cost: Int
         let isCovered: Bool
         let webURL: URL?
-        /// `Session.linkPreviewImage`: what a messaging app shows for `webURL`.
-        var linkPreviewImageURL: URL? = nil
+        /// The link card a messaging app unfurls for `webURL`, which the
+        /// Share sheet draws live. Its pictures are host-relative.
+        var linkCard: SessionsLinkCardContent? = nil
         /// `Session.availability`: open, fewLeft, lastSpot or soldOut.
         let availability: String?
         /// Who performs: the session's own lineup, else the activity's.
@@ -225,6 +226,46 @@ final class SessionDetailModel {
         }
     }
 
+    /// The session's link card, from what the page loaded: the same inputs
+    /// the og-image worker reads, in the business's own locale and time zone,
+    /// so the Share sheet shows the card a message will unfurl. The title is
+    /// the session's own name before its activity's, as the card's is.
+    static func linkCard(for session: PublicSessionDetailsQuery.Data.Session) -> SessionsLinkCardContent? {
+        guard let activity = session.activity, let business = activity.business, let name = business.name else {
+            return nil
+        }
+        let sessionName = session.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let theming = Dictionary(
+            (business.brand?.theming ?? []).map { ($0.name, $0.value) }, uniquingKeysWith: { _, last in last })
+        func image(_ url: String?, _ width: Int?, _ height: Int?) -> SessionsLinkCardContent.Image? {
+            guard let url = url.flatMap(URL.init(string:)), let width, let height else { return nil }
+            return SessionsLinkCardContent.Image(url: url, width: width, height: height)
+        }
+        return SessionsLinkCardContent.session(
+            theming: theming,
+            businessName: name,
+            handle: business.handle,
+            iconURL: business.brand?.icon?.cardUrl.flatMap(URL.init(string:)),
+            title: sessionName.isEmpty ? activity.name.trimmingCharacters(in: .whitespacesAndNewlines) : sessionName,
+            startAt: session.startAt?.date,
+            endAt: session.endAt?.date,
+            timeZone: business.localization?.timezone.flatMap(TimeZone.init(identifier:)) ?? .current,
+            // The reader's language: a business's own is staff-only.
+            locale: Locale.current.language.languageCode?.identifier ?? "en",
+            location: session.location.map {
+                SessionsLinkCardContent.Location(name: $0.name, city: $0.addressCity, region: $0.addressRegion)
+            },
+            instructors: session.staff.map { staff in
+                (name: staff.staffMember.name.full,
+                 // The photo the page's staff row already loads.
+                 avatarURL: staff.staffMember.profileImage?.url.flatMap(URL.init(string:)))
+            },
+            poster: activity.posterImage.flatMap { image($0.cardUrl, $0.width, $0.height) },
+            // The photo the page already leads with, so the card's is a cache hit.
+            cover: activity.coverImage.flatMap { image($0.url, $0.width, $0.height) }
+        )
+    }
+
     /// The page for `result`; `nil` when the session isn't there.
     private func payload(from result: PublicSessionDetailsQuery.Data) -> Payload? {
         guard let session = result.session else { return nil }
@@ -292,7 +333,7 @@ final class SessionDetailModel {
             cost: session.cost,
             isCovered: session.paymentResolution?.covered ?? false,
             webURL: URL(string: session.url.go),
-            linkPreviewImageURL: session.linkPreviewImage.flatMap(URL.init(string:)),
+            linkCard: Self.linkCard(for: session),
             availability: session.availability,
             lineup: session.lineup,
             trailer: VideoLink.trailer(in: (session.metadata ?? []).map { (name: $0.name, values: $0.values) }),

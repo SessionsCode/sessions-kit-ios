@@ -92,64 +92,48 @@ public struct SessionsShareSheet<Preview: View, Footer: View>: View {
 }
 
 /// The share as it will arrive: a sent message's link preview — the card on
-/// top, the title and the host under it — in a bubble, tail at the corner, on
-/// a quiet chat stage. `image` is the link's own preview (its page's
-/// `og:image`); `media` stands in for it (a live drawing of the same card).
+/// top, the title and the host under it — in a bubble with even corners,
+/// centred on a quiet chat stage. `media` is the card: a live drawing of the
+/// link's preview (``SessionsLinkCard`` for a session), never the rendered
+/// image, so the right card shows at once.
 public struct SessionsLinkPreviewBubble<Media: View>: View {
-    let image: URL?
     let title: String
     let url: URL?
     let media: Media
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.brandTheme) private var brand
 
-    public init(image: URL?, title: String, url: URL?, @ViewBuilder media: () -> Media) {
-        self.image = image
+    public init(title: String, url: URL?, @ViewBuilder media: () -> Media) {
         self.title = title
         self.url = url
         self.media = media()
     }
 
     public var body: some View {
-        HStack {
-            Spacer(minLength: SessionsSpacing.xxl)
-            VStack(alignment: .leading, spacing: 0) {
-                Color.clear
-                    .aspectRatio(1200 / 630, contentMode: .fit)
-                    .overlay {
-                        if let image {
-                            AsyncImage(url: image) { phase in
-                                if let loaded = phase.image {
-                                    loaded.resizable().scaledToFill()
-                                } else {
-                                    media
-                                }
-                            }
-                        } else {
-                            media
-                        }
-                    }
-                    .clipped()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(2)
-                    if let host = url?.host() {
-                        Text(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear
+                .aspectRatio(1200 / 630, contentMode: .fit)
+                .overlay { media }
+                .clipped()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                if let host = url?.host() {
+                    Text(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color(.secondarySystemGroupedBackground))
-            .clipShape(UnevenRoundedRectangle(
-                topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18,
-                style: .continuous))
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.1), radius: 12, y: 6)
-            .frame(maxWidth: 360)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(brand.surfaceSecondaryBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.1), radius: 12, y: 6)
+        .frame(maxWidth: 360)
+        .frame(maxWidth: .infinity)
         .padding(SessionsSpacing.lg)
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -157,9 +141,9 @@ public struct SessionsLinkPreviewBubble<Media: View>: View {
 }
 
 extension SessionsLinkPreviewBubble where Media == Color {
-    /// No stand-in: a quiet tile until the preview loads.
-    public init(image: URL?, title: String, url: URL?) {
-        self.init(image: image, title: title, url: url) { Color.primary.opacity(0.06) }
+    /// No card to draw: a quiet tile in its place.
+    public init(title: String, url: URL?) {
+        self.init(title: title, url: url) { Color.primary.opacity(0.06) }
     }
 }
 

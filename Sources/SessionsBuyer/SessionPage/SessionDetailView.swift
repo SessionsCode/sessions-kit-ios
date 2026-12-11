@@ -197,6 +197,11 @@ public struct SessionDetailView: View {
                     .padding(.top, (card.map { $0.topSafeArea * $0.expansion } ?? 0) + SessionsSpacing.md)
             }
         }
+        // The Share sheet mounts when it opens; its card's pictures are
+        // fetched and decoded now, so it opens whole.
+        .onChange(of: sharePayload?.preview.card, initial: true) { _, card in
+            if let card { SessionsLinkCard.prefetch(card) }
+        }
         .sheet(isPresented: $sharing) {
             if let share = sharePayload {
                 LinkShareSheet(url: share.url, preview: share.preview)
@@ -1059,10 +1064,12 @@ extension SessionDetailView {
     /// The loaded session's public page and its card, for Share.
     fileprivate var sharePayload: (url: URL, preview: LinkSharePreview)? {
         guard case .loaded(let payload) = model?.status, let url = payload.summary.webURL else { return nil }
-        let photo = payload.summary.coverImageURL.flatMap {
-            URL(string: $0.relativeString, relativeTo: session.origin)?.absoluteURL
-        }
-        return (url, LinkSharePreview(imageURL: payload.summary.linkPreviewImageURL, title: payload.summary.title, photoURL: photo))
+        return (url, LinkSharePreview(
+            title: payload.summary.title,
+            card: payload.summary.linkCard?.resolved(against: session.origin),
+            photoURL: payload.summary.coverImageURL.flatMap {
+                URL(string: $0.relativeString, relativeTo: session.origin)?.absoluteURL
+            }))
     }
 }
 
