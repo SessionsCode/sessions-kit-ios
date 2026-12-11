@@ -21,12 +21,26 @@ public struct BusinessNavPage: Hashable, Sendable, Identifiable {
     /// The `id` of the top-level page this one sits under, for a page that
     /// isn't one.
     public let parentID: String?
+    /// The page's own key image, drawn in the symbol's place (a session's
+    /// poster, the person who leads it, or its cover).
+    public let art: Art?
 
-    public init(id: String, title: String, systemImage: String, parentID: String? = nil) {
+    /// A page's key image, in the space of a row's symbol.
+    public enum Art: Hashable, Sendable {
+        /// Portrait key art (a show's or film's poster).
+        case poster(URL)
+        /// Who leads it: their photo, else their initials.
+        case person(name: String, url: URL?)
+        /// A landscape cover, cropped square.
+        case cover(URL)
+    }
+
+    public init(id: String, title: String, systemImage: String, parentID: String? = nil, art: Art? = nil) {
         self.id = id
         self.title = title
         self.systemImage = systemImage
         self.parentID = parentID
+        self.art = art
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
@@ -241,6 +255,8 @@ private struct BusinessNavTitle: ViewModifier {
     @State private var menu = BusinessNavMenuState()
     /// The page has scrolled its large title away.
     @State private var scrolled = false
+    /// The page has started to leave the screen (see `onPageLeaving`).
+    @State private var leaving = false
     @State private var pageWidth: CGFloat = 0
     /// Where the pill is on screen, for the menu to grow out of.
     @State private var pillFrame: CGRect = .zero
@@ -283,6 +299,15 @@ private struct BusinessNavTitle: ViewModifier {
                 .overlay {
                     BusinessNavDropdownLayer(nav: nav, state: menu)
                 }
+                // The page starts to leave — the back button, an edge swipe,
+                // or a session page pulled down to zoom back into its row:
+                // the menu goes rather than riding the page out, and the
+                // pill fades rather than staying behind in the bar (the
+                // system bar doesn't travel with the page).
+                .onPageLeaving { isLeaving in
+                    if isLeaving { menu.close() }
+                    leaving = isLeaving
+                }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         BusinessBrandTitle(
@@ -301,12 +326,64 @@ private struct BusinessNavTitle: ViewModifier {
                         // Showing the page, it still opens the business's
                         // pages: VoiceOver hears whose.
                         .modifier(PillSpokenName(name: showsPageItself ? [nav.name, pageTitle, pageSubtitle].compactMap { $0 }.joined(separator: ", ") : nil))
-                        .businessBarTitleReveal(shown)
+                        .businessBarTitleReveal(shown && !leaving)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
         } else {
             content
+        }
+    }
+}
+
+public extension View {
+    /// Calls `action(true)` as soon as the page this is on starts to leave
+    /// the screen (UIKit's `viewWillDisappear`), not once it has gone: at the
+    /// start of an interactive pop or zoom dismissal, while SwiftUI's
+    /// `onDisappear` waits for the end. `action(false)` when it comes back,
+    /// a cancelled swipe included.
+    ///
+    /// For what sits in the system bar, which stays put while the page is
+    /// pulled away: fade it out rather than leave it behind.
+    func onPageLeaving(_ action: @escaping @MainActor (Bool) -> Void) -> some View {
+        background { PageLeavingObserver(action: action) }
+    }
+}
+
+private struct PageLeavingObserver: UIViewControllerRepresentable {
+    let action: @MainActor (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.action = action
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.action = action
+    }
+
+    final class Controller: UIViewController {
+        var action: (@MainActor (Bool) -> Void)?
+        private var leaving = false
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+            view.isHidden = true
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            guard leaving else { return }
+            leaving = false
+            action?(false)
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            leaving = true
+            action?(true)
         }
     }
 }
@@ -374,9 +451,9 @@ private struct BusinessNavDropdownLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let nav: BusinessNav
     let state: BusinessNavMenuState
+    /// The card's width as last laid out, for keeping it on screen.
+    @State private var cardWidth: CGFloat = 280
 
-    /// The card's widest, for keeping it on screen.
-    private static let cardWidth: CGFloat = 280
     private static let gap: CGFloat = SessionsSpacing.sm
 
     var body: some View {
@@ -384,7 +461,7 @@ private struct BusinessNavDropdownLayer: View {
             let origin = proxy.frame(in: .global).origin
             let x = min(
                 max(SessionsSpacing.sm, state.anchor.minX - origin.x),
-                max(SessionsSpacing.sm, proxy.size.width - Self.cardWidth - SessionsSpacing.sm)
+                max(SessionsSpacing.sm, proxy.size.width - cardWidth - SessionsSpacing.sm)
             )
             let y = state.anchor.maxY - origin.y + Self.gap
             ZStack(alignment: .topLeading) {
@@ -397,7 +474,10 @@ private struct BusinessNavDropdownLayer: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     if state.isOpen {
-                        card
+                        // As wide as its longest row needs, up to the
+                        // screen less its margins; it shifts left to fit.
+                        card(maxWidth: proxy.size.width - 2 * SessionsSpacing.sm)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
                             .transition(cardTransition)
                     }
                 }
@@ -425,7 +505,7 @@ private struct BusinessNavDropdownLayer: View {
         )
     }
 
-    private var card: some View {
+    private func card(maxWidth: CGFloat) -> some View {
         let theme = nav.brand ?? brand
         let shape = RoundedRectangle(cornerRadius: BusinessNavMenu.cardRadius(theme.radii), style: .continuous)
         return BusinessNavMenu(nav: nav, current: state.current, showsBusiness: state.showsBusiness, onSelect: { page in
@@ -441,6 +521,7 @@ private struct BusinessNavDropdownLayer: View {
             state.close()
             action.perform()
         })
+        .modifier(BusinessNavMenuWidth(max: maxWidth))
         .navBrand(nav.brand)
         .background {
             // Near-solid: the menu reads as a surface of its own, not the
@@ -455,6 +536,69 @@ private struct BusinessNavDropdownLayer: View {
         .shadow(color: .black.opacity(0.16), radius: 24, y: 10)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { state.close() }
+    }
+}
+
+/// A page's key image in a menu row, the size of the rows' symbols: a
+/// poster as a small portrait card, a person as their round avatar, a
+/// cover as a rounded square.
+private struct BusinessNavPageArt: View {
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 24
+    let art: BusinessNavPage.Art
+
+    var body: some View {
+        switch art {
+        case .person(let name, let url):
+            Avatar(name: name, url: url, size: side)
+        case .poster(let url):
+            // A poster's 2:3, as tall as the row's symbols are wide plus a
+            // little, so it reads as a poster rather than a smudge.
+            picture(url, width: side * 0.78, height: side * 1.17, radius: 3)
+        case .cover(let url):
+            picture(url, width: side, height: side, radius: 5)
+        }
+    }
+
+    private func picture(_ url: URL, width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return RemoteImage(url: url, pointSize: max(width, height)) { phase in
+            switch phase {
+            case .success(let image):
+                image.resizable().scaledToFill()
+            default:
+                Color.primary.opacity(0.08)
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5) }
+    }
+}
+
+/// The menu card's width: what its widest row needs on one line (a
+/// session's long name, or rows grown with Dynamic Type), at least 260pt,
+/// at most `max` (the screen less its margins), where a long row truncates.
+private struct BusinessNavMenuWidth: ViewModifier {
+    let max: CGFloat
+
+    func body(content: Content) -> some View {
+        ClampedIdealWidth(min: 260, max: Swift.max(260, max)) { content }
+    }
+}
+
+/// Lays its one child out at its ideal width, clamped to `min...max`.
+private struct ClampedIdealWidth: Layout {
+    let min: CGFloat
+    let max: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let width = Swift.min(Swift.max(child.sizeThatFits(.unspecified).width, min), max)
+        return CGSize(width: width, height: child.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 
@@ -497,6 +641,7 @@ struct BusinessNavMenu: View {
     }
 
     @Environment(\.brandTheme) private var brand
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let nav: BusinessNav
     let current: BusinessNavPage
     var showsBusiness = true
@@ -565,9 +710,6 @@ struct BusinessNavMenu: View {
                 .padding(Self.rowInset)
             }
         }
-        // Grows with Dynamic Type rather than clipping its rows.
-        .frame(minWidth: 260, idealWidth: 280)
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func actionButton(_ action: BusinessNavAction) -> some View {
@@ -611,13 +753,25 @@ struct BusinessNavMenu: View {
                         .foregroundStyle(.tertiary)
                         .accessibilityHidden(true)
                 }
-                Image(systemName: page.systemImage)
-                    .symbolVariant(isCurrent ? .fill : .none)
-                    .font(.body.weight(.medium))
-                    .frame(minWidth: 24)
-                    .accessibilityHidden(true)
+                Group {
+                    if let art = page.art {
+                        BusinessNavPageArt(art: art)
+                    } else {
+                        Image(systemName: page.systemImage)
+                            .symbolVariant(isCurrent ? .fill : .none)
+                            .font(.body.weight(.medium))
+                    }
+                }
+                .frame(minWidth: 24)
+                .accessibilityHidden(true)
                 Text(page.title)
                     .font(isCurrent || onTrail ? SessionsTypography.rowTitleStrong : SessionsTypography.rowTitle)
+                    // One line: a page with a long name of its own (a
+                    // session, indented under Schedule) truncates rather
+                    // than stacking three lines in a 280pt card. Its full
+                    // name is the page's heading, and VoiceOver's label.
+                    // At accessibility sizes it wraps, as Dynamic Type asks.
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if isCurrent {

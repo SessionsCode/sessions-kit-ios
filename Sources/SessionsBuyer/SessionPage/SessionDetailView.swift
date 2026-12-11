@@ -66,6 +66,8 @@ public struct SessionDetailView: View {
     @State private var management: BookingManagementModel?
     /// The Share sheet is up: the session's card, then the ways to send it.
     @State private var sharing = false
+    /// The page has started to leave (see `onPageLeaving`): Share fades.
+    @State private var barLeaving = false
     /// The body's title heading is on screen, so the bar leaves the title out.
     @State private var headingVisible = true
     @Environment(VerticalsHost.self) private var host
@@ -119,6 +121,23 @@ public struct SessionDetailView: View {
         return "\(day) · \(time)"
     }
 
+    /// The session's key image for its row in the business's menu, where
+    /// the other rows have symbols: the poster for a show or film, else who
+    /// leads it, else the activity's cover; none (a clock) until it loads.
+    private var navArt: BusinessNavPage.Art? {
+        guard case .loaded(let payload) = model?.status else { return nil }
+        if case .poster(let url, _, _) = payload.summary.linkCard?.resolved(against: session.origin).art {
+            return .poster(url)
+        }
+        if let lead = payload.summary.instructorDetails.first {
+            return .person(name: lead.name, url: lead.avatarURL)
+        }
+        if let cover = payload.summary.coverImageURL {
+            return .cover(URL(string: cover.relativeString, relativeTo: session.origin)?.absoluteURL ?? cover)
+        }
+        return nil
+    }
+
     /// The bar names the page: with a business nav, the pill (whose second
     /// line is the session once its heading has gone); without, the
     /// session's title, once the heading has.
@@ -143,6 +162,7 @@ public struct SessionDetailView: View {
             enabled: showsNavigationTitle && businessNav != nil,
             title: navigationTitle,
             when: barWhen,
+            art: navArt,
             headingGone: !(pageDrawsHeading && headingVisible)
         ))
         // Opened from a row whose list zooms: the row grows into the page.
@@ -159,8 +179,11 @@ public struct SessionDetailView: View {
         .background(brand.surfaceSecondaryBackground)
         // Share: in the bar when pushed; in the carousel, whose card has no
         // bar, a round button floating at the card's top corner.
+        // Pulled away, Share fades with the bar's pill rather than staying
+        // behind in the bar while the page goes.
+        .onPageLeaving { barLeaving = $0 }
         .toolbar {
-            if showsNavigationTitle, sharePayload != nil {
+            if showsNavigationTitle, sharePayload != nil, !barLeaving {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { sharing = true } label: {
                         Label(LinkShareSheet.actionLabel, systemImage: "square.and.arrow.up")
@@ -846,13 +869,15 @@ private struct SessionBusinessPill: ViewModifier {
     let title: String
     /// The session's day and time, under its title once the heading has gone.
     let when: String?
+    /// Its key image, in its menu row.
+    let art: BusinessNavPage.Art?
     let headingGone: Bool
 
     func body(content: Content) -> some View {
         if enabled {
             content.businessNavTitle(
                 // The menu marks it under Schedule, by its own title.
-                BusinessNavPage(id: "session", title: title, systemImage: "clock", parentID: BusinessNavPage.schedule.id),
+                BusinessNavPage(id: "session", title: title, systemImage: "clock", parentID: BusinessNavPage.schedule.id, art: art),
                 pageTitle: title.isEmpty ? nil : title,
                 // Out of the bar while the page's own heading says it all:
                 // it comes in, over the bar's backdrop, as the title leaves.
