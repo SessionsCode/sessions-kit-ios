@@ -1213,8 +1213,11 @@ public final class SessionBookingModel {
                 if creditId == nil { creditId = creditOptions.first?.id }
                 // Nothing held to spend: start on buying a pass, on its first
                 // — an intro offer whenever the buyer can take one, which is
-                // the offer made for exactly this buyer (the web's default).
-                if creditId == nil, buyPassId == nil { buyPassId = buyablePasses.first?.id }
+                // the offer made for exactly this buyer (the web's default) —
+                // unless it costs as much as one place paid by card.
+                if creditId == nil, buyPassId == nil {
+                    buyPassId = BuyablePass.preselected(in: buyablePasses, cardSubtotal: detail.price)?.id
+                }
             }
             // A guest-only session books other people, which needs an account
             // to book them from — the web signs that viewer in, too.
@@ -3319,8 +3322,19 @@ public struct BuyablePass: Identifiable, Sendable, Hashable {
         sessionCount.map { $0 >= creditCost * max(1, units) } ?? (max(1, units) <= 1)
     }
 
-    /// The passes the answer offers, intro offers first and otherwise in
-    /// the server's order.
+    /// The pass a checkout starts on when the buyer holds nothing to spend:
+    /// the first offered, but only when it costs less than one place paid
+    /// for by card (`cardSubtotal`, before tax). A buyer is never started
+    /// on a $395 pack, or a drop-in at the class's own price, they didn't
+    /// choose. The web's `passToPreselect`.
+    static func preselected(in passes: [BuyablePass], cardSubtotal: Int) -> BuyablePass? {
+        guard let first = passes.first, first.effectivePrice < cardSubtotal else { return nil }
+        return first
+    }
+
+    /// The passes the answer offers: intro offers first, cheapest first
+    /// among them, and the rest in the server's (the business's) order —
+    /// the web's `introOffersFirst`.
     static func offered(in options: [SessionBookingQuery.SessionData.PaymentResolution.Option]) -> [BuyablePass] {
         guard let option = options.first(where: { $0.typename == "BuyPassPaymentOption" }) else { return [] }
         let costs = Dictionary((option.passCreditCosts ?? []).map { ($0.passId, $0.creditCost) }, uniquingKeysWith: { first, _ in first })
@@ -3339,6 +3353,10 @@ public struct BuyablePass: Identifiable, Sendable, Hashable {
                 expiration: pass.expiration
             )
         }
-        return passes.filter(\.introOffer) + passes.filter { !$0.introOffer }
+        // Enumerated so intro offers at one price keep the server's order.
+        let intros = passes.enumerated().filter { $0.element.introOffer }
+            .sorted { ($0.element.effectivePrice, $0.offset) < ($1.element.effectivePrice, $1.offset) }
+            .map(\.element)
+        return intros + passes.filter { !$0.introOffer }
     }
 }

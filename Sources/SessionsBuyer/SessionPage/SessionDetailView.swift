@@ -55,6 +55,7 @@ public struct SessionDetailView: View {
     @Environment(BuyerHost.self) private var session
     @Environment(BusinessChromeModel.self) private var chrome
     @Environment(\.brandTheme) private var brand
+    @Environment(\.businessVocabulary) private var inheritedVocabulary
     @State private var confirmingOfferAge = false
     @State private var model: SessionDetailModel?
     /// The session opened in the shared booking flow.
@@ -272,6 +273,11 @@ public struct SessionDetailView: View {
                 }, onClose: { bookingTarget = nil })
             }
             .brandTheme(brand)
+            // The business's own words in the checkout ("$19.80/class"), as
+            // on the web and Android, wherever the page was opened from —
+            // a host that never set them (the home's carousel, a link)
+            // would otherwise leave the general "session".
+            .environment(\.businessVocabulary, chrome.chrome?.vocabulary ?? inheritedVocabulary)
             .tint(brand.accentTextColor)
             .presentationBackground(brand.surfaceSecondaryBackground)
         }

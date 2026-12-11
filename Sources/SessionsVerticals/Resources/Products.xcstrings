@@ -599,6 +599,75 @@
         }
       }
     },
+    "checkout.blocked.buyerDetails": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add your details above"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade tus datos arriba"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez vos coordonnées ci-dessus"
+          }
+        }
+      }
+    },
+    "checkout.blocked.giftRecipient": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add the recipient’s details above"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añade arriba los datos del destinatario"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez les coordonnées du destinataire ci-dessus"
+          }
+        }
+      }
+    },
+    "checkout.blocked.requiredItems": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete the required items above"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completa los elementos obligatorios de arriba"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complétez les éléments requis ci-dessus"
+          }
+        }
+      }
+    },
     "checkout.giftMode": {
       "extractionState": "manual",
       "localizations": {
@@ -664,6 +733,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Payer"
+          }
+        }
+      }
+    },
+    "checkout.renewsThen %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Then %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luego %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puis %@"
           }
         }
       }

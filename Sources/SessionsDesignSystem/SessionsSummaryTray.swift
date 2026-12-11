@@ -133,6 +133,8 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
     @Binding private var isPresented: Bool
     private let isEnabled: Bool
     private let accessibilityHint: String?
+    private let spokenLabel: String?
+    private let isValuePending: Bool
 
     @Environment(\.brandTheme) private var brand
 
@@ -145,6 +147,14 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
     ///   - accessibilityHint: What a tap does ("Shows the order summary").
     ///   - detailAccessory: What leads the quiet line, before `detail`: a
     ///     hold's ring and time ("◔ 6 min · 3 spots"). Nil for nothing.
+    ///   - spokenLabel: What VoiceOver says in place of label, detail and
+    ///     value read in screen order: "Total, $30.00, Then $50 per month",
+    ///     so today's charge comes before what renews and "/month" is
+    ///     spoken. Nil reads the row as drawn.
+    ///   - isValuePending: The amount isn't priced yet (tax still being
+    ///     worked out): `value` is a stand-in of the same shape, drawn as a
+    ///     placeholder of its size, so the real figure lands in its place
+    ///     and no figure that is about to change is ever read.
     public init(
         _ label: String,
         detail: String? = nil,
@@ -152,8 +162,12 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
         isPresented: Binding<Bool>,
         isEnabled: Bool = true,
         accessibilityHint: String? = nil,
+        spokenLabel: String? = nil,
+        isValuePending: Bool = false,
         detailAccessory: Accessory?
     ) {
+        self.spokenLabel = spokenLabel
+        self.isValuePending = isValuePending
         self.label = label
         self.detail = detail
         self.detailAccessory = detailAccessory
@@ -206,6 +220,7 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
                     .font(SessionsTypography.numberMedium)
                     .foregroundStyle(brand.surfacePrimaryText)
                     .contentTransition(.numericText())
+                    .redacted(reason: isValuePending ? .placeholder : [])
                     // The amount never breaks or truncates; a long label
                     // wraps beside it instead.
                     .fixedSize()
@@ -216,6 +231,7 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
         .buttonStyle(.plain)
         .disabled(!isEnabled)
         .accessibilityElement(children: .combine)
+        .modifier(SpokenLabel(text: spokenLabel))
         .accessibilityValue(isEnabled ? Text(isPresented ? L10n.string("summaryTray.expanded") : L10n.string("summaryTray.collapsed")) : Text(""))
         .accessibilityHint(isEnabled ? accessibilityHint.map { Text($0) } ?? Text("") : Text(""))
     }
@@ -229,7 +245,9 @@ public extension SessionsSummaryToggle where Accessory == EmptyView {
         value: String,
         isPresented: Binding<Bool>,
         isEnabled: Bool = true,
-        accessibilityHint: String? = nil
+        accessibilityHint: String? = nil,
+        spokenLabel: String? = nil,
+        isValuePending: Bool = false
     ) {
         self.init(
             label,
@@ -238,8 +256,23 @@ public extension SessionsSummaryToggle where Accessory == EmptyView {
             isPresented: isPresented,
             isEnabled: isEnabled,
             accessibilityHint: accessibilityHint,
+            spokenLabel: spokenLabel,
+            isValuePending: isValuePending,
             detailAccessory: nil
         )
+    }
+}
+
+/// Replaces a combined element's label only when there is one to say.
+private struct SpokenLabel: ViewModifier {
+    let text: String?
+
+    func body(content: Content) -> some View {
+        if let text {
+            content.accessibilityLabel(Text(text))
+        } else {
+            content
+        }
     }
 }
 

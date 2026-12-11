@@ -133,6 +133,20 @@ public final class ProductPurchaseModel {
     /// (the sheet shows the product's own price until then).
     public private(set) var preview: ProductCheckoutPreview?
     private var previewVersion = 0
+    /// A preview has run to the end, priced or not: a failed or refused one
+    /// leaves `preview` nil for good, and the list price "+ tax" stands.
+    private var previewSettled = false
+
+    /// True while the business adds tax at checkout and the server hasn't
+    /// priced the basket yet. The bar's total is then a stand-in of the
+    /// same shape ("$149.00/month"), drawn as a placeholder of its size, so
+    /// the buyer never reads "$149/month + tax" only for it to turn into
+    /// "$168.37/month" a moment later (the web and the embed hold it too).
+    public var isPricingTax: Bool {
+        preview == nil && !previewSettled
+            && seller.taxNote(for: product) != nil
+            && gate != .signIn && !product.isFirstTimeOnly
+    }
     /// The recurring-charge toggle, for a membership that carries no
     /// acknowledgement block of its own to stand in for it.
     public var recurringConsent = false
@@ -237,6 +251,25 @@ public final class ProductPurchaseModel {
     var giftComplete: Bool {
         !recipientName.trimmingCharacters(in: .whitespaces).isEmpty
             && recipientEmail.trimmingCharacters(in: .whitespaces).contains("@")
+    }
+
+    /// Why Pay / Subscribe is off, when the buyer can fix it: the required
+    /// items (a contract, a signature, the renewal consent), the gift's
+    /// recipient, or a guest's details. Said on the bar's line beside the
+    /// button, as the web, the embeds and Android say it; nil while the button
+    /// is live or busy.
+    public var submitBlockedReason: String? {
+        guard phase == .editing, !product.isUnavailable, gate != .signIn else { return nil }
+        if !blocks.allRequiredSatisfied || (showsRecurringToggle && !recurringConsent) {
+            return L10n.string("checkout.blocked.requiredItems", table: .products)
+        }
+        if isGift && !giftComplete {
+            return L10n.string("checkout.blocked.giftRecipient", table: .products)
+        }
+        if !host.isSignedIn && guest?.isComplete != true {
+            return L10n.string("checkout.blocked.buyerDetails", table: .products)
+        }
+        return nil
     }
 
     public var canSubmit: Bool {
@@ -375,6 +408,7 @@ public final class ProductPurchaseModel {
         let giftCard = appliedGiftCardCode
         let result = await runPreview(discountCode: discount, giftCardCode: giftCard)
         guard version == previewVersion, discount == appliedDiscountCode, giftCard == appliedGiftCardCode else { return }
+        previewSettled = true
         if case .priced(let priced) = result, priced.errors.isEmpty {
             preview = priced.snapshot
         }

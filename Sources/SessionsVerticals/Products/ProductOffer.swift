@@ -421,6 +421,48 @@ public enum ProductFormat {
         guard product.isRecurring, let cycle = product.billingCycle else { return price }
         return String(format: L10n.string("products.priceCadence %@ %@"), price, period(cycle))
     }
+
+    /// `price` as VoiceOver says it: a membership's "$149.00 per month",
+    /// never "slash month"; anything else the price itself.
+    public static func spokenWithCadence(_ price: String, _ product: ProductOffer) -> String {
+        guard product.isRecurring, let cycle = product.billingCycle else { return price }
+        return "\(price) \(L10n.string("shop.perPeriod \(period(cycle))", table: .commerce))"
+    }
+
+    /// Whether a membership checkout's amount carries its period
+    /// ("$168.37/month"): only while today's charge is what renews. A gift
+    /// card or discount comes off the first period alone, so "$30/month"
+    /// would misquote a $50 renewal. The web's `primaryActionPayAmount`.
+    public static func checkoutAmountCarriesPeriod(
+        _ product: ProductOffer,
+        isGift: Bool,
+        preview: ProductCheckoutPreview?
+    ) -> Bool {
+        guard product.isRecurring, !isGift else { return false }
+        guard let preview else { return true }
+        return preview.discount <= 0 && preview.giftCard <= 0
+    }
+
+    /// The checkout bar's recurring line under its total, for a membership
+    /// the buyer subscribes to: once a gift card or discount has taken
+    /// today's charge below what renews, that renewal: "Then $50/month".
+    /// Nil otherwise: the total already says "$168.37/month", and the
+    /// period is said once. The web's `checkoutBarDetail`.
+    public static func checkoutRecurringLine(
+        _ product: ProductOffer,
+        isGift: Bool,
+        preview: ProductCheckoutPreview?,
+        renewalPrice: String,
+        taxNote: String? = nil
+    ) -> String? {
+        guard product.isRecurring, !isGift, product.billingCycle != nil,
+              !checkoutAmountCarriesPeriod(product, isGift: isGift, preview: preview) else { return nil }
+        let renewal = priceWithCadence(renewalPrice, product)
+        return String(
+            format: L10n.string("checkout.renewsThen %@", table: .products),
+            taxNote.map { "\(renewal) \($0)" } ?? renewal
+        )
+    }
 }
 
 /// The terms a buyer weighs before paying, as label/value rows for the

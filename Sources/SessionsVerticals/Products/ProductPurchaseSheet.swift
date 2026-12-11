@@ -675,9 +675,16 @@ struct ProductCheckoutPage: View {
             SessionsActionBar(showsHairline: !showsSummary && model.phase != .submitting) {
                 SessionsSummaryToggle(
                     L10n.string("booking.total"),
+                    // What renews after a reduced first charge, never hidden;
+                    // otherwise why Subscribe is off, over it, when the buyer
+                    // can fix it.
+                    detail: recurringLine ?? model.submitBlockedReason,
                     value: totalText,
                     isPresented: $showsSummary,
-                    accessibilityHint: L10n.string("checkout.showSummary", table: .products)
+                    accessibilityHint: L10n.string("checkout.showSummary", table: .products),
+                    spokenLabel: spokenTotal,
+                    // Until it is priced with its tax, a placeholder of its size.
+                    isValuePending: model.isPricingTax
                 )
             } action: {
                 payButton
@@ -851,7 +858,10 @@ struct ProductCheckoutPage: View {
         }
         .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting))
         .disabled(!model.canSubmit)
+        // A dimmed Subscribe says why, to VoiceOver as on the bar.
+        .accessibilityHint(model.submitBlockedReason.map { Text($0) } ?? Text(""))
         .sessionsAnimation(value: model.preview)
+        .sessionsAnimation(value: model.submitBlockedReason)
     }
 
     /// Subscribe for a membership the buyer takes themselves (the web's
@@ -878,12 +888,58 @@ struct ProductCheckoutPage: View {
         let due = model.preview == nil ? product.effectivePrice : model.amountDue
         guard due > 0 else { return nil }
         let money = model.preview == nil ? model.seller.listPrice(due) : model.seller.money(due)
-        return product.isRecurring && !model.isGiftedMembership ? ProductFormat.priceWithCadence(money, product) : money
+        return ProductFormat.checkoutAmountCarriesPeriod(product, isGift: model.isGiftedMembership, preview: model.preview)
+            ? ProductFormat.priceWithCadence(money, product)
+            : money
+    }
+
+    /// "Then $50/month" under Total once a gift card or discount took
+    /// today's charge below what renews; nil while the total itself says
+    /// "$168.37/month".
+    private var recurringLine: String? {
+        ProductFormat.checkoutRecurringLine(
+            product,
+            isGift: model.isGiftedMembership,
+            preview: model.preview,
+            renewalPrice: model.seller.listPrice(product.effectivePrice),
+            taxNote: model.seller.taxNote(for: product)
+        )
+    }
+
+    /// The bar as VoiceOver says it: the amount once, "per month" spoken,
+    /// and today's charge before what renews: "Total, $30.00, Then $50
+    /// per month".
+    private var spokenTotal: String {
+        let carries = ProductFormat.checkoutAmountCarriesPeriod(product, isGift: model.isGiftedMembership, preview: model.preview)
+        let amount: String? = {
+            // Nothing to say until it is priced: the placeholder is silent.
+            if model.isPricingTax { return nil }
+            let due = model.preview == nil ? product.effectivePrice : model.amountDue
+            guard due > 0 else { return model.seller.moneyOrFree(0) }
+            let money = model.preview == nil ? model.seller.listPrice(due) : model.seller.money(due)
+            let said = carries ? ProductFormat.spokenWithCadence(money, product) : money
+            return payTaxNote.map { "\(said) \($0)" } ?? said
+        }()
+        let renewal = recurringLine == nil ? nil : String(
+            format: L10n.string("checkout.renewsThen %@", table: .products),
+            [ProductFormat.spokenWithCadence(model.seller.listPrice(product.effectivePrice), product), model.seller.taxNote(for: product)]
+                .compactMap { $0 }.joined(separator: " ")
+        )
+        // Then why Subscribe is off, while it is.
+        return [L10n.string("booking.total"), amount, renewal, model.submitBlockedReason].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// The bar's total: "$149.00/month", "$45 + tax" before the basket is
     /// priced, "Free" when nothing is due.
     private var totalText: String {
+        // Still being priced: a stand-in as wide as the taxed figure will be
+        // (a total with tax has cents), only ever drawn redacted.
+        if model.isPricingTax {
+            let standIn = model.seller.money(product.effectivePrice)
+            return ProductFormat.checkoutAmountCarriesPeriod(product, isGift: model.isGiftedMembership, preview: nil)
+                ? ProductFormat.priceWithCadence(standIn, product)
+                : standIn
+        }
         guard let amount = payAmount else { return model.seller.moneyOrFree(0) }
         return payTaxNote.map { "\(amount) \($0)" } ?? amount
     }
