@@ -155,18 +155,21 @@ extension SessionBookingModel {
         )
     }
 
-    /// The face on the booker's own place in the booked room. The viewer's own
-    /// booking shows them as they signed in (their account's name and photo),
-    /// as the web does: the booking's participant is the business's record,
-    /// which may name someone else. A booking shared with the viewer is
-    /// someone else's place, so it keeps that record, as Android's
-    /// `BookedParty` does. With no name at all it reads "You".
+    /// The face on the booker's place in the booked room: the booking's
+    /// participant as the server names it to the viewer (`Participant.name`),
+    /// which is the viewer's own account name on their own record and the
+    /// record's name on anyone else's — a child staff filed under the
+    /// viewer's address keeps the child's. The viewer's photo goes only on a
+    /// place that names them; a place shared with the viewer is someone
+    /// else's. With no name at all it reads "You".
     static func bookedViewerFace(viewerName: String?, viewerAvatarURL: URL?, bookerName: String?, sharedWithViewer: Bool) -> BookingFace {
+        let record = bookerName?.nilIfBlank
         let own = sharedWithViewer ? nil : viewerName?.nilIfBlank
+        let namesViewer = !sharedWithViewer && (record == nil || record == own)
         return BookingFace(
             id: "viewer",
-            name: own ?? bookerName?.nilIfBlank ?? L10n.string("session.party.you"),
-            url: sharedWithViewer ? nil : viewerAvatarURL
+            name: record ?? own ?? L10n.string("session.party.you"),
+            url: namesViewer ? viewerAvatarURL : nil
         )
     }
 
