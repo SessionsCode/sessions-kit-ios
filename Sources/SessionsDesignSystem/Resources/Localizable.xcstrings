@@ -1266,6 +1266,30 @@
           }
         }
       }
+    },
+    "sessionsNav.hint": {
+      "comment": "VoiceOver hint on the Sessions mark at the top of Sessions Go's Discover, Schedule and Account tabs",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens a menu of the app’s tabs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre un menú con las pestañas de la app"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre un menu des onglets de l’app"
+          }
+        }
+      }
     }
   }
 }

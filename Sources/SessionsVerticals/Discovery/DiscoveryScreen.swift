@@ -77,6 +77,8 @@ private struct DiscoveryContent: View {
             .frame(maxWidth: 1280)
             .frame(maxWidth: .infinity)
         }
+        // Back to the top when the bar's menu picks Discover again.
+        .scrollsToTopOnRequest()
         .background(Color.sessionsBackground)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.refresh() }

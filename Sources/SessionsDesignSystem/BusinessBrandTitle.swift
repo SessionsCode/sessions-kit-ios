@@ -1,6 +1,27 @@
 #if canImport(UIKit)
 import SwiftUI
 
+/// What leads a ``BusinessBrandTitle``: the business's icon, or — on an
+/// app's own pages, which belong to no business — the Sessions mark.
+public enum BrandTitleMark: Sendable, Equatable {
+    /// The business's icon (its initials while it has none).
+    case icon(URL?, thumbHash: String? = nil)
+    /// The Sessions mark (`SessionsMarkField`, still), never the calendar glyph.
+    case sessions
+
+    /// The mark at `size`, for the pill and the nav menu's head.
+    @MainActor @ViewBuilder
+    func view(name: String, size: CGFloat) -> some View {
+        switch self {
+        case .icon(let url, let thumbHash):
+            Avatar(name: name, url: url, thumbHash: thumbHash, size: size, rounded: true, brandFill: true)
+        case .sessions:
+            // Still: the sign-in's lane reveal would replay on every tab.
+            SessionsMarkField(app: .go, size: size, shape: Circle(), animated: false)
+        }
+    }
+}
+
 /// The business's icon and name for the top bar of its pages — never a
 /// generic "Home": the mark, name and a menu chevron, the way the web's frame header carries the
 /// same mark and name. Pages take it through
@@ -14,8 +35,11 @@ import SwiftUI
 public struct BusinessBrandTitle: View {
     @Environment(\.brandTheme) private var brand
     let name: String
-    let iconURL: URL?
-    let iconThumbHash: String?
+    let mark: BrandTitleMark
+    /// The name (and `subtitle`) beside the mark. Off, the pill is the mark
+    /// alone — an app's own page while its large title still names it — and
+    /// the words come in beside it when turned on.
+    let showsName: Bool
     let maxWidth: CGFloat?
     let opensMenu: Bool
     /// A second line under the name: the page's own name, once its large
@@ -34,9 +58,28 @@ public struct BusinessBrandTitle: View {
         subtitle: String? = nil,
         action: (@MainActor () -> Void)? = nil
     ) {
+        self.init(
+            name: name,
+            mark: .icon(iconURL, thumbHash: iconThumbHash),
+            maxWidth: maxWidth,
+            opensMenu: opensMenu,
+            subtitle: subtitle,
+            action: action
+        )
+    }
+
+    public init(
+        name: String,
+        mark: BrandTitleMark,
+        showsName: Bool = true,
+        maxWidth: CGFloat? = nil,
+        opensMenu: Bool = false,
+        subtitle: String? = nil,
+        action: (@MainActor () -> Void)? = nil
+    ) {
         self.name = name
-        self.iconURL = iconURL
-        self.iconThumbHash = iconThumbHash
+        self.mark = mark
+        self.showsName = showsName
         self.maxWidth = maxWidth
         self.opensMenu = opensMenu
         self.subtitle = subtitle
@@ -48,7 +91,7 @@ public struct BusinessBrandTitle: View {
             // A control, not a heading: the page's own title is its heading.
             Button(action: action) { pill }
                 .buttonStyle(BrandTitlePressStyle())
-                .accessibilityHint(opensMenu ? L10n.string("businessNav.hint") : "")
+                .accessibilityHint(opensMenu ? L10n.string(mark == .sessions ? "sessionsNav.hint" : "businessNav.hint") : "")
         } else {
             pill
                 .accessibilityAddTraits(.isHeader)
@@ -63,37 +106,51 @@ public struct BusinessBrandTitle: View {
 
     private var pill: some View {
         HStack(spacing: SessionsSpacing.sm) {
-            Avatar(name: name, url: iconURL, thumbHash: iconThumbHash, size: 28, rounded: true, brandFill: true)
+            mark.view(name: name, size: 28)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(name)
-                    .font(subtitle == nil ? SessionsTypography.rowTitleStrong : .subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if showsName {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name)
+                        .font(subtitle == nil ? SessionsTypography.rowTitleStrong : .subheadline.weight(.semibold))
                         .lineLimit(1)
-                        // Rises in from under the name through a blur as the
-                        // page's heading leaves the screen, and fades back
-                        // out as it returns.
-                        .transition(AnyTransition.asymmetric(
-                            insertion: AnyTransition.push(from: .bottom).combined(with: AnyTransition(.blurReplace(.downUp))),
-                            removal: AnyTransition.opacity.combined(with: AnyTransition(.blurReplace(.upUp)))
-                        ))
+                        .truncationMode(.tail)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            // Rises in from under the name through a blur as the
+                            // page's heading leaves the screen, and fades back
+                            // out as it returns.
+                            .transition(AnyTransition.asymmetric(
+                                insertion: AnyTransition.push(from: .bottom).combined(with: AnyTransition(.blurReplace(.downUp))),
+                                removal: AnyTransition.opacity.combined(with: AnyTransition(.blurReplace(.upUp)))
+                            ))
+                    }
                 }
+                .modifier(CappedIdealWidth(cap: maxWidth.map { max(48, $0 - Self.chromeWidth - chevronWidth) }))
+                // Grows out of the mark's trailing edge through a blur as the
+                // page's large title goes under the bar, and folds back into it
+                // as the title returns.
+                .transition(AnyTransition.asymmetric(
+                    insertion: AnyTransition.scale(scale: 0.86, anchor: .leading)
+                        .combined(with: .opacity)
+                        .combined(with: AnyTransition(.blurReplace)),
+                    removal: AnyTransition.scale(scale: 0.9, anchor: .leading).combined(with: .opacity)
+                ))
             }
-            .modifier(CappedIdealWidth(cap: maxWidth.map { max(48, $0 - Self.chromeWidth - chevronWidth) }))
-            if opensMenu {
+            if opensMenu && showsName {
                 // It opens the business's pages: say so, as a menu button does.
                 Image(systemName: "chevron.down")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                     .padding(.leading, -2)
                     .accessibilityHidden(true)
+                    .transition(.opacity)
             }
         }
+        // The mark alone is still a full-size target.
+        .frame(minWidth: 44, alignment: .leading)
         // No capsule around it: the mark, the name and the menu chevron
         // read as a control on the bar's own backdrop, and the bar keeps
         // the room a capsule's padding would take.
@@ -107,8 +164,11 @@ public struct BusinessBrandTitle: View {
         .fixedSize(horizontal: true, vertical: false)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        // The mark alone still says whose bar it is: the app's, on its own
+        // pages (whose words, once in, are the page's name).
+        .accessibilityLabel(showsName ? Text(subtitle.map { "\(name), \($0)" } ?? name) : Text(mark == .sessions ? "Sessions" : name))
         .accessibilityShowsLargeContentViewer {
-            Label(subtitle.map { "\(name), \($0)" } ?? name, systemImage: "building.2")
+            Label(subtitle.map { "\(name), \($0)" } ?? name, systemImage: mark == .sessions ? "app" : "building.2")
         }
     }
 }

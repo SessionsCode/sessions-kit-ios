@@ -58,6 +58,12 @@ public struct BusinessNavPage: Hashable, Sendable, Identifiable {
         Self(id: "account", title: L10n.string("businessNav.account"), systemImage: "person.crop.circle")
     }
 
+    /// Sessions Go's Discover tab, in the app's own nav (``BusinessNav/sessions(pages:open:)``).
+    /// The host names it, as it names its other tabs.
+    public static func discover(title: String) -> Self {
+        Self(id: "discover", title: title, systemImage: "sparkles")
+    }
+
     /// The passes and memberships page, under Home. The nav calls it
     /// "Shop" on every host, whatever the page itself is titled.
     public static var shop: Self {
@@ -98,6 +104,16 @@ public struct BusinessNav {
     public let name: String
     public let iconURL: URL?
     public let iconThumbHash: String?
+    /// What leads the pill and the menu's head: the business's icon, or the
+    /// Sessions mark for an app's own pages.
+    public let mark: BrandTitleMark
+    /// The pill is the mark alone while the page's large title is on screen,
+    /// and takes the page's name beside the mark once that title has
+    /// scrolled under the bar — never the app's: the mark already says
+    /// whose it is. For an app's own tab pages, whose large title is the
+    /// page's whole heading (Sessions Go's Discover, Schedule and Account);
+    /// a business's pages always name the business, over the page.
+    public let markOnlyUnderLargeTitle: Bool
     /// The business's brand. The pill and its menu wear it themselves, so
     /// they're in the business's colours even where the bar sits outside
     /// the host's branded content (Go's business page brands its content,
@@ -127,11 +143,52 @@ public struct BusinessNav {
         self.name = name
         self.iconURL = iconURL
         self.iconThumbHash = iconThumbHash
+        self.mark = .icon(iconURL, thumbHash: iconThumbHash)
+        self.markOnlyUnderLargeTitle = false
         self.brand = brand
         self.pages = pages
         self.caption = caption
         self.actions = actions
         self.open = open
+    }
+
+    private init(sessionsPages pages: [BusinessNavPage], open: @escaping @MainActor (BusinessNavPage) -> Void) {
+        name = "Sessions"
+        iconURL = nil
+        iconThumbHash = nil
+        mark = .sessions
+        markOnlyUnderLargeTitle = true
+        brand = nil
+        self.pages = pages
+        caption = nil
+        actions = []
+        self.open = open
+    }
+
+    /// An app's own nav over its tab pages — Sessions Go's Discover,
+    /// Schedule and Account: the Sessions mark leads each page's bar, and
+    /// the page's name comes in beside it once its large title scrolls
+    /// away; pressed, it lists the tabs. `open` switches tab.
+    public static func sessions(
+        pages: [BusinessNavPage],
+        open: @escaping @MainActor (BusinessNavPage) -> Void
+    ) -> Self {
+        Self(sessionsPages: pages, open: open)
+    }
+
+    /// Whether the pill shows its words beside the mark: always on a
+    /// business's page; on an app's own tab page only once its large title
+    /// has gone under the bar. The mark alone opens a menu headed by the
+    /// name instead, so the menu still says whose it is.
+    func showsName(largeTitleGone: Bool) -> Bool {
+        !markOnlyUnderLargeTitle || largeTitleGone
+    }
+
+    /// The pill's words beside the mark on `page`: a business's name over
+    /// the page's (`subtitle`), or on an app's own tab page the page's name
+    /// alone, so "Sessions" isn't repeated on every tab.
+    func pillWords(page: String, subtitle: String?) -> (name: String, subtitle: String?) {
+        markOnlyUnderLargeTitle ? (page, nil) : (name, subtitle)
     }
 }
 
@@ -224,6 +281,17 @@ enum BusinessNavBar {
     /// How far a page scrolls before its large title has left the screen.
     static let largeTitleHeight: CGFloat = 52
 
+    /// Whether a page scrolled `offset` points from its top has put its
+    /// large title under the bar. `reach` is how far the page can scroll at
+    /// all: a page too short to scroll the whole `largeTitleHeight` (Go's
+    /// signed-in Account) has folded its title away once it reaches its end,
+    /// and a page that barely scrolls (24 pt or less) keeps the full height,
+    /// so a rubber-band nudge never counts.
+    static func largeTitleScrolledAway(offset: CGFloat, reach: CGFloat) -> Bool {
+        let threshold = reach > 24 ? min(largeTitleHeight, reach - 1) : largeTitleHeight
+        return offset > threshold
+    }
+
     /// The widest the pill may be on a bar `width` wide.
     static func pillCap(width: CGFloat, hasBackButton: Bool, barActions: Int) -> CGFloat {
         // The empty principal item every page under the pill keeps (so the
@@ -276,8 +344,13 @@ private struct BusinessNavTitle: ViewModifier {
         headingGone == true && pageTitle != nil
     }
 
-    private func pillName(_ nav: BusinessNav) -> String {
-        showsPageItself ? pageTitle ?? nav.name : nav.name
+    private func pillWords(_ nav: BusinessNav) -> (name: String, subtitle: String?) {
+        if showsPageItself { return (pageTitle ?? nav.name, subtitle) }
+        return nav.pillWords(page: pageTitle ?? current.title, subtitle: subtitle)
+    }
+
+    private func showsName(_ nav: BusinessNav) -> Bool {
+        nav.showsName(largeTitleGone: scrolled)
     }
 
     private var subtitle: String? {
@@ -291,8 +364,14 @@ private struct BusinessNavTitle: ViewModifier {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     // The large title has scrolled off: it sits in the top
-                    // `largeTitleHeight` of the content, under the bar.
-                    geometry.contentOffset.y + geometry.contentInsets.top > BusinessNavBar.largeTitleHeight
+                    // `largeTitleHeight` of the content, under the bar. A
+                    // page too short to scroll that far (Go's Account) has
+                    // folded its title away once it reaches its end.
+                    BusinessNavBar.largeTitleScrolledAway(
+                        offset: geometry.contentOffset.y + geometry.contentInsets.top,
+                        reach: geometry.contentSize.height + geometry.contentInsets.top
+                            + geometry.contentInsets.bottom - geometry.containerSize.height
+                    )
                 } action: { _, isScrolled in
                     withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.86)) {
                         scrolled = isScrolled
@@ -314,16 +393,18 @@ private struct BusinessNavTitle: ViewModifier {
                 }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
+                        let words = pillWords(nav)
                         BusinessBrandTitle(
-                            name: pillName(nav),
-                            iconURL: nav.iconURL,
-                            iconThumbHash: nav.iconThumbHash,
+                            name: words.name,
+                            mark: nav.mark,
+                            showsName: showsName(nav),
                             maxWidth: cap,
                             opensMenu: true,
-                            subtitle: subtitle
+                            subtitle: words.subtitle
                         ) {
-                            // The name is right above the card: no business row.
-                            menu.toggle(from: pillProbe.frame ?? .zero, current: current, showsBusiness: false, onReselect: onReselect)
+                            // The name is right above the card: no business
+                            // row — unless the pill is the mark alone.
+                            menu.toggle(from: pillProbe.frame ?? .zero, current: current, showsBusiness: !showsName(nav), onReselect: onReselect)
                         }
                         .background { WindowFrameReader(probe: pillProbe) }
                         .navBrand(nav.brand)
@@ -703,15 +784,8 @@ struct BusinessNavMenu: View {
         VStack(alignment: .leading, spacing: 0) {
             if showsBusiness {
                 HStack(spacing: SessionsSpacing.sm + 2) {
-                    Avatar(
-                        name: nav.name,
-                        url: nav.iconURL,
-                        thumbHash: nav.iconThumbHash,
-                        size: 36,
-                        rounded: true,
-                        brandFill: true
-                    )
-                    .accessibilityHidden(true)
+                    nav.mark.view(name: nav.name, size: 36)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(nav.name)
                             .font(SessionsTypography.rowTitleStrong)
@@ -838,6 +912,121 @@ struct BusinessNavMenu: View {
         // The breadcrumb, spoken: the parent row holds the page you're on.
         .accessibilityValue(onTrail ? L10n.string("businessNav.containsCurrent") : "")
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+}
+#endif
+
+#if canImport(UIKit)
+public extension EnvironmentValues {
+    /// Bumped when a page asks its scroll view back to the top: picking the
+    /// page you're already on in its nav menu. See
+    /// ``SwiftUI/View/scrollsToTopOnRequest()``.
+    @Entry var scrollToTopRequest: Int = 0
+}
+
+public extension View {
+    /// On a tab page's scroll view: glides back to its top (its large title
+    /// out again) whenever the page bumps `scrollToTopRequest` — the nav
+    /// menu's current page picked again, as a second tap on a tab does.
+    func scrollsToTopOnRequest() -> some View {
+        modifier(ScrollsToTopOnRequest())
+    }
+}
+
+private struct ScrollsToTopOnRequest: ViewModifier {
+    @Environment(\.scrollToTopRequest) private var request
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var finder = ScrollViewFinder()
+
+    func body(content: Content) -> some View {
+        content
+            .background { ScrollViewMarker(finder: finder).allowsHitTesting(false).accessibilityHidden(true) }
+            .onChange(of: request) {
+                finder.scrollToRest(animated: !reduceMotion)
+            }
+    }
+}
+
+/// The UIKit scroll view behind a SwiftUI `ScrollView` or `List`, and where
+/// it rests with its large title out. SwiftUI's `scrollTo(edge: .top)` stops
+/// at the collapsed bar's inset, leaving the page's large title folded away:
+/// scrolling the scroll view itself back to its resting offset lets the bar
+/// grow its title back, as a tap on the status bar does.
+@MainActor
+private final class ScrollViewFinder {
+    weak var scrollView: UIScrollView?
+    /// The offset it first showed at: the top, with the large title out.
+    var restOffset: CGFloat?
+
+    func scrollToRest(animated: Bool) {
+        guard let scrollView else { return }
+        let rest = restOffset ?? -scrollView.adjustedContentInset.top
+        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: rest), animated: animated)
+    }
+}
+
+/// Sits behind the scroll view, the same size, and finds the UIKit scroll
+/// view that shares its frame.
+private struct ScrollViewMarker: UIViewRepresentable {
+    let finder: ScrollViewFinder
+
+    func makeUIView(context: Context) -> MarkerView {
+        let view = MarkerView()
+        view.finder = finder
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: MarkerView, context: Context) {
+        view.finder = finder
+    }
+
+    final class MarkerView: UIView {
+        var finder: ScrollViewFinder?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            find()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            find()
+        }
+
+        private func find() {
+            guard let finder, finder.scrollView == nil, let window else { return }
+            let frame = convert(bounds, to: window)
+            var ancestor = superview
+            while let level = ancestor {
+                if let match = Self.scrollView(in: level, matching: frame, window: window) {
+                    finder.scrollView = match
+                    finder.restOffset = match.contentOffset.y
+                    return
+                }
+                ancestor = level.superview
+            }
+        }
+
+        /// The first scroll view under `view`, breadth first, laid out over
+        /// `frame`: the page's own, before any scroll view nested in it.
+        private static func scrollView(in view: UIView, matching frame: CGRect, window: UIWindow) -> UIScrollView? {
+            var queue = [view]
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let scroll = next as? UIScrollView {
+                    // Its frame runs under the bars, so it covers the
+                    // marker rather than matching it exactly.
+                    let other = scroll.convert(scroll.bounds, to: window)
+                    if abs(other.minX - frame.minX) < 1, abs(other.width - frame.width) < 1,
+                       other.minY <= frame.minY + 1, other.maxY >= frame.maxY - 1 {
+                        return scroll
+                    }
+                }
+                queue.append(contentsOf: next.subviews)
+            }
+            return nil
+        }
     }
 }
 #endif
