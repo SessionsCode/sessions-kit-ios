@@ -34,6 +34,9 @@ public struct ScheduleSession: Identifiable, Sendable, Hashable {
     public let cover: BookingRowCard.Cover?
     /// The viewer's confirmed place has been checked in at the door.
     public let checkedIn: Bool
+    /// What the viewer's confirmed place holds — spots, guests — for the
+    /// row's Booked tag.
+    public let holding: ScheduleHolding
     /// How full it is, for the row's Few left / Full tag.
     public let room: ScheduleRoomState?
 
@@ -54,6 +57,7 @@ public struct ScheduleSession: Identifiable, Sendable, Hashable {
         booking: BookingStatusCard.Status? = nil,
         cover: BookingRowCard.Cover? = nil,
         checkedIn: Bool = false,
+        holding: ScheduleHolding = .none,
         room: ScheduleRoomState? = nil
     ) {
         self.id = id
@@ -72,6 +76,7 @@ public struct ScheduleSession: Identifiable, Sendable, Hashable {
         self.booking = booking
         self.cover = cover
         self.checkedIn = checkedIn
+        self.holding = holding
         self.room = room
     }
 
@@ -230,6 +235,7 @@ public final class BusinessScheduleModel {
                 URL(string: image.url).map { BookingRowCard.Cover(url: $0, thumbHash: image.thumbhash) }
             },
             checkedIn: session.myBooking?.checkedInAt != nil,
+            holding: session.holding,
             room: ScheduleRoomState(
                 availability: session.availability,
                 waitlistEnabled: session.registration?.waitlist?.enabled ?? false
@@ -254,7 +260,7 @@ public struct BusinessScheduleQuery: CachedGraphQLOperation {
             startAt
             endAt
             cost: price
-            activity { id name description structure isRecurring coverImage { url(width: 320) thumbhash } }
+            activity { id name description structure type isRecurring coverImage { url(width: 320) thumbhash } }
             registration { status restrictions { individuals { allowed } } waitlist { enabled } }
             # How full the room is (never a count): the row's Few left / Full tag.
             availability
@@ -266,8 +272,11 @@ public struct BusinessScheduleQuery: CachedGraphQLOperation {
                 profileImage { url(width: 96) thumbhash }
               }
             }
-            myBooking { id status checkedInAt }
+            # The viewer's place, and what it holds: the Booked tag names the
+            # spots ("Spots 4, 6, 9") or the party ("You + 2").
+            myBooking { id status checkedInAt admissions spot { label } tickets { spot { label } } }
             myWaitlistBooking { id status waitlistPosition }
+            myGuestBookings { id spot { label } }
           }
           pageInfo { endCursor hasNextPage }
         }
@@ -290,6 +299,9 @@ public struct BusinessScheduleQuery: CachedGraphQLOperation {
             let name: String
             let description: String?
             let structure: String?
+            /// The activity's type ("performance.theater"): a performance's
+            /// spots are seats.
+            var type: String? = nil
             let isRecurring: Bool?
             let coverImage: CoverImage?
         }
@@ -325,6 +337,9 @@ public struct BusinessScheduleQuery: CachedGraphQLOperation {
             let staffMember: StaffMember
         }
 
+        struct SpotLabel: Decodable, Sendable { let label: String? }
+        struct Ticket: Decodable, Sendable { var spot: SpotLabel? = nil }
+
         /// The viewer's place on the session.
         struct ViewerBooking: Decodable, Sendable {
             let id: ID
@@ -332,6 +347,23 @@ public struct BusinessScheduleQuery: CachedGraphQLOperation {
             var waitlistPosition: Int? = nil
             /// Set once the door has checked the party in.
             var checkedInAt: String? = nil
+            /// How many people the party admits.
+            var admissions: Int? = nil
+            var spot: SpotLabel? = nil
+            /// Each of a party's tickets, with its own spot on a map.
+            var tickets: [Ticket]? = nil
+
+            /// Its spots: each ticket's, else the booking's one.
+            var spotLabels: [String] {
+                let fromTickets = (tickets ?? []).compactMap { $0.spot?.label }
+                return fromTickets.isEmpty ? [spot?.label].compactMap { $0 } : fromTickets
+            }
+        }
+
+        /// A guest the viewer booked: one person, maybe on a spot.
+        struct GuestBooking: Decodable, Sendable {
+            let id: ID
+            var spot: SpotLabel? = nil
         }
 
         let id: ID
@@ -347,6 +379,18 @@ public struct BusinessScheduleQuery: CachedGraphQLOperation {
         let staff: [StaffAssignment]
         let myBooking: ViewerBooking?
         let myWaitlistBooking: ViewerBooking?
+        var myGuestBookings: [GuestBooking]? = nil
+
+        /// What the viewer's confirmed place holds, for the Booked tag.
+        var holding: ScheduleHolding {
+            guard let myBooking else { return .none }
+            let guests = myGuestBookings ?? []
+            return ScheduleHolding(
+                spotLabels: myBooking.spotLabels + guests.compactMap { $0.spot?.label },
+                partySize: max(1, myBooking.admissions ?? 1) + guests.count,
+                seats: activity?.type.map { BusinessVocabulary.activityIsPerformance(type: $0) }
+            )
+        }
 
         /// The web's `hidesFromPublicCalendar`: a league's fixtures live on the
         /// league page, and only a game individuals can still sign up for (a

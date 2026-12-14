@@ -520,6 +520,8 @@ private struct SearchPlacement: ViewModifier {
 /// A day's sessions in one card, divided rows — the schedule's own layout,
 /// which the home page's schedule slot previews too.
 struct ScheduleDayList: View {
+    @Environment(\.brandTheme) private var brand
+
     let rows: [ScheduleSession]
     /// The viewer's booked rows stand out (the Schedule's own list; the
     /// home page's preview keeps them quiet).
@@ -545,10 +547,10 @@ struct ScheduleDayList: View {
                             end: row.endAt?.date,
                             instructors: row.instructors,
                             place: locations.rowPlace(sessionAt: row.locationId, selected: selectedLocation),
-                            cover: row.cover,
                             booking: row.booking,
                             checkedIn: row.checkedIn,
                             room: row.room,
+                            holding: row.holding,
                             marksBooked: marksBooked,
                             isPast: (row.endAt?.date ?? row.startAt.date) < .now
                         )
@@ -565,6 +567,9 @@ struct ScheduleDayList: View {
                     }
                 }
             }
+            // A booked row's wash and bar keep to the card's rounded
+            // corners, as the web's clipped day list and Android's card do.
+            .clipShape(RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
         }
     }
 }

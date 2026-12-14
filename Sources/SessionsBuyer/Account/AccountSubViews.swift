@@ -132,7 +132,7 @@ struct MyScheduleContent: View {
     }
 
     /// One booking as the schedule draws a session: the start time in the
-    /// accent over the end, the name and instructors, the cover, a chevron.
+    /// accent over the end, the name and instructors, a tag at its end, a chevron.
     /// Every row is the viewer's own, so a confirmed place carries a tag only
     /// once the door checked them in; a waitlist place or offer carries its own.
     @ViewBuilder
@@ -144,7 +144,6 @@ struct MyScheduleContent: View {
                     start: start,
                     end: row.endAt?.date,
                     instructors: row.instructors,
-                    cover: row.cover,
                     booking: scheduleStatus(row),
                     checkedIn: row.checkedIn
                 )
