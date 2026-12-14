@@ -3915,6 +3915,12 @@
             "value": "Card"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarjeta"
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",

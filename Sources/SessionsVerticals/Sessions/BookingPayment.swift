@@ -1,4 +1,6 @@
 import Foundation
+import SessionsDesignSystem
+import SessionsModels
 
 /// What a booked buyer paid, for the session page's money row in place of the
 /// list price: the web booking page's "Paid $54.62" (its `paid` timeline line),
@@ -20,17 +22,37 @@ public struct BookingPayment: Sendable, Hashable {
             }
         }
 
+        /// A card that paid toward the order (`Purchase.cards`): its brand,
+        /// last four, the wallet it was paid from and what it paid.
+        public struct Card: Sendable, Hashable {
+            public let brand: String
+            public let last4: String
+            /// `applePay`, `googlePay`, `samsungPay`, `link` or `other`; nil
+            /// for a card typed in or on file.
+            public let wallet: String?
+            public let amount: Int
+
+            public init(brand: String, last4: String, wallet: String? = nil, amount: Int) {
+                self.brand = brand
+                self.last4 = last4
+                self.wallet = wallet
+                self.amount = amount
+            }
+        }
+
         public let total: Int
         public let balanceDue: Int
         public let fundings: [Funding]
         /// What has come back on it already, summed.
         public let refunded: Int
+        public let cards: [Card]
 
-        public init(total: Int, balanceDue: Int, fundings: [Funding], refunded: Int) {
+        public init(total: Int, balanceDue: Int, fundings: [Funding], refunded: Int, cards: [Card] = []) {
             self.total = total
             self.balanceDue = balanceDue
             self.fundings = fundings
             self.refunded = refunded
+            self.cards = cards
         }
     }
 
@@ -39,10 +61,16 @@ public struct BookingPayment: Sendable, Hashable {
         public enum Kind: Sendable, Hashable { case pass, membership }
         public let kind: Kind
         public let name: String?
+        /// Its own artwork, as the wallet draws its card.
+        public let artURL: URL?
+        /// The entitlement itself, whose purchase page its line opens.
+        public let entitlementId: ID?
 
-        public init(kind: Kind, name: String?) {
+        public init(kind: Kind, name: String?, artURL: URL? = nil, entitlementId: ID? = nil) {
             self.kind = kind
             self.name = name
+            self.artURL = artURL
+            self.entitlementId = entitlementId
         }
     }
 
@@ -54,6 +82,8 @@ public struct BookingPayment: Sendable, Hashable {
     /// What has been refunded already (a party that gave up some places).
     public let refunded: Int
     public let credit: Credit?
+    /// The cards that paid, the same card on several orders as one.
+    public let cards: [Order.Card]
     /// No order and no line stand behind the booking (a comp), or the order
     /// cost nothing — the web's `FreePayment`.
     public let isFree: Bool
@@ -69,6 +99,16 @@ public struct BookingPayment: Sendable, Hashable {
         self.balanceDue = orders.reduce(0) { $0 + max($1.balanceDue, 0) }
         self.refunded = orders.reduce(0) { $0 + $1.refunded }
         self.credit = credit
+        var cards: [Order.Card] = []
+        for card in orders.flatMap(\.cards) {
+            if let index = cards.firstIndex(where: { $0.brand == card.brand && $0.last4 == card.last4 && $0.wallet == card.wallet }) {
+                let same = cards[index]
+                cards[index] = .init(brand: same.brand, last4: same.last4, wallet: same.wallet, amount: same.amount + max(card.amount, 0))
+            } else {
+                cards.append(.init(brand: card.brand, last4: card.last4, wallet: card.wallet, amount: max(card.amount, 0)))
+            }
+        }
+        self.cards = cards
         self.isFree = credit == nil && (
             (orders.isEmpty && !hasItems) ||
             (!orders.isEmpty && orders.allSatisfy { $0.total == 0 && $0.balanceDue <= 0 && $0.fundings.isEmpty })
@@ -118,7 +158,24 @@ public struct BookingPayment: Sendable, Hashable {
 /// tile, what it has left or what is owed, and the amount — the web's
 /// `BookedPaymentLine`.
 public struct BookedPaymentChipLine: Sendable, Hashable, Identifiable {
-    public enum Method: Sendable, Hashable { case pass, membership, later }
+    public enum Method: Sendable, Hashable {
+        /// A pass or membership, as a mini version of its own card: its
+        /// artwork when it has one, else the business's mark on its colour.
+        case pass(art: URL? = nil)
+        case membership(art: URL? = nil)
+        /// A card, as its brand's own little card — or, tapped from Apple Pay
+        /// or Google Pay, that wallet's own mark.
+        case card(brand: String?, wallet: String? = nil)
+        case later
+    }
+
+    /// What tapping the line opens: the pass or membership that paid (its
+    /// purchase page, which lists every booking made with it), or the
+    /// order's receipt for a card.
+    public enum Target: Sendable, Hashable {
+        case entitlement(id: SessionsModels.ID)
+        case receipt
+    }
 
     public let id: String
     /// The method's tile; nil when the booking doesn't say what paid.
@@ -126,13 +183,66 @@ public struct BookedPaymentChipLine: Sendable, Hashable, Identifiable {
     public let label: String
     public let detail: String?
     public let amount: String?
+    /// What VoiceOver says in place of `label` where it reads badly aloud:
+    /// "Visa ending in 4242" for "Visa •••• 4242".
+    public let spokenLabel: String?
+    /// What tapping the line opens; nil where it has nothing of its own.
+    public let target: Target?
 
-    public init(id: String, method: Method?, label: String, detail: String? = nil, amount: String? = nil) {
+    public init(id: String, method: Method?, label: String, detail: String? = nil, amount: String? = nil, spokenLabel: String? = nil, target: Target? = nil) {
         self.id = id
         self.method = method
         self.label = label
         self.detail = detail
         self.amount = amount
+        self.spokenLabel = spokenLabel
+        self.target = target
+    }
+
+    func with(detail: String? = nil, amount: String? = nil) -> BookedPaymentChipLine {
+        .init(id: id, method: method, label: label, detail: detail ?? self.detail, amount: amount ?? self.amount, spokenLabel: spokenLabel, target: target)
+    }
+
+    /// A card that paid, as a line: its brand's tile, "Visa •••• 4242" (or
+    /// "Apple Pay •••• 4242"), and VoiceOver's "Apple Pay, Visa ending in
+    /// 4242" — the brand the tile shows, which the bullets don't say.
+    public static func card(brand: String, last4: String, wallet: String?, amount: String?) -> BookedPaymentChipLine {
+        let spoken = PaymentCardLabel.spoken(brand: brand == "unknown" ? nil : brand, last4: last4)
+        return .init(
+            id: "card:\(brand):\(last4):\(wallet ?? "")",
+            method: .card(brand: brand, wallet: wallet),
+            label: cardLabel(brand: brand, last4: last4, wallet: wallet),
+            amount: amount,
+            spokenLabel: walletName(wallet).map { "\($0), \(spoken)" } ?? spoken,
+            // A card opens the order's receipt.
+            target: .receipt
+        )
+    }
+
+    /// The card a line was paid with, as its title. Where the tile already
+    /// draws the method's own mark — Apple Pay's, Google Pay's, or a known
+    /// brand's — the title is the last four alone, "•••• 4242", rather than
+    /// the mark again in words. Otherwise the method is named: a wallet with
+    /// no mark of its own, "Link •••• 4242" (the tile is the card's brand); a
+    /// brand with no art, "Interac •••• 4242"; an unknown one, "Card •••• 4242".
+    public static func cardLabel(brand: String?, last4: String?, wallet: String? = nil) -> String {
+        let known = brand.flatMap { $0.isEmpty || $0 == "unknown" ? nil : PaymentCardMark.name($0) }
+        let name = walletName(wallet) ?? known ?? L10n.string("receipt.card", table: .account)
+        guard let last4, !last4.isEmpty else { return name }
+        let tileNamesIt = PaymentWalletMark.hasMark(wallet)
+            || (walletName(wallet) == nil && PaymentWalletMark.brandHasArt(brand))
+        return tileNamesIt ? "•••• \(last4)" : "\(name) •••• \(last4)"
+    }
+
+    /// A wallet's own name. A name, so never translated.
+    static func walletName(_ wallet: String?) -> String? {
+        switch wallet {
+        case "applePay": "Apple Pay"
+        case "googlePay": "Google Pay"
+        case "samsungPay": "Samsung Pay"
+        case "link": "Link"
+        default: nil
+        }
     }
 }
 
@@ -144,7 +254,12 @@ extension BookingPayment {
     public func chipLines(money: (Int) -> String) -> [BookedPaymentChipLine] {
         var lines: [BookedPaymentChipLine] = []
         if let credit, let name = credit.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-            lines.append(.init(id: "credit", method: credit.kind == .membership ? .membership : .pass, label: name))
+            lines.append(.init(
+                id: "credit",
+                method: credit.kind == .membership ? .membership(art: credit.artURL) : .pass(art: credit.artURL),
+                label: name,
+                target: credit.entitlementId.map { .entitlement(id: $0) }
+            ))
         }
         let back = min(refunded, paid)
         if paid > 0 {
@@ -155,14 +270,26 @@ extension BookingPayment {
             if back > 0 {
                 detail.append(String(format: L10n.string("booking.payment.refundedAmount %@"), money(back)))
             }
-            lines.append(.init(
-                id: "paid",
-                method: nil,
-                label: L10n.string("booking.payment.paidLabel"),
-                detail: detail.isEmpty ? nil : detail.joined(separator: " · "),
-                // What the buyer is still out: a refund comes off what they paid.
-                amount: money(paid - back)
-            ))
+            // Each card that paid as its own line, its brand the tile and
+            // "Visa •••• 4242" the title; money that came some other way (a
+            // gift card, the desk) as a "Paid" line.
+            var moneyLines: [BookedPaymentChipLine] = cards.map { card in
+                .card(brand: card.brand, last4: card.last4, wallet: card.wallet, amount: money(card.amount))
+            }
+            let byCard = min(cards.reduce(0) { $0 + $1.amount }, paid)
+            if paid - byCard > 0 {
+                moneyLines.append(.init(id: "paid", method: nil, label: L10n.string("booking.payment.paidLabel"), amount: money(paid - byCard)))
+            }
+            // One way the money came: what the buyer is still out, a refund
+            // taken off what they paid.
+            if moneyLines.count == 1 {
+                moneyLines[0] = moneyLines[0].with(amount: money(paid - back))
+            }
+            // What is still owed and what came back, under the last line.
+            if !detail.isEmpty, let last = moneyLines.indices.last {
+                moneyLines[last] = moneyLines[last].with(detail: detail.joined(separator: " · "))
+            }
+            lines.append(contentsOf: moneyLines)
         } else if balanceDue > 0 {
             lines.append(.init(id: "later", method: .later, label: L10n.string("booking.payment.payLater"), amount: money(balanceDue)))
         }

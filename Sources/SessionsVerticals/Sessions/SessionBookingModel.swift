@@ -548,7 +548,8 @@ public struct BookableSession: Sendable {
                 kind: option.typename == "PassPaymentOption" ? .pass : .membership,
                 creditCost: option.creditCost ?? 1,
                 productId: option.pass?.id ?? option.membership?.id,
-                expiresAt: entitlement.expiresAt?.date
+                expiresAt: entitlement.expiresAt?.date,
+                artURL: (option.pass?.featuredImage ?? option.membership?.featuredImage)?.url.flatMap(URL.init(string:))
             )
         }
         buyablePasses = BuyablePass.offered(in: data.paymentResolution?.options ?? [])
@@ -2840,7 +2841,7 @@ public final class SessionBookingModel {
             amountDue: placeDue,
             money: host.money
         )
-        let chipLines = Self.paymentChipLines(
+        var chipLines = Self.paymentChipLines(
             credit: credit,
             places: partySize,
             singleUse: boughtSingleUse,
@@ -2852,6 +2853,8 @@ public final class SessionBookingModel {
         // The order's confirmation code, from whichever answer carries it.
         var code: String?
         var receipt: String?
+        // The cards that paid, for the payment card's "Visa •••• 4242".
+        var cards: [SessionPurchaseData.Card] = []
         // The places the order booked, for a guest-only confirmation's rows.
         var bookings: [SessionPurchaseData.Booking] = []
         let outcome = await CheckoutRunner.run(
@@ -2870,6 +2873,7 @@ public final class SessionBookingModel {
             completePayload: { data in
                 code = data.completePurchase.purchase?.bookedConfirmationCode ?? code
                 receipt = data.completePurchase.purchase?.receiptLink ?? receipt
+                cards = data.completePurchase.purchase?.cards ?? cards
                 if let booked = data.completePurchase.purchase?.bookings, !booked.isEmpty { bookings = booked }
                 return data.completePurchase
             },
@@ -2896,6 +2900,7 @@ public final class SessionBookingModel {
         switch outcome {
         case .completed:
             paidPurchase = nil
+            chipLines = Self.paidByCards(chipLines, cards: cards, money: host.money)
             // `SetMyEmailMarketingConsent` is a `Me` write — a guest has none.
             if !checksOutAsGuest, form.hasEmailMarketingBlock, form.emailMarketingConsent {
                 _ = try? await host.client.run(SetMyEmailMarketingConsentMutation(variables: .init(
@@ -3058,12 +3063,38 @@ public final class SessionBookingModel {
             let left: String? = singleUse ? nil : remaining.map {
                 $0 == 0 ? L10n.string("booking.paid.noneRemaining") : L10n.string("booking.paid.remaining \($0)")
             }
-            lines.append(.init(id: "credit", method: credit.kind == .membership ? .membership : .pass, label: credit.name, detail: left))
+            lines.append(.init(
+                id: "credit",
+                method: credit.kind == .membership ? .membership(art: credit.artURL) : .pass(art: credit.artURL),
+                label: credit.name,
+                detail: left,
+                // Opens its purchase page, which lists every booking made with it.
+                target: .entitlement(id: credit.id)
+            ))
         }
         if amountDue > 0 {
             lines.append(.init(id: "paid", method: nil, label: L10n.string("booking.payment.paidLabel"), amount: money(amountDue)))
         }
         return lines
+    }
+
+    /// The card that paid in place of the chip's "Paid" line: each card as
+    /// its brand's tile and "Visa •••• 4242" — or "Apple Pay •••• 4242" — with
+    /// what it paid. One card keeps the line's own amount (what the place
+    /// cost); with none read back, the lines are left as they were.
+    nonisolated static func paidByCards(
+        _ lines: [BookedPaymentChipLine],
+        cards: [SessionPurchaseData.Card],
+        money: (Int) -> String
+    ) -> [BookedPaymentChipLine] {
+        guard !cards.isEmpty, let paid = lines.firstIndex(where: { $0.id == "paid" }) else { return lines }
+        let line = lines[paid]
+        let cardLines: [BookedPaymentChipLine] = cards.map { card in
+            .card(brand: card.brand, last4: card.last4, wallet: card.wallet, amount: cards.count == 1 ? line.amount : money(card.amount))
+        }
+        var out = lines
+        out.replaceSubrange(paid...paid, with: cardLines)
+        return out
     }
 
     /// Buys `pass` as its own order — the web's buy-a-pass chain — and reads

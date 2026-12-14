@@ -517,6 +517,8 @@ public struct PurchaseDetailView: View {
     /// The purchase as the last reload had it — a gift kept is now active.
     @State private var current: OwnedProduct?
     @State private var gift: PurchaseGiftModel?
+    /// Every booking it has paid for (``PurchaseBookingsSection``).
+    @State private var bookings: [EntitlementBookingsQuery.Data.Booking] = []
 
     public init(purchase: OwnedProduct, showsBusiness: Bool = false, onChange: @escaping () async -> Void = {}) {
         self.initial = purchase
@@ -560,6 +562,11 @@ public struct PurchaseDetailView: View {
                 if let code = purchase.giftCardCode {
                     giftCard(code)
                 }
+                // Every booking it has paid for, each opening its session —
+                // as the web's purchase page lists them.
+                if purchase.kind != .giftCard {
+                    PurchaseBookingsSection(bookings: bookings)
+                }
                 // The order behind it — lines, discount, tax, tip, total, how
                 // it was paid — and the way to pay what it still owes.
                 PurchaseReceiptSection(entitlementId: purchase.id, onPaid: onChange)
@@ -579,6 +586,10 @@ public struct PurchaseDetailView: View {
             if gift == nil, let held = purchase.gift { gift = PurchaseGiftModel(host: host, gift: held) }
         }
         .sessionsConfirmation($confirmation)
+        .task(id: purchase.id) {
+            guard purchase.kind != .giftCard else { return }
+            bookings = await PurchaseBookingsSection.load(purchase.id, host: host)
+        }
     }
 
     /// Reloads this purchase after a gift action, then the list behind it.
@@ -759,9 +770,11 @@ public struct PurchaseDetailView: View {
 struct AppIssuerMiniCard: View {
     let kind: ProductCardKind
     var size: ProductMiniCard.Size = .mark
+    /// The product's own artwork, drawn as the wallet draws its card.
+    var artURL: URL? = nil
     @Environment(\.productCardIssuer) private var issuer
 
     var body: some View {
-        ProductMiniCard(kind: kind, issuer: issuer, size: size)
+        ProductMiniCard(kind: kind, issuer: issuer, artURL: artURL, size: size)
     }
 }

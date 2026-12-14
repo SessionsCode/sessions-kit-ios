@@ -117,9 +117,10 @@ struct SessionBookingQuery: CachedGraphQLOperation {
           price
           options {
             __typename
-            ... on PassPaymentOption { creditCost entitlement { id creditsRemaining expiresAt } pass { id name } }
-            ... on MembershipPaymentOption { creditCost entitlement { id creditsRemaining } membership { id name } }
-            ... on MembershipGuestPassPaymentOption { creditCost entitlement { id guestCreditsRemaining } membership { id name } }
+            # Its artwork too, for the booked card's tile right after booking.
+            ... on PassPaymentOption { creditCost entitlement { id creditsRemaining expiresAt } pass { id name featuredImage { url(width: 480) } } }
+            ... on MembershipPaymentOption { creditCost entitlement { id creditsRemaining } membership { id name featuredImage { url(width: 480) } } }
+            ... on MembershipGuestPassPaymentOption { creditCost entitlement { id guestCreditsRemaining } membership { id name featuredImage { url(width: 480) } } }
             # A pass the buyer can buy here and book with, as the web's
             # "Buy a pass" offers it.
             ... on BuyPassPaymentOption {
@@ -370,7 +371,13 @@ struct SessionBookingQuery: CachedGraphQLOperation {
                     /// When a pass runs out; only asked of a pass.
                     let expiresAt: DateTime?
                 }
-                struct Product: Decodable, Sendable { let id: ID; let name: String? }
+                struct Product: Decodable, Sendable {
+                    struct FeaturedImage: Decodable, Sendable { let url: String? }
+                    let id: ID
+                    let name: String?
+                    /// Its artwork, the face of its wallet card.
+                    var featuredImage: FeaturedImage? = nil
+                }
                 /// A pass `BuyPassPaymentOption` offers to buy.
                 struct BuyablePass: Decodable, Sendable {
                     struct PurchaseRules: Decodable, Sendable { let introOffer: Bool? }
@@ -752,6 +759,15 @@ struct SessionPurchaseData: Decodable, Sendable {
     /// Optional so an answer without it still decodes; nil while pending.
     var receipt: Receipt? = nil
     struct Receipt: Decodable, Sendable { let url: String }
+    /// The cards that paid (`Purchase.cards`), for the booked payment card's
+    /// "Visa •••• 4242". Optional: only the completion asks for them.
+    var cards: [Card]? = nil
+    struct Card: Decodable, Sendable {
+        let brand: String
+        let last4: String
+        let wallet: String?
+        let amount: Int
+    }
     let bookings: [Booking]
 
     /// The receipt to open, once the order is no longer pending.
@@ -872,7 +888,7 @@ struct CompleteSessionPurchaseMutation: GraphQLOperation {
     static let document = """
     mutation CompleteCheckout($purchase: ID!) {
       completePurchase(purchase: $purchase) {
-        purchase { id status confirmationCode receipt { url } bookings { id status admissions waitlistPosition confirmationCode spot { id label } } }
+        purchase { id status confirmationCode receipt { url } cards { id brand last4 wallet amount } bookings { id status admissions waitlistPosition confirmationCode spot { id label } } }
         errors { field message }
       }
     }

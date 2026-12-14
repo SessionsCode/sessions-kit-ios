@@ -448,13 +448,15 @@ final class SessionDetailModel {
                 total: order.total,
                 balanceDue: order.balanceDue ?? 0,
                 fundings: (order.fundings ?? []).map { .init(source: $0.source, amount: $0.amount) },
-                refunded: (order.refunds ?? []).reduce(0) { $0 + $1.amount }
+                refunded: (order.refunds ?? []).reduce(0) { $0 + $1.amount },
+                cards: (order.cards ?? []).map { .init(brand: $0.brand, last4: $0.last4, wallet: $0.wallet, amount: $0.amount) }
             )
         }
         let credit = items.lazy.compactMap(\.fundedBy).first.flatMap { funded -> BookingPayment.Credit? in
+            let art = funded.product?.featuredImage?.url.flatMap(URL.init(string:))
             switch funded.kind {
-            case "membership": return .init(kind: .membership, name: funded.product?.name)
-            case "pass": return .init(kind: .pass, name: funded.product?.name)
+            case "membership": return .init(kind: .membership, name: funded.product?.name, artURL: art, entitlementId: funded.id)
+            case "pass": return .init(kind: .pass, name: funded.product?.name, artURL: art, entitlementId: funded.id)
             default: return nil
             }
         }

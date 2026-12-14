@@ -148,10 +148,18 @@ struct BookedPaymentPeek: View {
     /// The chip's own tiles at the peek's size, in the same proportions.
     @ViewBuilder private func tile(_ method: BookedPaymentChipLine.Method?) -> some View {
         switch method {
-        case .pass:
-            AppIssuerMiniCard(kind: .pass, size: .large)
-        case .membership:
-            AppIssuerMiniCard(kind: .membership, size: .large)
+        case .pass(let art):
+            AppIssuerMiniCard(kind: .pass, size: .large, artURL: art)
+        case .membership(let art):
+            AppIssuerMiniCard(kind: .membership, size: .large, artURL: art)
+        case .card(let cardBrand, let wallet):
+            // The chip's mark at the peek's size: the wallet's own mark, or
+            // the card as its brand's little card.
+            if PaymentWalletMark.hasMark(wallet) {
+                PaymentWalletMark(wallet: wallet, width: 64)
+            } else {
+                SessionsCardBrandTile(brand: cardBrand, width: 64, height: 64 / 1.586)
+            }
         case .later:
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(brand.surfacePrimaryText.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))

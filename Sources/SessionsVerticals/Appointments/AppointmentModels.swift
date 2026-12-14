@@ -36,6 +36,8 @@ public struct BookingCreditOption: Identifiable, Sendable, Hashable {
     public var productId: ID? = nil
     /// When the grant runs out, when the answer says.
     public var expiresAt: Date? = nil
+    /// Its pass's or membership's artwork, for the booked card's tile.
+    public var artURL: URL? = nil
 
     /// What `units` places spend: `creditCost` each, so three tickets on a
     /// one-credit pass are three credits.

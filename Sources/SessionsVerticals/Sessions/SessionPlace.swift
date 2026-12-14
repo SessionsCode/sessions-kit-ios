@@ -128,15 +128,18 @@ struct CheckInPlaceCard: View {
                 .frame(height: 112)
                 .accessibilityHidden(true)
             }
-            HStack(spacing: SessionsSpacing.sm) {
+            // The pin leads the address's first line in the cards' leading
+            // column, as the payment card's mark does; the ⋯ sits on that line.
+            HStack(alignment: .top, spacing: SessionsSpacing.sm) {
                 Image(systemName: "mappin.circle.fill")
                     .foregroundStyle(brand.accentTextColor)
+                    .frame(width: SessionsResourceCard.leadingColumn, height: SessionsResourceCard.lineHeight)
                     .accessibilityHidden(true)
                 Text(place.address?.nilIfBlank ?? place.name)
                     .font(SessionsTypography.rowSubtitle)
                     .foregroundStyle(.primary)
                     .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: SessionsResourceCard.lineHeight, alignment: .leading)
                     // The card's tap, spoken: "Directions to Studio A", then
                     // the address. The ⋯ beside it stays its own button.
                     .accessibilityLabel(Text(L10n.format("sessionDetail.directionsTo %@", place.name)))
@@ -155,18 +158,16 @@ struct CheckInPlaceCard: View {
                     Image(systemName: "ellipsis")
                         .font(SessionsTypography.rowSubtitle.weight(.semibold))
                         .foregroundStyle(brand.surfacePrimaryTextSubdued)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                        .frame(width: 44, height: SessionsResourceCard.lineHeight + 2 * SessionsResourceCard.verticalPadding)
+                        .contentShape(Rectangle().inset(by: -2))
+                        .padding(.vertical, -SessionsResourceCard.verticalPadding)
                 }
                 .accessibilityLabel(L10n.string("sessionDetail.addressOptions"))
             }
-            .padding(.leading, SessionsSpacing.md)
-            .frame(minHeight: 48)
+            .padding(.vertical, SessionsResourceCard.verticalPadding)
+            .padding(.leading, SessionsResourceCard.leadingPadding)
         }
-        .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .sessionsResourceCard()
         .onTapGesture { place.openInAppleMaps(openURL: openURL) }
         // A group, not a button: as one unnamed button around the ⋯ menu,
         // VoiceOver read the card as "Button" with no name.

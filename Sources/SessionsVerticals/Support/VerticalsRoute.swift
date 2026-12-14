@@ -13,6 +13,10 @@ public enum VerticalsRoute: Hashable, Sendable {
     case session(id: ID, title: String)
     /// A challenge's page, by id. `name` paints the title before it loads.
     case challenge(id: ID, name: String?)
+    /// A pass's or membership's purchase page in the viewer's account, by the
+    /// entitlement's id — with every booking made with it. `name` paints the
+    /// title before it loads.
+    case purchase(id: ID, name: String)
 }
 
 /// A shared page pushed with the brand of the page that pushed it.
@@ -178,6 +182,8 @@ private struct VerticalsDestination: View {
             }
         case .challenge(let id, let name):
             ChallengeDetailView(challengeId: id, name: name)
+        case .purchase(let id, let name):
+            PurchaseDetailLoader(id: id, name: name)
         }
     }
 }

@@ -4,12 +4,17 @@ import SessionsDesignSystem
 import UIKit
 #endif
 
-/// What paid for a booking and the reference that goes with it, as one quiet
-/// card on the booked step — the step's resource, drawn like the check-in's
-/// place card: each method's tile, its name and what it has left or owes, and
-/// the amount; the confirmation code under them; and a ⋯ on the trailing edge
-/// with what can be done with the payment (View receipt, Copy confirmation
-/// code). The web's `BookedPaymentCard`.
+/// What paid for a booking, as one resource card on the booked step (the
+/// surface the place card and the check-in stub share,
+/// ``SessionsResourceCard``): each method's mark, its name and what it has
+/// left or owes, and the amount tight beside a ⋯ on the first line's trailing
+/// edge; the booking's confirmation code once, under the first line; and an
+/// inset hairline between a split payment's methods. The ⋯ holds what can be
+/// done with the payment (View receipt, Copy code with the code under it).
+///
+/// Each line opens what paid: a pass or membership its purchase page (pushed,
+/// as the account's Purchases does, with every booking made with it), a card
+/// the order's receipt. The web's `BookedPaymentCard`.
 struct BookedPaymentChip: View {
     let lines: [BookedPaymentChipLine]
     let code: String?
@@ -43,40 +48,72 @@ struct BookedPaymentChip: View {
             : lines
     }
 
+    private var hasMenu: Bool { receiptLink != nil || code != nil }
+
     private var card: some View {
         HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, line in
-                    row(line, showsCode: index == shown.count - 1)
+                    if index > 0 {
+                        // Between a split payment's methods: a hairline from
+                        // the text column, inset past the marks.
+                        Divider()
+                            .overlay(Color.primary.opacity(0.1))
+                            .padding(.leading, SessionsResourceCard.leadingColumn + SessionsSpacing.sm)
+                            .padding(.vertical, 6)
+                    }
+                    opening(line, first: index == 0)
                 }
             }
-            .padding(.vertical, SessionsSpacing.sm)
-            .padding(.leading, SessionsSpacing.md)
+            .padding(.vertical, SessionsResourceCard.verticalPadding)
+            .padding(.leading, SessionsResourceCard.leadingPadding)
+            .padding(.trailing, hasMenu ? 0 : SessionsResourceCard.leadingPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if receiptLink != nil || code != nil {
+            if hasMenu {
                 menu
             }
         }
-        .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+        .sessionsResourceCard()
         .accessibilityElement(children: .contain)
     }
 
-    /// The method and its amount on one line, the amount on the label's own
-    /// line so it never sits apart; what it has left, and the confirmation
-    /// code, under them across the card's full width, each on a single line.
-    private func row(_ line: BookedPaymentChipLine, showsCode: Bool) -> some View {
-        HStack(alignment: .center, spacing: SessionsSpacing.sm) {
+    /// A line that opens what paid: its pass's purchase page, pushed; or the
+    /// order's receipt, in Quick Look. Other lines are plain.
+    @ViewBuilder private func opening(_ line: BookedPaymentChipLine, first: Bool) -> some View {
+        switch line.target {
+        case .entitlement(let id):
+            VerticalsLink(.purchase(id: id, name: line.label)) {
+                row(line, first: first).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(String(format: L10n.string("booking.payment.opens %@"), line.label))
+        case .receipt where receiptLink != nil:
+            Button { if let receiptLink { receipt.open(receiptLink) } } label: {
+                row(line, first: first).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(L10n.string("booking.payment.opensReceipt"))
+        default:
+            row(line, first: first)
+        }
+    }
+
+    /// The method and its amount on one line the height of the leading
+    /// column, so the mark centres on that line and never on a two-line row;
+    /// what it has left right under the label, and on the first line the
+    /// booking's code.
+    private func row(_ line: BookedPaymentChipLine, first: Bool) -> some View {
+        HStack(alignment: .top, spacing: SessionsSpacing.sm) {
             tile(line.method)
-                .frame(width: 32)
+                .frame(width: SessionsResourceCard.leadingColumn, height: SessionsResourceCard.lineHeight)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
                     Text(line.label)
                         .font(SessionsTypography.rowSubtitle.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .accessibilityLabel(line.spokenLabel ?? line.label)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let amount = line.amount {
                         Text(amount)
@@ -85,7 +122,19 @@ struct BookedPaymentChip: View {
                             .foregroundStyle(.primary)
                             .fixedSize()
                     }
+                    if lines.isEmpty, let code {
+                        // A booking nothing paid for: the code where an
+                        // amount would be, never broken or truncated.
+                        Text(code)
+                            .font(SessionsTypography.rowSubtitle)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.sessionsSubduedText)
+                            .fixedSize()
+                            .textSelection(.enabled)
+                            .speechSpellsOutCharacters()
+                    }
                 }
+                .frame(minHeight: SessionsResourceCard.lineHeight)
                 if let detail = line.detail, !detail.isEmpty {
                     Text(detail)
                         .font(SessionsTypography.rowSubtitle)
@@ -93,21 +142,18 @@ struct BookedPaymentChip: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                if showsCode, let code {
+                if first, !lines.isEmpty, let code {
+                    // A reference, not the news: the booking's code once,
+                    // a step quieter than what paid. The word gives way
+                    // before the code, which is never cut.
                     HStack(spacing: 4) {
-                        if !lines.isEmpty {
-                            Text(L10n.string("booking.confirmationCode.eyebrow"))
-                                .lineLimit(1)
-                        }
-                        // The code itself never breaks or truncates; the
-                        // word before it gives way first.
+                        Text(L10n.string("booking.confirmationCode.eyebrow"))
+                            .lineLimit(1)
                         Text(code)
+                            .monospacedDigit()
                             .fixedSize()
-                            .textSelection(.enabled)
                             .speechSpellsOutCharacters()
                     }
-                    // A reference, not the news: the card's own type, a step
-                    // quieter than what paid.
                     .font(SessionsTypography.caption)
                     .foregroundStyle(Color.sessionsSubduedText)
                     .accessibilityElement(children: .combine)
@@ -115,15 +161,24 @@ struct BookedPaymentChip: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minHeight: 32)
     }
 
     @ViewBuilder private func tile(_ method: BookedPaymentChipLine.Method?) -> some View {
         switch method {
-        case .pass:
-            AppIssuerMiniCard(kind: .pass)
-        case .membership:
-            AppIssuerMiniCard(kind: .membership)
+        case .pass(let art):
+            AppIssuerMiniCard(kind: .pass, artURL: art)
+        case .membership(let art):
+            AppIssuerMiniCard(kind: .membership, artURL: art)
+        case .card(let brand, let wallet):
+            if PaymentWalletMark.hasMark(wallet) {
+                // Apple Pay's or Google Pay's own mark, as published, the
+                // width of a card's tile; the 32-point column keeps its
+                // clear space.
+                PaymentWalletMark(wallet: wallet, width: 24)
+            } else {
+                // The card as its brand's own little card, the size of a pass's.
+                SessionsCardBrandTile(brand: brand, width: 24, height: 24 / 1.586)
+            }
         case .later:
             // Nothing is paying yet: a blank card, drawn flat.
             RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -133,7 +188,7 @@ struct BookedPaymentChip: View {
             Image(systemName: "receipt")
                 .font(SessionsTypography.rowSubtitle)
                 .foregroundStyle(brand.accentTextColor)
-                .frame(width: 28, height: 28)
+                .frame(width: SessionsResourceCard.lineHeight, height: SessionsResourceCard.lineHeight)
                 .background(brand.accentTextColor.opacity(0.14), in: Circle())
         }
     }
@@ -151,8 +206,10 @@ struct BookedPaymentChip: View {
                         .foregroundStyle(brand.surfacePrimaryTextSubdued)
                 }
             }
-            .frame(width: 44, height: 48)
-            .contentShape(Rectangle())
+            // On the first line, narrow so the amount sits tight beside it;
+            // its hit area still the full 44 points.
+            .frame(width: 32, height: SessionsResourceCard.lineHeight + 2 * SessionsResourceCard.verticalPadding)
+            .contentShape(Rectangle().inset(by: -6))
         }
         .disabled(receipt.isOpening)
         .accessibilityLabel(L10n.string("booking.payment.actions"))
@@ -172,7 +229,12 @@ struct BookedPaymentChip: View {
                 UIPasteboard.general.string = code
                 toasts.show(L10n.string("booking.confirmationCode.copied"))
             } label: {
-                Label(L10n.string("booking.confirmationCode.copy"), systemImage: "doc.on.doc")
+                // "Copy code" with the code as the item's subtitle, the way
+                // a menu draws a second Text, so it can be read off without
+                // copying it.
+                Text(L10n.string("purchases.copyCode"))
+                Text(code)
+                Image(systemName: "doc.on.doc")
             }
         }
         #endif
@@ -249,7 +311,9 @@ struct CheckInStub: View {
                 }
                 .padding(SessionsSpacing.sm)
                 .padding(.trailing, SessionsSpacing.xs)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                // The booked page's resource-card surface, the payment and
+                // place cards' own.
+                .sessionsResourceCard()
             }
         }
     }

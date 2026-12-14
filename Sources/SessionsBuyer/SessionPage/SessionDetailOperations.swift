@@ -133,7 +133,7 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
           # What paid for the place, for the money row in place of the list
           # price: the pass or membership a line was settled with, and every
           # order's money, what it still owes and what came back.
-          items { id fundedBy { id kind product { id name } } }
+          items { id fundedBy { id kind product { id name featuredImage { id url } } } }
           # The receipt the booked page opens beside what was paid.
           purchase {
             id
@@ -141,6 +141,7 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             total
             balanceDue
             fundings { id source amount }
+            cards { id brand last4 wallet amount }
             refunds { id amount }
             receipt { url }
           }
@@ -150,6 +151,7 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             total
             balanceDue
             fundings { id source amount }
+            cards { id brand last4 wallet amount }
             refunds { id amount }
             receipt { url }
           }
@@ -164,13 +166,14 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
           confirmationCode
           participant { id name avatar { url thumbhash } }
           spot { id label }
-          items { id fundedBy { id kind product { id name } } }
+          items { id fundedBy { id kind product { id name featuredImage { id url } } } }
           purchase {
             id
             status
             total
             balanceDue
             fundings { id source amount }
+            cards { id brand last4 wallet amount }
             refunds { id amount }
             receipt { url }
           }
@@ -389,7 +392,13 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 }
                 struct BookingItem: Decodable, Sendable {
                     struct FundedBy: Decodable, Sendable {
-                        struct Product: Decodable, Sendable { let name: String? }
+                        struct Product: Decodable, Sendable {
+                            struct Image: Decodable, Sendable { let url: String? }
+                            let name: String?
+                            /// The pass's own artwork, for the payment card's
+                            /// tile. Optional: the waitlist booking doesn't ask.
+                            var featuredImage: Image? = nil
+                        }
                         let id: ID
                         let kind: String
                         /// Optional: the waitlist booking doesn't ask.
@@ -403,10 +412,18 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 struct Purchase: Decodable, Sendable {
                     struct Funding: Decodable, Sendable { let source: String; let amount: Int }
                     struct Refund: Decodable, Sendable { let amount: Int }
+                    /// A card that paid toward the order (`Purchase.cards`).
+                    struct Card: Decodable, Sendable {
+                        let brand: String
+                        let last4: String
+                        let wallet: String?
+                        let amount: Int
+                    }
                     let id: ID
                     let total: Int
                     var balanceDue: Int? = nil
                     var fundings: [Funding]? = nil
+                    var cards: [Card]? = nil
                     var refunds: [Refund]? = nil
                     var status: String? = nil
                     var receipt: Receipt? = nil
