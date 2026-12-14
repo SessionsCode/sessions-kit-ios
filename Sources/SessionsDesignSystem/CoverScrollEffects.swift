@@ -31,17 +31,20 @@ public extension View {
     /// `span` caps how far they climb while fading: a short one (a page
     /// title that the bar takes over) has them gone before the bar's title
     /// arrives, so the title never shows twice.
-    func coverWordsScrollFade(enabled: Bool, fadeOnly: Bool, barBottom: CGFloat, span: CGFloat = 160) -> some View {
-        modifier(CoverWordsScrollFade(enabled: enabled, fadeOnly: fadeOnly, barBottom: barBottom, span: span))
+    /// `trailing` stretches the fade past the words' own height, for
+    /// something above the words that should leave with them rather than
+    /// ahead of them (a mark over a title).
+    func coverWordsScrollFade(enabled: Bool, fadeOnly: Bool, barBottom: CGFloat, span: CGFloat = 160, trailing: CGFloat = 0) -> some View {
+        modifier(CoverWordsScrollFade(enabled: enabled, fadeOnly: fadeOnly, barBottom: barBottom, span: span, trailing: trailing))
     }
 }
 
 /// How far the words under a cover have gone under the bar: 0 while their
 /// top sits clear of it, 1 once it has climbed their own height (at most
 /// `span`). The bar's title takes over at half.
-public func coverWordsFadeProgress(_ frame: CGRect, barBottom: CGFloat, span: CGFloat = 160) -> CGFloat {
+public func coverWordsFadeProgress(_ frame: CGRect, barBottom: CGFloat, span: CGFloat = 160, trailing: CGFloat = 0) -> CGFloat {
     let start = barBottom + 16
-    let span = min(max(frame.height, 1), span)
+    let span = min(max(frame.height, 1), span) + max(trailing, 0)
     return min(max((start - frame.minY) / span, 0), 1)
 }
 
@@ -97,11 +100,12 @@ private struct CoverWordsScrollFade: ViewModifier {
     let fadeOnly: Bool
     let barBottom: CGFloat
     let span: CGFloat
+    var trailing: CGFloat = 0
 
     func body(content: Content) -> some View {
         if enabled {
-            content.visualEffect { [barBottom, fadeOnly, span] content, proxy in
-                let progress = coverWordsFadeProgress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom, span: span)
+            content.visualEffect { [barBottom, fadeOnly, span, trailing] content, proxy in
+                let progress = coverWordsFadeProgress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom, span: span, trailing: trailing)
                 let motion = fadeOnly ? 0 : progress
                 return content
                     .opacity(1 - progress)

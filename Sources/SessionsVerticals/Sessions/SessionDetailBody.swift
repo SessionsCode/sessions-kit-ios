@@ -509,6 +509,10 @@ public struct SessionDetailBody: View {
     let actionError: String?
     let management: BookingManagementModel?
     let onOpenInstructor: (SessionDetailContent.Instructor) -> Void
+    /// "More with <instructor>" in the page's More group: the schedule,
+    /// filtered to them, where the app has one to switch to. Nil opens
+    /// their sheet, as the heading's chip does.
+    let onOpenInstructorSchedule: ((SessionDetailContent.Instructor) -> Void)?
     let onInviteGuest: () -> Void
     let onAcceptOffer: () -> Void
     let onCancel: () -> Void
@@ -574,6 +578,7 @@ public struct SessionDetailBody: View {
         actionError: String?,
         management: BookingManagementModel?,
         onOpenInstructor: @escaping (SessionDetailContent.Instructor) -> Void,
+        onOpenInstructorSchedule: ((SessionDetailContent.Instructor) -> Void)? = nil,
         onInviteGuest: @escaping () -> Void,
         onAcceptOffer: @escaping () -> Void,
         onCancel: @escaping () -> Void,
@@ -597,6 +602,7 @@ public struct SessionDetailBody: View {
         self.actionError = actionError
         self.management = management
         self.onOpenInstructor = onOpenInstructor
+        self.onOpenInstructorSchedule = onOpenInstructorSchedule
         self.onInviteGuest = onInviteGuest
         self.onAcceptOffer = onAcceptOffer
         self.onCancel = onCancel
@@ -758,7 +764,7 @@ public struct SessionDetailBody: View {
                     business: business,
                     bookMore: content.isPreview ? nil : bookMore,
                     onOpenAllDates: onOpenAllDates,
-                    onOpenInstructor: onOpenInstructor
+                    onOpenInstructor: onOpenInstructorSchedule ?? onOpenInstructor
                 )
             } else if content.isPreview, content.previewReservesDatesLink {
                 SessionFactList(facts: [SessionFact(
@@ -876,6 +882,9 @@ public struct SessionDetailBody: View {
 
     /// The business mark's size in the heading.
     static let markSize: CGFloat = 52
+    /// From the mark's top to the title's: the mark and its 3pt ring, the
+    /// space under it and the stack's spacing.
+    static let markToTitle: CGFloat = markSize + 6 + SessionsSpacing.xs * 2
     /// How far the heading climbs while it fades under the bar: short, so
     /// it has gone by the time the bar's pill names the session.
     static let headingFadeSpan: CGFloat = 56
@@ -1042,7 +1051,10 @@ struct SessionDetailHeading: View {
                 .padding(3)
                 .background(brand.surfaceSecondaryBackground, in: RoundedRectangle(cornerRadius: brand.radii.nested.md + 3, style: .continuous))
                 .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: SessionDetailBody.headingFadeSpan)
+                // It starts to go as it reaches the bar but leaves with the
+                // title under it, gone as the bar takes the title — so the
+                // heading never reads as a name that has lost its mark.
+                .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: SessionDetailBody.headingFadeSpan, trailing: SessionDetailBody.markToTitle)
                 .padding(.top, overPhoto ? -(SessionDetailBody.markSize / 2 + 3 + SessionsSpacing.lg) : 0)
                 .padding(.bottom, SessionsSpacing.xs)
                 .accessibilityLabel(business.name)

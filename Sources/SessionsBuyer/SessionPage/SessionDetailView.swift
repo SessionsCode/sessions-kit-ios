@@ -560,6 +560,13 @@ public struct SessionDetailView: View {
                 onOpenInstructor: { tapped in
                     selectedInstructor = shown.instructors.first { $0.id == tapped.id }
                 },
+                // "More with <instructor>" at the page's foot: straight to
+                // the schedule, filtered to them, where the host has one —
+                // the chip by the heading is the way to their profile.
+                onOpenInstructorSchedule: links == nil && router.offers(.schedule) ? { tapped in
+                    carousel.dismiss()
+                    router.showSchedule(filteredByStaff: tapped.name)
+                } : nil,
                 onInviteGuest: {
                     if let payload { inviteGuest(payload.summary) }
                 },
@@ -942,55 +949,23 @@ private struct SessionBusinessPill: ViewModifier {
     }
 }
 
-/// The pushed page's bar. While the heading is on screen the bar is
-/// nothing but its buttons — over the photo, a soft wash behind the clock
-/// so it reads on any picture. Once the heading has gone and the bar takes
-/// the title, the page's own surface comes in behind it, opaque to the
-/// bar's foot and easing out just below, so the pill never sits on the
-/// photo or on text scrolling under it.
+/// The pushed page's bar: the business home's (`businessHomeBarBackdrop`).
+/// While the heading is on screen over the photo it is nothing but its
+/// buttons and a soft wash behind the clock; once the heading has gone and
+/// the bar takes the title, the brand's backdrop and the system's scroll
+/// edge come in behind the pill, as on Home and the Schedule.
 private struct SessionBar: ViewModifier {
-    @Environment(\.brandTheme) private var brand
     let enabled: Bool
     let overPhoto: Bool
     let headingShown: Bool
 
     func body(content: Content) -> some View {
         if enabled {
-            content
-                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                .scrollEdgeEffectHidden(true, for: .top)
-                .overlay(alignment: .top) {
-                    GeometryReader { proxy in
-                        let barFoot = proxy.safeAreaInsets.top
-                        ZStack(alignment: .top) {
-                            if !headingShown {
-                                VStack(spacing: 0) {
-                                    brand.surfaceSecondaryBackground
-                                        .frame(height: barFoot)
-                                    LinearGradient(
-                                        colors: [brand.surfaceSecondaryBackground, brand.surfaceSecondaryBackground.opacity(0)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                    .frame(height: SessionsSpacing.md)
-                                }
-                                .transition(.opacity)
-                            } else if overPhoto {
-                                LinearGradient(
-                                    colors: [brand.surfaceSecondaryBackground.opacity(0.7), brand.surfaceSecondaryBackground.opacity(0)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                                .frame(height: barFoot * 0.55)
-                                .transition(.opacity)
-                            }
-                        }
-                        .ignoresSafeArea(edges: .top)
-                    }
-                    .sessionsAnimation(.smooth(duration: 0.25), value: headingShown)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
+            // The business home's bar, so the page's sticky header reads as
+            // every other page's: over the photo, a soft wash behind the
+            // clock; once the heading has gone, the brand's backdrop and the
+            // scroll edge's blur, easing in.
+            content.businessHomeBarBackdrop(covered: overPhoto && headingShown)
         } else {
             content
         }

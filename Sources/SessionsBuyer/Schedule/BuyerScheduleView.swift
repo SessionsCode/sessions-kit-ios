@@ -115,11 +115,15 @@ public struct BuyerScheduleView: View {
             .onChange(of: router.pendingStaffFilter, initial: true) { _, name in
                 guard let name, takesSearches else { return }
                 router.pendingStaffFilter = nil
+                // From a session pushed over the schedule: back to the list,
+                // filtered, rather than the filter landing out of sight.
+                path = NavigationPath()
                 request = .staff(name)
             }
             .onChange(of: router.pendingActivityFilter, initial: true) { _, id in
                 guard let id, takesSearches else { return }
                 router.pendingActivityFilter = nil
+                path = NavigationPath()
                 request = .activity(id)
             }
             .onChange(of: router.pendingScheduleToday, initial: true) { _, pending in
