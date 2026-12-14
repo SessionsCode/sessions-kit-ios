@@ -114,6 +114,16 @@ public struct SessionDetailView: View {
         return card.contentGutter
     }
 
+    /// The business's clock: the session's own zone once loaded, else the
+    /// business chrome's.
+    private var businessTimeZone: TimeZone {
+        if case .loaded(let payload) = model?.status,
+           let zone = payload.summary.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) {
+            return zone
+        }
+        return chrome.chrome.flatMap { TimeZone(identifier: $0.timezone) } ?? .autoupdatingCurrent
+    }
+
     /// "Thu, Dec 10 · 7:00 PM", on the business's clock: what the heading
     /// says, small, for the bar's pill and a card's header once it has gone.
     private var barWhen: String? {
@@ -314,6 +324,7 @@ public struct SessionDetailView: View {
             StaffSheet(
                 staff: StaffPreview(id: instructor.id, name: instructor.name, photoURL: instructor.avatarURL, photoThumbHash: instructor.thumbHash),
                 sessionId: sessionId,
+                timeZone: businessTimeZone,
                 onOpenSession: { tapped, upcoming in
                     // A host that pushes its own pages pushes the session.
                     if links != nil {

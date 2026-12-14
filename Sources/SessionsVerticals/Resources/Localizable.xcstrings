@@ -7518,6 +7518,12 @@
             "value": "See all"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver todo"
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",
@@ -7543,36 +7549,25 @@
         }
       }
     },
-    "staff.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instructor"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instructeur"
-          }
-        }
-      }
-    },
     "staff.upcoming": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upcoming sessions"
+            "value": "Upcoming"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximas"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Séances à venir"
+            "value": "À venir"
           }
         }
       }

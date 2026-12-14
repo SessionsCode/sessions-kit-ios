@@ -143,16 +143,22 @@ private struct FooterLinkLabel: View {
 /// platform's own mark in full colour (the bundled vector glyph, else the
 /// web's raster) or, with neither, a generic glyph in the brand's accent —
 /// never greyed out. Each is named by its label for VoiceOver and opens the
-/// link; the wells are the 44 pt targets.
-struct SocialIconRow: View {
+/// link; the wells are the 44 pt targets. The business footer's and the
+/// staff profile's.
+public struct SocialIconRow: View {
     let links: [SocialLink]
     let origin: URL
+
+    public init(links: [SocialLink], origin: URL) {
+        self.links = links
+        self.origin = origin
+    }
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.openURL) private var openURL
     @Environment(\.brandTheme) private var brand
 
-    var body: some View {
+    public var body: some View {
         FlowLayout(spacing: SessionsSpacing.sm) {
             ForEach(links) { link in
                 Button {

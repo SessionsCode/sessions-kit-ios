@@ -171,10 +171,12 @@ final class StaffProfileModel {
     }
 }
 
-/// A staff member's profile, presented from a session's instructor row: photo,
-/// name, pronouns and the favourite heart, then the bio, upcoming sessions and
-/// branded social links — the web staff bio. White label and Go both present
-/// it; each says what tapping an upcoming session does.
+/// A staff member's profile, presented from a session's instructor row:
+/// `StaffProfileHeader` (photo with the favourite heart level with it, name,
+/// pronouns, bio and social icons), which folds into the bar as the sheet
+/// scrolls, then upcoming sessions on date tiles with See all as the card's
+/// last row — the web staff sheet. White label and Go both present it; each
+/// says what tapping an upcoming session does.
 public struct StaffSheet: View {
     let staff: StaffPreview
     let sessionId: ID
@@ -182,22 +184,27 @@ public struct StaffSheet: View {
     let onOpenSession: (StaffUpcomingSession, [StaffUpcomingSession]) -> Void
     /// "See all", for an app with a schedule it can filter to this person.
     let onSeeAll: (() -> Void)?
+    /// The business's clock, which the rows' days and times are read on, as
+    /// the session page beside the sheet reads its own.
+    let timeZone: TimeZone
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @Environment(\.brandTheme) private var brand
+    @Environment(\.locale) private var locale
     @State private var model: StaffProfileModel?
     @State private var loadStarted = false
 
     public init(
         staff: StaffPreview,
         sessionId: ID,
+        timeZone: TimeZone,
         onOpenSession: @escaping (StaffUpcomingSession, [StaffUpcomingSession]) -> Void,
         onSeeAll: (() -> Void)? = nil
     ) {
         self.staff = staff
         self.sessionId = sessionId
+        self.timeZone = timeZone
         self.onOpenSession = onOpenSession
         self.onSeeAll = onSeeAll
     }
@@ -211,30 +218,35 @@ public struct StaffSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
-                    header
+                    // The row already knows the photo and name, so the header
+                    // draws on the first frame; pronouns, the bio and the
+                    // links join it once loaded.
+                    StaffProfileHeader(
+                        staff: staff,
+                        pronouns: profile?.pronouns,
+                        bio: profile?.bio,
+                        links: profile?.socialLinks ?? []
+                    )
                     switch model?.status ?? .idle {
                     case .idle, .loading:
                         bodySkeleton
                     case .failed:
                         SessionsInlineError(L10n.string("staff.loadFailed"))
                     case .loaded(let profile):
-                        if let bio = profile.bio, !bio.isEmpty {
-                            Text(bio)
-                                .font(.body)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
                         upcomingSection(profile.upcomingSessions)
-                        socialSection(profile.socialLinks)
                     }
                 }
-                .padding()
+                .padding(.horizontal, SessionsSpacing.lg)
+                .padding(.bottom, SessionsSpacing.xl)
                 .sessionsAnimation(SessionsMotion.swap, value: profile)
             }
             .background(brand.surfaceSecondaryBackground)
-            .navigationTitle(L10n.string("staff.title"))
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            // Empty while the header is on screen; once the name scrolls
+            // under the bar, the bar takes it beside a small avatar — the
+            // collapsing header every resource page has.
+            .sessionsResourceTitle(staff.name) {
+                Avatar(name: staff.name, url: staff.photoURL, thumbHash: staff.photoThumbHash, size: 24)
+            }
             .toolbar {
                 SessionsCloseToolbarItem()
             }
@@ -255,45 +267,33 @@ public struct StaffSheet: View {
         }
     }
 
-    private var header: some View {
-        VStack(spacing: SessionsSpacing.sm) {
-            Avatar(name: staff.name, url: staff.photoURL, thumbHash: staff.photoThumbHash, size: 96)
-            Text(staff.name)
-                .font(SessionsTypography.heroTitle)
-                .multilineTextAlignment(.center)
-            if let pronouns = profile?.pronouns, !pronouns.isEmpty {
-                Text(pronouns)
-                    .font(SessionsTypography.rowSubtitle)
-                    .foregroundStyle(Color.sessionsSubduedText)
-            }
-            FavoriteInstructorButton(staffId: staff.id, name: staff.name)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
     /// The bio and the upcoming-sessions card, as placeholders.
     private var bodySkeleton: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
             SkeletonText(characters: 40, font: .body, lines: 3)
             VStack(alignment: .leading, spacing: SessionsSpacing.md) {
                 SkeletonText(characters: 18, font: SessionsTypography.sectionTitle)
-                // The upcoming rows' own shape: the date and time column, the
-                // title, in the same card with the same dividers.
+                // The upcoming rows' own shape: the date tile, the title over
+                // the time, in the same card with the same dividers.
                 VStack(spacing: 0) {
                     ForEach(0..<3, id: \.self) { index in
                         HStack(spacing: SessionsSpacing.md) {
+                            StaffDateTile(date: nil)
                             VStack(alignment: .leading, spacing: 2) {
-                                SkeletonText(characters: 9, font: SessionsTypography.caption.weight(.semibold))
-                                SkeletonText(characters: 7, font: SessionsTypography.caption)
+                                SkeletonText(characters: 18, font: SessionsTypography.rowTitle)
+                                SkeletonText(characters: 12, font: SessionsTypography.rowSubtitle)
                             }
-                            .frame(width: 84, alignment: .leading)
-                            SkeletonText(characters: 18, font: SessionsTypography.rowTitle)
                             Spacer(minLength: 0)
                         }
-                        .padding(SessionsSpacing.lg)
-                        if index < 2 {
-                            Divider().padding(.leading, SessionsSpacing.lg)
+                        .padding(.horizontal, SessionsSpacing.lg)
+                        .padding(.vertical, SessionsSpacing.md)
+                        if index < 2 || onSeeAll != nil {
+                            Divider().padding(.leading, StaffDateTile.dividerInset)
                         }
+                    }
+                    // See all's row, so the card doesn't grow on load.
+                    if onSeeAll != nil {
+                        seeAllLabel.redacted(reason: .placeholder)
                     }
                 }
                 .sessionsCardSurface(padding: 0)
@@ -308,48 +308,30 @@ public struct StaffSheet: View {
     private func upcomingSection(_ sessions: [StaffUpcomingSession]) -> some View {
         if !sessions.isEmpty {
             VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                SectionHeader(L10n.string("staff.upcoming")) {
-                    if let onSeeAll {
-                        Button(L10n.string("staff.seeAll")) {
-                            onSeeAll()
-                            dismiss()
-                        }
-                        .font(SessionsTypography.caption.weight(.semibold))
-                        .foregroundStyle(brand.accentTextColor)
-                    }
-                }
+                SectionHeader(L10n.string("staff.upcoming"))
                 VStack(spacing: 0) {
                     ForEach(sessions) { row in
                         Button {
                             dismiss()
                             onOpenSession(row, sessions)
                         } label: {
-                            HStack(spacing: SessionsSpacing.md) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.startAt.formatted(.dateTime.weekday(.abbreviated).month().day()))
-                                        .font(SessionsTypography.caption.weight(.semibold))
-                                        .foregroundStyle(brand.accentTextColor)
-                                    Text(row.startAt.formatted(.dateTime.hour().minute()))
-                                        .font(SessionsTypography.caption)
-                                        .foregroundStyle(Color.sessionsSubduedText)
-                                }
-                                .frame(width: 84, alignment: .leading)
-                                Text(row.title)
-                                    .font(SessionsTypography.rowTitle)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.sessionsSubduedText)
-                            }
-                            .padding(SessionsSpacing.lg)
-                            .contentShape(Rectangle())
+                            upcomingRow(row)
                         }
                         .buttonStyle(.plain)
-                        if row.id != sessions.last?.id {
-                            Divider().padding(.leading, SessionsSpacing.lg)
+                        if row.id != sessions.last?.id || onSeeAll != nil {
+                            Divider().padding(.leading, StaffDateTile.dividerInset)
                         }
+                    }
+                    // The rest of their schedule (the Schedule tab, filtered
+                    // to them) as the card's last row: the web list's foot.
+                    if let onSeeAll {
+                        Button {
+                            onSeeAll()
+                            dismiss()
+                        } label: {
+                            seeAllLabel
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .sessionsCardSurface(padding: 0)
@@ -357,52 +339,101 @@ public struct StaffSheet: View {
         }
     }
 
-    // MARK: - Social links
-
-    @ViewBuilder
-    private func socialSection(_ links: [SocialLink]) -> some View {
-        if !links.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(links) { link in
-                    Button {
-                        openURL(link.url)
-                    } label: {
-                        HStack(spacing: SessionsSpacing.md) {
-                            socialIcon(for: link.platform)
-                                .frame(width: 24, height: 24)
-                            Text(link.displayText)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "arrow.up.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.sessionsSubduedText)
-                        }
-                        .padding(SessionsSpacing.lg)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    if link.id != links.last?.id {
-                        Divider().padding(.leading, 52)
-                    }
-                }
-            }
-            .sessionsCardSurface(padding: 0)
+    /// "See all ›", subdued like the web list's foot and every "See more" row, its text lined up with the rows' titles.
+    private var seeAllLabel: some View {
+        HStack(spacing: SessionsSpacing.xs) {
+            Text(L10n.string("staff.seeAll"))
+                .font(SessionsTypography.rowTitle)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
         }
+        .foregroundStyle(Color.sessionsSubduedText)
+        .padding(.leading, StaffDateTile.dividerInset)
+        .padding(.trailing, SessionsSpacing.lg)
+        .padding(.vertical, SessionsSpacing.md)
+        .contentShape(Rectangle())
     }
 
-    @ViewBuilder
-    private func socialIcon(for platform: String) -> some View {
-        if let url = SocialPlatformInfo.iconURL(for: platform, origin: host.webOrigin) {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                Image(systemName: SocialPlatformInfo.fallbackSymbol(for: platform))
-                    .foregroundStyle(brand.accentTextColor)
+    private func upcomingRow(_ row: StaffUpcomingSession) -> some View {
+        let times = SessionFact.timeRange(start: row.startAt, end: row.endAt, timeZone: timeZone, locale: locale)
+        let day = row.startAt.formatted(
+            Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.wide).month(.wide).day()
+        )
+        return HStack(spacing: SessionsSpacing.md) {
+            StaffDateTile(date: row.startAt, timeZone: timeZone)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title)
+                    .font(SessionsTypography.rowTitle)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                // No line limit: at the accessibility text sizes the range
+                // wraps rather than losing its end time.
+                Text(times)
+                    .font(SessionsTypography.rowSubtitle)
+                    .foregroundStyle(Color.sessionsSubduedText)
             }
-        } else {
-            Image(systemName: SocialPlatformInfo.fallbackSymbol(for: platform))
-                .foregroundStyle(brand.accentTextColor)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.sessionsSubduedText)
         }
+        .padding(.horizontal, SessionsSpacing.lg)
+        .padding(.vertical, SessionsSpacing.md)
+        .contentShape(Rectangle())
+        // The tile is drawn for the eye; the row says its whole date aloud.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(row.title), \(day), \(times)"))
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A calendar-page tile for one upcoming session: the short weekday over the
+/// day's numeral on a faint wash, the web's `DateTile` and the home account
+/// card's. `nil` draws the box with placeholders, for the skeleton.
+struct StaffDateTile: View {
+    let date: Date?
+    /// The clock the day is read on: the venue's, not the viewer's.
+    var timeZone: TimeZone = .autoupdatingCurrent
+
+    static let width: CGFloat = 44
+    /// Where a row's divider starts: past the tile, under the title.
+    static let dividerInset = SessionsSpacing.lg + width + SessionsSpacing.md
+
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.locale) private var locale
+    /// Grows with Dynamic Type, so a large text size never clips the day.
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = StaffDateTile.width
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let date {
+                let style = Date.FormatStyle(locale: locale, timeZone: timeZone)
+                // "MER", not "MER.": the tile has no room for the abbreviation's dot.
+                Text(
+                    date.formatted(style.weekday(.abbreviated))
+                        .uppercased(with: locale)
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                )
+                .font(SessionsTypography.captionSmall.weight(.bold))
+                .foregroundStyle(Color.sessionsSubduedText)
+                Text(date.formatted(style.day()))
+                    .font(SessionsTypography.rowTitleStrong.weight(.heavy))
+                    .foregroundStyle(brand.surfacePrimaryText)
+            } else {
+                SkeletonText(characters: 3, font: SessionsTypography.captionSmall)
+                SkeletonText(characters: 2, font: SessionsTypography.rowTitleStrong)
+            }
+        }
+        .lineLimit(1)
+        .monospacedDigit()
+        .frame(width: side)
+        .frame(minHeight: side)
+        .background(
+            brand.surfacePrimaryText.opacity(0.06),
+            in: RoundedRectangle(cornerRadius: brand.radii.nested.sm, style: .continuous)
+        )
+        .accessibilityHidden(true)
     }
 }
 
