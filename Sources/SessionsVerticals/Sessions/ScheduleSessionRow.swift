@@ -26,6 +26,12 @@ public struct ScheduleSessionRow: View {
     private let checkedIn: Bool
     private let room: ScheduleRoomState?
     private let marksBooked: Bool
+    private let business: BookingRowCard.Business?
+    private let party: ScheduleParty?
+    private let isPast: Bool
+    private let matchup: BookingRowCard.Matchup?
+    private let businessPlace: String?
+    private let timeTint: Color?
 
     /// - Parameter place: where the session is ("● Downtown"), for a
     ///   business with more than one location on a view that isn't scoped to
@@ -41,6 +47,20 @@ public struct ScheduleSessionRow: View {
     ///   tag filled in the accent — on a schedule where the viewer's own
     ///   places are among everyone's sessions (never their own list, where
     ///   every row is theirs).
+    /// - Parameter business: whose session it is, as a line with the
+    ///   business's mark — for a schedule spanning businesses (Go's).
+    /// - Parameter party: the places the viewer holds on it with guests,
+    ///   drawn as their faces and "3 places"; nil for a place of one.
+    /// - Parameter isPast: it has ended — drawn quieter, as the web's
+    ///   schedule dims a session that's over.
+    /// - Parameter matchup: a league fixture's sides, drawn as its team
+    ///   lines in place of the title (league-match-rows.md), the business
+    ///   leading as a caption above them.
+    /// - Parameter businessPlace: where, after the business's name on its
+    ///   line ("TREMBLE Ottawa · Bank Street"); left out when it only
+    ///   repeats the name.
+    /// - Parameter timeTint: the start time's colour in place of the
+    ///   accent — each business's own on a list spanning businesses.
     public init(
         title: String,
         start: Date,
@@ -51,7 +71,13 @@ public struct ScheduleSessionRow: View {
         booking: BookingStatusCard.Status? = nil,
         checkedIn: Bool = false,
         room: ScheduleRoomState? = nil,
-        marksBooked: Bool = false
+        marksBooked: Bool = false,
+        business: BookingRowCard.Business? = nil,
+        party: ScheduleParty? = nil,
+        isPast: Bool = false,
+        matchup: BookingRowCard.Matchup? = nil,
+        businessPlace: String? = nil,
+        timeTint: Color? = nil
     ) {
         self.title = title
         self.start = start
@@ -63,6 +89,12 @@ public struct ScheduleSessionRow: View {
         self.checkedIn = checkedIn
         self.room = room
         self.marksBooked = marksBooked
+        self.business = business
+        self.party = party
+        self.isPast = isPast
+        self.matchup = matchup
+        self.businessPlace = businessPlace
+        self.timeTint = timeTint
     }
 
     /// The viewer holds a confirmed place, and the row says so loudly.
@@ -99,12 +131,26 @@ public struct ScheduleSessionRow: View {
             ScheduleTimeLayout(alignment: .top) {
                 // On a booked row's wash the quiet lines take the primary
                 // ink: subdued grey on the accent tint falls under 4.5:1.
-                ScheduleTimeColumn(start: start, end: end, tint: brand.accentColor, endColor: showsBooked ? .primary : .sessionsSubduedText)
+                ScheduleTimeColumn(start: start, end: end, tint: timeTint ?? brand.accentColor, endColor: showsBooked ? .primary : .sessionsSubduedText)
             } details: {
                 VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-                    Text(title)
-                        .font(SessionsTypography.rowTitleStrong)
-                        .foregroundStyle(.primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let matchup {
+                            // The club leads a fixture on a list spanning
+                            // businesses; the team lines are its title.
+                            if let business { businessLine(business) }
+                            TeamMatchupLines(home: matchup.home, away: matchup.away)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(title)
+                        } else {
+                            Text(title)
+                                .font(SessionsTypography.rowTitleStrong)
+                                .foregroundStyle(.primary)
+                        }
+                        if let business, matchup == nil {
+                            businessLine(business)
+                        }
+                    }
 
                     if let tag = Self.stateTag(booking: booking, checkedIn: checkedIn, room: room) {
                         StatusBadge(tag.label, tone: tag.tone, systemImage: tag.systemImage, filled: showsBooked)
@@ -141,6 +187,10 @@ public struct ScheduleSessionRow: View {
                     if let place {
                         PublicPlaceLabel(name: place.name, marker: place.marker, color: showsBooked ? .primary : .sessionsSubduedText)
                     }
+
+                    if let party {
+                        SchedulePartyChip(party: party)
+                    }
                 }
             }
 
@@ -165,8 +215,94 @@ public struct ScheduleSessionRow: View {
         .background {
             if showsBooked { BookedRowMark().transition(.opacity) }
         }
+        // Over, but still listed (today's earlier classes, the Past
+        // weeks): quieter, as the web's schedule draws them.
+        .opacity(isPast ? 0.6 : 1)
         .contentShape(Rectangle())
         .sessionsAnimation(value: booking)
+    }
+
+    private func businessLineText(_ business: BookingRowCard.Business) -> String {
+        guard let place = businessPlace?.trimmingCharacters(in: .whitespaces), !place.isEmpty,
+              place.compare(business.name, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame
+        else { return business.name }
+        return "\(business.name) · \(place)"
+    }
+
+    /// Whose session it is: the business's mark and name, quiet.
+    private func businessLine(_ business: BookingRowCard.Business) -> some View {
+        HStack(spacing: SessionsSpacing.xs) {
+            Avatar(
+                name: business.name,
+                url: business.iconURL,
+                thumbHash: business.iconThumbHash,
+                size: avatarSize - 4,
+                rounded: true,
+                brandFill: true
+            )
+            .accessibilityHidden(true)
+            Text(businessLineText(business))
+                .font(SessionsTypography.caption.weight(.medium))
+                .foregroundStyle(Color.sessionsSubduedText)
+                .lineLimit(dynamicTypeSize.scheduleLineLimit)
+        }
+    }
+}
+
+/// The places the viewer holds on one session — theirs and their guests' —
+/// as one row draws them rather than a row each: the guests' faces and
+/// "3 places".
+public struct ScheduleParty: Sendable, Hashable {
+    /// Everyone on it besides the viewer, named or not; an unnamed place
+    /// still counts.
+    public let guests: [BookingFace]
+    /// Every place, the viewer's own included.
+    public let places: Int
+
+    public init(guests: [BookingFace], places: Int) {
+        self.guests = guests
+        self.places = places
+    }
+}
+
+/// A party on a schedule row: the guests' faces overlapping, then "3 places",
+/// in a quiet capsule — the session page's map capsule, small.
+struct SchedulePartyChip: View {
+    @Environment(\.brandTheme) private var brand
+    @ScaledMetric(relativeTo: .caption) private var faceSize: CGFloat = 20
+    let party: ScheduleParty
+
+    var body: some View {
+        HStack(spacing: SessionsSpacing.xs) {
+            let named = party.guests.filter { !$0.name.isEmpty || $0.url != nil }
+            if !named.isEmpty {
+                HStack(spacing: -6) {
+                    ForEach(named.prefix(3)) { face in
+                        Avatar(name: face.name, url: face.url, thumbHash: face.thumbHash, size: faceSize)
+                            .overlay { Circle().strokeBorder(brand.surfacePrimaryBackground, lineWidth: 1.5) }
+                    }
+                }
+            } else {
+                Image(systemName: "person.2.fill")
+                    .font(.caption2)
+                    .foregroundStyle(brand.accentTextColor)
+            }
+            Text(L10n.format("schedule.party.places %lld", party.places))
+                .font(SessionsTypography.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+        }
+        .padding(.leading, 3)
+        .padding(.trailing, SessionsSpacing.sm)
+        .padding(.vertical, 3)
+        .background(brand.surfacePrimaryText.opacity(0.06), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        let names = party.guests.map(\.name).filter { !$0.isEmpty }
+        let places = L10n.format("schedule.party.places %lld", party.places)
+        return names.isEmpty ? places : "\(places): \(names.formatted(.list(type: .and)))"
     }
 }
 

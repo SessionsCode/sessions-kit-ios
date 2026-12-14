@@ -5,6 +5,9 @@ import SessionsDesignSystem
 /// location, activity, staff, time of day and the viewer's own bookings.
 /// Empty sets (and `.any`) mean "no filter".
 public struct ScheduleFilters: Equatable, Sendable {
+    /// Whose sessions, by business name — the viewer's own schedule across
+    /// businesses (Go's Schedule tab).
+    public var businesses: Set<String> = []
     public var locations: Set<String> = []
     public var activities: Set<String> = []
     public var staff: Set<String> = []
@@ -16,7 +19,7 @@ public struct ScheduleFilters: Equatable, Sendable {
     public var isActive: Bool { count > 0 }
 
     public var count: Int {
-        locations.count + activities.count + staff.count + times.count + (booking == .any ? 0 : 1)
+        businesses.count + locations.count + activities.count + staff.count + times.count + (booking == .any ? 0 : 1)
     }
 
     /// Whether `row` passes the filters. The location facet keys on names;
@@ -39,8 +42,10 @@ public struct ScheduleFilters: Equatable, Sendable {
         instructors: [String],
         location: String?,
         start: Date?,
-        isBooked: Bool
+        isBooked: Bool,
+        business: String? = nil
     ) -> Bool {
+        let businessOK = businesses.isEmpty || (business.map(businesses.contains) ?? false)
         let locationOK = locations.isEmpty || (location.map(locations.contains) ?? false)
         let activityOK = activities.isEmpty || (activity.map(activities.contains) ?? false)
         let staffOK = staff.isEmpty || instructors.contains(where: staff.contains)
@@ -50,7 +55,7 @@ public struct ScheduleFilters: Equatable, Sendable {
         case .booked: isBooked
         case .notBooked: !isBooked
         }
-        return locationOK && activityOK && staffOK && timeOK && bookingOK
+        return businessOK && locationOK && activityOK && staffOK && timeOK && bookingOK
     }
 
     /// Whether `query` names the class or one of its instructors, ignoring
@@ -81,13 +86,29 @@ public struct ScheduleFilters: Equatable, Sendable {
         }
     }
 
+    /// A business filter option, with its mark.
+    public struct BusinessOption: Identifiable, Hashable, Sendable {
+        public let name: String
+        public let iconURL: URL?
+        public let thumbHash: String?
+        public var id: String { name }
+
+        public init(name: String, iconURL: URL?, thumbHash: String?) {
+            self.name = name
+            self.iconURL = iconURL
+            self.thumbHash = thumbHash
+        }
+    }
+
     /// Available options derived from the currently loaded sessions.
     public struct Options: Sendable {
+        public let businesses: [BusinessOption]
         public let locations: [String]
         public let activities: [String]
         public let staff: [StaffOption]
 
-        public init(locations: [String], activities: [String], staff: [StaffOption]) {
+        public init(locations: [String], activities: [String], staff: [StaffOption], businesses: [BusinessOption] = []) {
+            self.businesses = businesses
             self.locations = locations
             self.activities = activities
             self.staff = staff
@@ -108,7 +129,8 @@ public struct ScheduleFilters: Equatable, Sendable {
         public init(
             activities: [String?],
             instructors: [SessionDetailContent.Instructor],
-            locations: [String?] = []
+            locations: [String?] = [],
+            businesses: [BusinessOption] = []
         ) {
             var staffByName: [String: StaffOption] = [:]
             for instructor in instructors where staffByName[instructor.name] == nil {
@@ -121,7 +143,14 @@ public struct ScheduleFilters: Equatable, Sendable {
             self.init(
                 locations: Set(locations.compactMap { $0 }).sorted(),
                 activities: Set(activities.compactMap { $0 }).sorted(),
-                staff: staffByName.values.sorted { $0.name < $1.name }
+                staff: staffByName.values.sorted { $0.name < $1.name },
+                // Each business once, by name; only worth a facet when the
+                // list spans more than one.
+                businesses: {
+                    var seen: Set<String> = []
+                    let unique = businesses.filter { seen.insert($0.name).inserted }
+                    return unique.count > 1 ? unique.sorted { $0.name < $1.name } : []
+                }()
             )
         }
     }
@@ -191,7 +220,7 @@ public enum ScheduleWindow: String, CaseIterable, Identifiable, Sendable {
 /// The schedule's one filter sheet — the web's one filter menu, as a sheet,
 /// its groups in the web's order: the business's Schedule View, Location,
 /// Activity, Staff, Time of day, Booking; the viewer's own Booked, Status,
-/// Activity, Staff, Time of day. Clear resets the facets, never the layout or window.
+/// Activity, Staff, Time of day; and, across businesses (Go), Business first. Clear resets the facets, never the layout or window.
 public struct ScheduleFilterSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.brandTheme) private var brand
@@ -272,6 +301,20 @@ public struct ScheduleFilterSheet: View {
                         .labelsHidden()
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
+                    }
+                }
+                if !options.businesses.isEmpty {
+                    Section(L10n.string("schedule.filter.business", table: .schedule)) {
+                        ForEach(options.businesses) { business in
+                            checkRow(isOn: filters.businesses.contains(business.name)) {
+                                toggle(business.name, keyPath: \.businesses)
+                            } label: {
+                                HStack(spacing: SessionsSpacing.md) {
+                                    Avatar(name: business.name, url: business.iconURL, thumbHash: business.thumbHash, size: 28, rounded: true, brandFill: true)
+                                    Text(business.name)
+                                }
+                            }
+                        }
                     }
                 }
                 if !options.locations.isEmpty {

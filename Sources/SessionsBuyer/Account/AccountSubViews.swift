@@ -71,7 +71,17 @@ struct MyScheduleContent: View {
                     mode: mode,
                     items: rows,
                     date: { $0.startAt?.date }
-                ) { row in link(row) }
+                ) { day in
+                    // A day as the list draws one: its rows in one card.
+                    SessionsCard(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(day.enumerated()), id: \.element.id) { index, row in
+                                listRow(row)
+                                if index < day.count - 1 { ScheduleRowDivider() }
+                            }
+                        }
+                    }
+                }
             } else {
                 // The schedule's own layout, as the Schedule's list draws a
                 // session: each day's heading over its rows in one card.

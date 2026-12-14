@@ -206,26 +206,39 @@ public struct BusinessScheduleScreen: View {
             let ordered = filtered.sorted { $0.startAt.date < $1.startAt.date }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                    // Pinned: a week's header (the list) or the calendar's
+                    // day strip (Week, Month) stays under the bar while the
+                    // sessions beneath it scroll.
+                    LazyVStack(alignment: .leading, spacing: SessionsSpacing.xl, pinnedViews: [.sectionHeaders]) {
+                        // The top gap as a row, not padding: a pinned header
+                        // sticks inside the stack's padding, which would
+                        // leave a band of rows showing above it.
+                        Color.clear.frame(height: 0)
                         if mode.wrappedValue != .list {
                             if filtered.isEmpty {
                                 rows.isEmpty ? AnyView(scheduleEmpty) : AnyView(filteredEmpty)
                             } else {
-                                ScheduleCalendar(mode: mode.wrappedValue, items: filtered, date: { $0.startAt.date }) { row in
+                                ScheduleCalendar(
+                                    mode: mode.wrappedValue,
+                                    items: filtered,
+                                    date: { $0.startAt.date },
+                                    emptyDay: vocabulary.scheduleNoneUpcoming
+                                ) { day in
                                     ScheduleDayList(
-                                        rows: [row],
+                                        rows: day,
                                         marksBooked: true,
                                         locations: locations,
                                         selectedLocation: selectedLocation,
                                         onSelect: { onOpenSession($0, ordered) }
                                     )
                                 }
+                                .padding(.horizontal, SessionsSpacing.lg)
                             }
                         } else {
                             list(model: model, rows: rows, filtered: filtered, ordered: ordered, repeating: repeating)
                         }
                     }
-                    .padding(SessionsSpacing.lg)
+                    .padding(.bottom, SessionsSpacing.lg)
                 }
                 .refreshable { await model.load() }
                 // A place swap folds rows in and out rather than popping them.
@@ -258,9 +271,11 @@ public struct BusinessScheduleScreen: View {
         let searching = !search.trimmingCharacters(in: .whitespaces).isEmpty
         if !searching, let booking, !booking.activities.isEmpty {
             BookingSection(model: booking)
+                .padding(.horizontal, SessionsSpacing.lg)
         }
         if !searching, let leagues, !leagues.leagues.isEmpty {
             LeaguesSection(model: leagues)
+                .padding(.horizontal, SessionsSpacing.lg)
         }
         if rows.isEmpty {
             // A league business's schedule is its leagues, and a booking
@@ -271,24 +286,39 @@ public struct BusinessScheduleScreen: View {
         } else if filtered.isEmpty {
             filteredEmpty
         } else {
-            ForEach(ScheduleSession.days(filtered)) { day in
-                VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                    ScheduleDayHeading(day.date)
-                    ScheduleDayList(
-                        rows: day.rows,
-                        marksBooked: true,
-                        locations: locations,
-                        selectedLocation: selectedLocation,
-                        onSelect: { onOpenSession($0, ordered) },
-                        onReachRow: { await model.loadMoreIfNeeded(currentItem: $0) },
-                        onVisibilityChange: { id, visible in
-                            if visible { visibleSessionIDs.insert(id) } else { visibleSessionIDs.remove(id) }
+            // By week, each under a header that stays pinned while its days
+            // scroll ("This week", "Next week", "Dec 21 – 27"), then by day.
+            ForEach(ScheduleWeek.group(ordered, date: { $0.startAt.date })) { week in
+                Section {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                        ForEach(week.days) { day in
+                            VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                                ScheduleWeekDayHeading(day.date)
+                                ScheduleDayList(
+                                    rows: day.items,
+                                    marksBooked: true,
+                                    locations: locations,
+                                    selectedLocation: selectedLocation,
+                                    onSelect: { onOpenSession($0, ordered) },
+                                    onReachRow: { await model.loadMoreIfNeeded(currentItem: $0) },
+                                    onVisibilityChange: { id, visible in
+                                        if visible { visibleSessionIDs.insert(id) } else { visibleSessionIDs.remove(id) }
+                                    }
+                                )
+                            }
                         }
-                    )
+                    }
+                    .padding(.horizontal, SessionsSpacing.lg)
+                    // The stack's spacing already sits between a header and
+                    // its days; pull the first day up under its week.
+                    .padding(.top, SessionsSpacing.sm - SessionsSpacing.xl)
+                } header: {
+                    ScheduleWeekHeader(start: week.start, count: week.count)
                 }
             }
             if model.loadingMore {
                 ScheduleSkeleton.dayList(rows: 2)
+                    .padding(.horizontal, SessionsSpacing.lg)
                     .transition(.opacity)
             }
         }
@@ -380,7 +410,8 @@ struct ScheduleDayList: View {
                             booking: row.booking,
                             checkedIn: row.checkedIn,
                             room: row.room,
-                            marksBooked: marksBooked
+                            marksBooked: marksBooked,
+                            isPast: (row.endAt?.date ?? row.startAt.date) < .now
                         )
                     }
                     .buttonStyle(.plain)
@@ -410,9 +441,12 @@ public struct ScheduleSkeleton: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                // The list's first week header, then its days.
+                SkeletonText(characters: 10, font: SessionsTypography.sectionTitle)
+                    .padding(.vertical, SessionsSpacing.sm)
                 ForEach(0..<2, id: \.self) { day in
                     VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                        SkeletonText(characters: 16, font: SessionsTypography.sectionTitle)
+                        SkeletonText(characters: 18, font: SessionsTypography.rowTitleStrong)
                         Self.dayList(rows: day == 0 ? 3 : 2)
                     }
                 }
