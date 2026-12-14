@@ -2,17 +2,24 @@ import SwiftUI
 import SessionsDesignSystem
 import SessionsModels
 
-/// A product's sheet: the product first, then its checkout pushed over it.
+/// A product's sheet: the product first, then its checkout stacked over it.
 ///
 /// - **The product** — its card, large, on a stage lit in the business's
-///   accent (goods lead with their photo instead); the price, big, with a
-///   quiet line under it; what it includes as the session sheet's icon rows;
-///   the description and photos. Buy (Subscribe for a membership) carries
-///   no amount: the price is said once, above it.
-/// - **Checkout** — pushed onto the sheet's stack, titled "Checkout": a
-///   summary card, For me / As a gift as an inline chip, the order's fields,
-///   payment, and a bar holding the item's name and Pay with the amount.
-///   The bar's name raises the itemized order summary as a tray.
+///   accent that runs edge to edge across the sheet's top (goods lead with
+///   their photo instead), as a session's page leads with its photo; the
+///   name and whose it is under it, then the price, big, with a quiet line
+///   under it; the description; what it includes as the session sheet's
+///   icon rows; its photos. A glass close button floats over the hero, and
+///   once the heading has scrolled under it the session card's floating
+///   header takes over: close, and the product in the business's pill.
+///   Buy (Subscribe for a membership) carries no amount: the price is said
+///   once, above it.
+/// - **Checkout** — a sheet of its own stacked over the product, as a
+///   session's booking stacks over its page, titled "Checkout": a summary
+///   card, For me / As a gift as an inline chip, the order's fields,
+///   payment, and a bar holding the total and Pay. The bar's total raises
+///   the itemized order summary as a tray. Its X closes it back onto the
+///   product.
 /// - **Bought** — the checkout closes back onto the product, which now says
 ///   so: a Purchased tag, the booked row's check with what paid and the
 ///   confirmation code, "What's next" on its rail, and an "About this pass"
@@ -20,15 +27,14 @@ import SessionsModels
 ///
 /// The app decides who may open it (a signed-in viewer, or a guest where
 /// `ProductSeller.guestCheckout(for:)` allows) and presents it as a sheet.
-/// `startsAtCheckout` opens it with the checkout already pushed, for a
+/// `startsAtCheckout` opens it with the checkout already stacked, for a
 /// caller that has already shown the product. (A price list row opens the
 /// product, where Buy lives.)
 public struct ProductPurchaseSheet: View {
-    enum Route: Hashable { case checkout }
-
     @State private var model: ProductPurchaseModel?
-    @State private var isSigningIn = false
-    @State private var path: [Route]
+    /// The sign-in sheet, over the product (Buy) or over the checkout (Pay).
+    @State private var signingIn: SignInOver?
+    @State private var showsCheckout = false
     let product: ProductOffer
     let seller: ProductSeller
     let startsAtCheckout: Bool
@@ -38,6 +44,9 @@ public struct ProductPurchaseSheet: View {
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
+    @Environment(\.businessVocabulary) private var vocabulary
+
+    private enum SignInOver { case product, checkout }
 
     /// `signIn` is the app's sign-in screen, stacked over this sheet when a
     /// signed-out viewer who needs an account taps Buy: the app's own sign-in
@@ -54,36 +63,29 @@ public struct ProductPurchaseSheet: View {
         self.product = product
         self.seller = seller
         self.startsAtCheckout = startsAtCheckout
-        // A storefront Buy opens straight onto the checkout, stacked over the
-        // product's details: Back is the way to them.
-        self._path = State(initialValue: startsAtCheckout && !product.isUnavailable ? [.checkout] : [])
         self.signIn = signIn
         self.onBook = onBook
         self.onPurchased = onPurchased
     }
 
     public var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if let model {
-                    ProductDetailPage(model: model, onBuy: beginCheckout, onBook: onBook)
-                } else {
-                    Color.clear
-                }
-            }
-            .brandedSheetSurface(brand)
-            .navigationDestination(for: Route.self) { _ in
-                if let model {
-                    ProductCheckoutPage(model: model, requestSignIn: requestSignIn)
-                        .brandedSheetSurface(brand)
-                }
+        Group {
+            if let model {
+                ProductDetailPage(model: model, onBuy: beginCheckout, onBook: onBook)
+            } else {
+                Color.clear
             }
         }
+        .brandedSheetSurface(brand)
         // The business's accent on every control, whichever app presents
         // it: Go's own tint is Sessions purple, Blueprint's the brand.
         .tint(brand.accentTextColor)
-        .interactiveDismissDisabled(model?.phase == .submitting)
-        .sheet(isPresented: $isSigningIn) {
+        .sheet(isPresented: $showsCheckout) {
+            if let model {
+                checkout(model)
+            }
+        }
+        .sheet(isPresented: signingInBinding(.product)) {
             // Signing in dismisses this onto the product sheet, now with the
             // checkout for the account.
             signIn?(.buy(product.name, from: seller.name))
@@ -98,7 +100,7 @@ public struct ProductPurchaseSheet: View {
         // purchase.
         .onChange(of: model?.phase == .completed) { _, done in
             if done {
-                path = []
+                showsCheckout = false
                 onPurchased()
             }
         }
@@ -113,20 +115,61 @@ public struct ProductPurchaseSheet: View {
                 model = ProductPurchaseModel(host: host, product: product, seller: seller)
             }
         }
+        // A storefront Buy opens straight onto the checkout, stacked over
+        // the product's details: its X is the way to them. Presented once
+        // the product's own sheet has settled, since a sheet asked for
+        // mid-presentation is dropped.
+        .task {
+            guard startsAtCheckout, !product.isUnavailable else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled, !showsCheckout else { return }
+            showsCheckout = true
+        }
+    }
+
+    /// The checkout, a sheet of its own over the product, in the product's
+    /// brand: what a session's booking is over its page.
+    private func checkout(_ model: ProductPurchaseModel) -> some View {
+        NavigationStack {
+            ProductCheckoutPage(
+                model: model,
+                requestSignIn: { requestSignIn(over: .checkout) },
+                // The card goes back to the product beneath, as the X does —
+                // never while paying.
+                onBack: { if model.phase != .submitting { showsCheckout = false } }
+            )
+                .brandedSheetSurface(brand)
+        }
+        .environment(host)
+        .environment(\.businessVocabulary, vocabulary)
+        .brandTheme(brand)
+        .tint(brand.accentTextColor)
+        .presentationBackground(brand.surfaceSecondaryBackground)
+        .interactiveDismissDisabled(model.phase == .submitting)
+        .sheet(isPresented: signingInBinding(.checkout)) {
+            signIn?(.buy(product.name, from: seller.name))
+        }
+    }
+
+    private func signingInBinding(_ over: SignInOver) -> Binding<Bool> {
+        Binding(
+            get: { signingIn == over },
+            set: { if !$0, signingIn == over { signingIn = nil } }
+        )
     }
 
     private func beginCheckout() {
         guard let model, !product.isUnavailable else { return }
         if model.gate == .signIn {
-            requestSignIn()
+            requestSignIn(over: .product)
         } else {
-            path = [.checkout]
+            showsCheckout = true
         }
     }
 
-    private func requestSignIn() {
+    private func requestSignIn(over: SignInOver) {
         if signIn != nil {
-            isSigningIn = true
+            signingIn = over
         } else {
             host.requestSignIn(for: .buy(product.name, from: seller.name)) { beginCheckout() }
         }
@@ -158,22 +201,55 @@ struct ProductDetailPage: View {
     @Environment(\.brandTheme) private var brand
     @Environment(\.businessVocabulary) private var vocabulary
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsMore = false
+    /// The heading under the hero is in view; once it has gone under the
+    /// close button, the floating header names the product instead.
+    @State private var headingVisible = true
+    /// The sheet's height and the hero's, for the scroll's runway.
+    @State private var viewportHeight: CGFloat = 0
+    @State private var heroHeight: CGFloat = 0
+    /// The heading's top in the page, unscrolled.
+    @State private var headingTop: CGFloat = 0
+    /// The heading's height: at accessibility sizes it runs to several
+    /// screens' worth of lines, and fades over all of them.
+    @State private var headingHeight: CGFloat = 0
 
     private var product: ProductOffer { model.product }
     private var bought: Bool { model.phase == .completed }
 
+    /// A good's lead photo — its featured image, else its first photo, as
+    /// the web picks it — which leads its sheet as a session's photo leads
+    /// its page. A card product leads with its card instead.
+    private var photoURL: URL? {
+        guard product.kind == .physical else { return nil }
+        return host.absolute(product.imageURL ?? product.galleryURLs.first)
+    }
+
+
+    /// Where the floating header's foot sits: what the heading hands over to.
+    private static let barBottom = CardFloatingHeaderMetrics.height
+    /// How far the heading climbs as it fades under the header: short, so
+    /// it has gone by the time the header's pill names the product.
+    private static let headingFadeSpan: CGFloat = 56
+
+    /// The span the heading fades over: the short one, except at
+    /// accessibility text sizes, where the heading is many lines tall and a
+    /// short fade would clear all of it while most was still on screen,
+    /// leaving a blank band under the header. There it fades over its own
+    /// height, so the words go as they reach the header.
+    private var fadeSpan: CGFloat {
+        typeSize.isAccessibilitySize ? max(headingHeight, Self.headingFadeSpan) : Self.headingFadeSpan
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if product.kind == .physical, let url = host.absolute(product.imageURL) {
-                    SheetHero(url: url, height: 200) { EmptyView() }
-                }
+                hero
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heroHeight = $0 }
                 VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
                     header
-                    if product.kind != .physical {
-                        ProductCardStage { ProductOfferCard(product: product, seller: model.seller) }
-                    }
                     if bought {
                         ProductPurchasedArea(model: model, onBook: onBook.map { book in { dismiss(); book() } })
                             .transition(.sessionsCollapse)
@@ -181,58 +257,163 @@ struct ProductDetailPage: View {
                             .transition(.opacity)
                     } else {
                         ProductDetailPrice(model: model)
-                        ProductIncludes(product: product, seller: model.seller)
+                        // What it is, then what it includes, as the web's
+                        // sheet reads.
                         description
-                        ProductGallery(urls: product.galleryURLs)
+                        ProductIncludes(product: product, seller: model.seller)
+                        ProductGallery(urls: product.openableGalleryURLs)
                     }
                 }
                 .padding(.horizontal, SessionsSpacing.lg)
-                .padding(.top, product.kind == .physical && product.imageURL != nil ? SessionsSpacing.lg : SessionsSpacing.xs)
+                // Under the hero; without one, clear of the close button.
+                .padding(.top, hasHero ? SessionsSpacing.lg : Self.barBottom)
                 .padding(.bottom, SessionsSpacing.xl)
             }
+            // Room for the heading to reach the header on a short product,
+            // so the header always takes the name over, as a session's page
+            // does — and no more: the sheet's height, plus the heading's
+            // distance to the header's foot and the span it fades over.
+            .frame(minHeight: viewportHeight + max(0, headingTop - Self.barBottom + fadeSpan), alignment: .top)
         }
-        .ignoresSafeArea(.container, edges: product.kind == .physical && product.imageURL != nil ? .top : [])
-        .sessionsAnimation(value: bought)
-        // The name heads the page, so the bar draws no title; it still
-        // carries it for VoiceOver.
-        .navigationTitle(product.name)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
         #if os(iOS)
-        .toolbar(removing: .title)
-        .navigationBarTitleDisplayMode(.inline)
-        // Solid, so the page scrolls under the bar and its close button
-        // rather than showing through around them; a good's photo still
-        // runs up under the bar.
-        .toolbarBackground(brand.surfaceSecondaryBackground, for: .navigationBar)
-        .toolbarBackground(product.kind == .physical && product.imageURL != nil ? .automatic : .visible, for: .navigationBar)
+        // The hero runs up to the sheet's edge, under its own buttons.
+        .scrollEdgeEffectHidden(true, for: .top)
         #endif
-        .toolbar { SessionsCloseToolbarItem() }
+        .sessionsAnimation(value: bought)
+        .overlay(alignment: .top) { topBar }
+        .sessionsAnimation(.smooth(duration: 0.3), value: headingVisible)
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .sheet(isPresented: $showsMore) {
             ProductMoreSheet(model: model)
         }
     }
 
+    private var hasHero: Bool { product.kind != .physical || photoURL != nil }
+
+    /// The product, large, edge to edge across the sheet's top: its card on
+    /// the accent's stage, or a good's photo at the session page's 4:3.
+    @ViewBuilder private var hero: some View {
+        if product.kind != .physical {
+            ProductCardStage(edgeToEdge: true, topInset: Self.barBottom - SessionsSpacing.xl) {
+                ProductOfferCard(product: product, seller: model.seller)
+            }
+            // A picture of what the heading under it names: VoiceOver
+            // starts at the heading, as the web's stage is hidden from it.
+            .accessibilityHidden(true)
+        } else if let photoURL {
+            SessionPhotoCover(url: photoURL, thumbHash: nil, stretches: !reduceMotion, drifts: !reduceMotion)
+        }
+    }
+
+    /// Over the hero, the close button alone, in glass; once the heading
+    /// has gone under it, the session card's floating header: close, and
+    /// the product in the business's pill with its kind under it.
+    @ViewBuilder private var topBar: some View {
+        if headingVisible {
+            HStack {
+                #if canImport(UIKit)
+                CardHeaderButton(SessionsCloseButton.label, systemImage: "xmark") { dismiss() }
+                #endif
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, SessionsSpacing.lg)
+            .padding(.top, SessionsSpacing.md)
+            .transition(.opacity)
+        } else {
+            floatingHeader
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    /// The pill leads with the product itself in small — its mini card, or
+    /// a good's photo — as the web's and Android's sheets do; a good with no
+    /// photo falls back to the business's mark.
+    @ViewBuilder private var floatingHeader: some View {
+        #if canImport(UIKit)
+        let subtitle = ProductOverview.subheading(product, sellerName: model.seller.name)
+        if product.kind != .physical {
+            CardFloatingHeader(businessName: model.seller.name, title: product.name, subtitle: subtitle, onClose: { dismiss() }) {
+                ProductMiniCard(
+                    kind: product.kind.cardKind,
+                    issuer: ProductCardIssuer(name: model.seller.name, iconURL: host.absolute(model.seller.iconURL)),
+                    artURL: host.absolute(product.imageURL),
+                    size: .row
+                )
+            }
+        } else if let photoURL {
+            CardFloatingHeader(businessName: model.seller.name, title: product.name, subtitle: subtitle, onClose: { dismiss() }) {
+                AsyncImage(url: photoURL) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() } else { brand.placeholderFill }
+                }
+                .frame(width: 44, height: 44 / 1.586)
+                .clipShape(RoundedRectangle(cornerRadius: brand.radii.sm, style: .continuous))
+            }
+        } else {
+            CardFloatingHeader(
+                businessName: model.seller.name,
+                iconURL: host.absolute(model.seller.iconURL),
+                title: product.name,
+                subtitle: subtitle,
+                onClose: { dismiss() }
+            )
+        }
+        #endif
+    }
+
     /// Its name, whose it is ("Pass for Harbour Yoga Downtown"), and once bought,
-    /// the Purchased tag; sold out or an intro offer before then.
+    /// the Purchased tag; sold out before then. Under the
+    /// hero, it lifts off as it nears the floating header, which takes the
+    /// name over once it is half gone.
     private var header: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
             Text(product.name)
                 .font(SessionsTypography.heroTitle)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            HStack(spacing: SessionsSpacing.sm) {
-                Text(ProductOverview.subheading(product, sellerName: model.seller.name))
-                    .font(SessionsTypography.rowSubtitle)
-                    .foregroundStyle(Color.sessionsSubduedText)
-                if bought, let completed = model.completed {
-                    StatusBadge(Self.boughtTag(product, completed: completed), tone: .positive)
-                        .transition(.opacity)
-                } else if product.soldOut {
-                    StatusBadge(L10n.string("products.soldOut"))
-                } else if product.introOffer {
-                    StatusBadge(L10n.string("products.introOffer"), tone: .positive)
+            // One line where it fits; the tag drops under a long name's
+            // line at large text sizes rather than squeezing it.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: SessionsSpacing.sm) {
+                    subheading
+                    tag
+                }
+                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                    subheading
+                    tag
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .coverWordsScrollFade(enabled: true, fadeOnly: reduceMotion, barBottom: Self.barBottom, span: fadeSpan)
+        // Once the pill has the name, the faded heading isn't read again.
+        .accessibilityHidden(!headingVisible)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .scrollView(axis: .vertical)).minY
+        } action: { top in
+            // Measured at rest: the runway is the unscrolled distance.
+            if top > headingTop { headingTop = top }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headingHeight = $0 }
+        .onGeometryChange(for: Bool.self) { [fadeSpan] proxy in
+            coverWordsFadeProgress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: Self.barBottom, span: fadeSpan) < 0.5
+        } action: { visible in
+            headingVisible = visible
+        }
+    }
+
+    private var subheading: some View {
+        ProductSellerLine(text: ProductOverview.subheading(product, sellerName: model.seller.name), seller: model.seller)
+    }
+
+    @ViewBuilder private var tag: some View {
+        if bought, let completed = model.completed {
+            StatusBadge(Self.boughtTag(product, completed: completed), tone: .positive)
+                .transition(.opacity)
+        } else if product.soldOut {
+            StatusBadge(L10n.string("products.soldOut"))
+        }
+        // An intro offer says so once, beside its price.
     }
 
     static func boughtTag(_ product: ProductOffer, completed: CompletedProductPurchase) -> String {
@@ -355,19 +536,29 @@ struct ProductDetailPrice: View {
                 .minimumScaleFactor(0.6)
             }
             if product.introOffer || !notes.isEmpty {
-                HStack(spacing: SessionsSpacing.sm) {
-                    if product.introOffer {
-                        StatusBadge(L10n.string("products.introOffer"), tone: .positive)
-                    }
-                    if !notes.isEmpty {
-                        FactsLineView(notes)
-                            .font(SessionsTypography.rowSubtitle)
-                            .foregroundStyle(Color.sessionsSubduedText)
-                    }
+                // The tag beside the notes where they fit; above them at
+                // large text sizes, so the notes keep the line's width.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: SessionsSpacing.sm) { introTag; priceNotes(notes) }
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) { introTag; priceNotes(notes) }
                 }
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var introTag: some View {
+        if model.product.introOffer {
+            StatusBadge(L10n.string("products.introOffer"), tone: .positive)
+        }
+    }
+
+    @ViewBuilder private func priceNotes(_ notes: [String]) -> some View {
+        if !notes.isEmpty {
+            FactsLineView(notes)
+                .font(SessionsTypography.rowSubtitle)
+                .foregroundStyle(Color.sessionsSubduedText)
+        }
     }
 
     /// "$149.00" large, "/month" at the section title's size, then "+ tax"
@@ -457,37 +648,184 @@ struct ProductIncludes: View {
     }
 }
 
-/// The product's photos beyond its card, after the description.
+extension ProductOffer {
+    /// The photos to open: a good's all of them, its lead photo (featured,
+    /// else first) leading; a card product's those beyond its card, whose
+    /// face is already the featured image.
+    var openableGalleryURLs: [URL] {
+        guard kind == .physical, let lead = imageURL ?? galleryURLs.first else { return galleryURLs }
+        return [lead] + galleryURLs.filter { $0 != lead }
+    }
+}
+
+/// The product's photos after the description: a card product's beyond its
+/// card, every one of a good's, its lead photo first (the hero above is
+/// only the picture, not something to open). Each opens full screen, where
+/// it can be pinched and paged, as the web's gallery opens.
 struct ProductGallery: View {
     let urls: [URL]
     @Environment(\.brandTheme) private var brand
     @Environment(VerticalsHost.self) private var host
+    @State private var opened: OpenedPhoto?
 
     var body: some View {
         if !urls.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: SessionsSpacing.sm) {
-                    ForEach(urls, id: \.self) { url in
-                        AsyncImage(url: host.absolute(url)) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFill()
-                            } else {
-                                brand.placeholderFill
+                    ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
+                        Button {
+                            opened = OpenedPhoto(index: index)
+                        } label: {
+                            AsyncImage(url: host.absolute(url)) { phase in
+                                if let image = phase.image {
+                                    image.resizable().scaledToFill()
+                                } else {
+                                    brand.placeholderFill
+                                }
                             }
+                            .frame(width: 240, height: 180)
+                            .clipShape(RoundedRectangle(cornerRadius: brand.radii.md, style: .continuous))
+                            .contentShape(RoundedRectangle(cornerRadius: brand.radii.md, style: .continuous))
                         }
-                        .frame(width: 240, height: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: brand.radii.md, style: .continuous))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.string("gallery.photo \(index + 1) \(urls.count)", table: .products))
+                        .accessibilityHint(L10n.string("gallery.openHint", table: .products))
+                        .accessibilityAddTraits(.isImage)
                     }
                 }
             }
             .scrollClipDisabled()
-            .accessibilityHidden(true)
+            #if os(iOS)
+            .fullScreenCover(item: $opened) { photo in
+                ProductPhotoViewer(urls: urls.map { host.absolute($0) ?? $0 }, startIndex: photo.index)
+            }
+            #else
+            .sheet(item: $opened) { photo in
+                ProductPhotoViewer(urls: urls.map { host.absolute($0) ?? $0 }, startIndex: photo.index)
+            }
+            #endif
         }
+    }
+
+    struct OpenedPhoto: Identifiable {
+        let index: Int
+        var id: Int { index }
     }
 }
 
-/// See more, bought: the card again, what it includes, the whole
-/// description and its photos.
+/// A product's photos full screen, on black: paged side to side, pinched or
+/// double-tapped to zoom, closed by the × at the top leading edge.
+struct ProductPhotoViewer: View {
+    let urls: [URL]
+    @Environment(\.dismiss) private var dismiss
+    @State private var index: Int
+    @AccessibilityFocusState private var closeFocused: Bool
+
+    init(urls: [URL], startIndex: Int) {
+        self.urls = urls
+        _index = State(initialValue: startIndex)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            TabView(selection: $index) {
+                ForEach(Array(urls.enumerated()), id: \.offset) { offset, url in
+                    ZoomablePhoto(url: url)
+                        .accessibilityLabel(L10n.string("gallery.photo \(offset + 1) \(urls.count)", table: .products))
+                        .tag(offset)
+                }
+            }
+            #if os(iOS)
+            .tabViewStyle(.page(indexDisplayMode: urls.count > 1 ? .automatic : .never))
+            #endif
+        }
+        .overlay(alignment: .topLeading) {
+            SessionsCloseButton { dismiss() }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .environment(\.colorScheme, .dark)
+                .padding(SessionsSpacing.lg)
+                .accessibilityFocused($closeFocused)
+        }
+        .onAppear { closeFocused = true }
+    }
+}
+
+/// One photo, fitted to the screen; pinch to zoom (1× to 4×), drag around
+/// while zoomed, double-tap to zoom in or back out.
+private struct ZoomablePhoto: View {
+    let url: URL
+    @State private var scale: CGFloat = 1
+    @State private var settledScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var settledOffset: CGSize = .zero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFit()
+            } else {
+                ProgressView().tint(.white)
+            }
+        }
+        .scaleEffect(scale)
+        .offset(offset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(
+            MagnifyGesture()
+                .onChanged { scale = min(max(settledScale * $0.magnification, 1), 4) }
+                .onEnded { _ in
+                    settledScale = scale
+                    if scale == 1 { reset() }
+                }
+        )
+        .simultaneousGesture(
+            DragGesture()
+                .onChanged { value in
+                    guard settledScale > 1 else { return }
+                    offset = CGSize(
+                        width: settledOffset.width + value.translation.width,
+                        height: settledOffset.height + value.translation.height
+                    )
+                }
+                .onEnded { _ in settledOffset = offset },
+            including: settledScale > 1 ? .all : .subviews
+        )
+        .onTapGesture(count: 2) {
+            withAnimation(SessionsMotion.animation(.smooth(duration: 0.3), reduceMotion: reduceMotion)) {
+                if settledScale > 1 {
+                    reset()
+                } else {
+                    scale = 2.5
+                    settledScale = 2.5
+                }
+            }
+        }
+        .accessibilityAddTraits(.isImage)
+        .accessibilityZoomAction { action in
+            switch action.direction {
+            case .zoomIn: scale = min(scale + 1, 4)
+            case .zoomOut: scale = max(scale - 1, 1)
+            }
+            settledScale = scale
+            if scale == 1 { reset() }
+        }
+    }
+
+    private func reset() {
+        scale = 1
+        settledScale = 1
+        offset = .zero
+        settledOffset = .zero
+    }
+}
+
+/// See more, bought: the card again, the whole description, what it
+/// includes and its photos.
 struct ProductMoreSheet: View {
     let model: ProductPurchaseModel
     @Environment(\.brandTheme) private var brand
@@ -498,19 +836,17 @@ struct ProductMoreSheet: View {
                 VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
                     VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
                         Text(model.product.name).font(SessionsTypography.heroTitle)
-                        Text(ProductOverview.subheading(model.product, sellerName: model.seller.name))
-                            .font(SessionsTypography.rowSubtitle)
-                            .foregroundStyle(Color.sessionsSubduedText)
+                        ProductSellerLine(text: ProductOverview.subheading(model.product, sellerName: model.seller.name), seller: model.seller)
                     }
                     if model.product.kind != .physical {
                         ProductCardStage { ProductOfferCard(product: model.product, seller: model.seller) }
                     }
-                    ProductIncludes(product: model.product, seller: model.seller)
                     if let text = model.product.description?.nilIfBlank {
                         MarkdownBlocksView(markdown: text, scale: .document)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    ProductGallery(urls: model.product.galleryURLs)
+                    ProductIncludes(product: model.product, seller: model.seller)
+                    ProductGallery(urls: model.product.openableGalleryURLs)
                 }
                 .padding(SessionsSpacing.lg)
             }
@@ -636,6 +972,8 @@ struct ProductCheckoutPage: View {
     @Bindable var model: ProductPurchaseModel
     /// Pay, for a viewer who has to sign in first.
     let requestSignIn: () -> Void
+    /// Back to the product's sheet beneath, from the summary card.
+    var onBack: (() -> Void)? = nil
     @Environment(\.brandTheme) private var brand
     @Environment(VerticalsHost.self) private var host
     @State private var showsSummary = false
@@ -645,7 +983,7 @@ struct ProductCheckoutPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
-                ProductCheckoutSummaryCard(product: product, seller: model.seller)
+                ProductCheckoutSummaryCard(product: product, seller: model.seller, onBack: onBack)
                 if model.showsGiftChoice {
                     giftChoice
                 }
@@ -703,7 +1041,7 @@ struct ProductCheckoutPage: View {
         .toolbarBackground(brand.surfaceSecondaryBackground, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         #endif
-        .toolbar { SessionsCloseToolbarItem() }
+        .toolbar { SessionsCloseToolbarItem(isEnabled: model.phase != .submitting) }
     }
 
     /// For me / As a gift: the inline mode chip the session checkout uses
@@ -950,11 +1288,21 @@ struct ProductCheckoutPage: View {
 struct ProductCheckoutSummaryCard: View {
     let product: ProductOffer
     let seller: ProductSeller
+    /// The card as the way back to the product's sheet beneath: a trailing
+    /// chevron, and a tap closes the checkout onto it, as a class's booking
+    /// step goes back to its session. Nil draws only the card.
+    var onBack: (() -> Void)? = nil
     @Environment(\.brandTheme) private var brand
     @Environment(VerticalsHost.self) private var host
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    var body: some View {
-        HStack(spacing: SessionsSpacing.md) {
+    @ViewBuilder private var content: some View {
+        // The card beside its name; at accessibility text sizes, above it,
+        // so the name keeps the card's whole width.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SessionsSpacing.sm))
+            : AnyLayout(HStackLayout(spacing: SessionsSpacing.md))
+        layout {
             if product.kind == .physical {
                 AsyncImage(url: host.absolute(product.imageURL)) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() } else { brand.placeholderFill }
@@ -972,14 +1320,38 @@ struct ProductCheckoutSummaryCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(product.name)
                     .font(SessionsTypography.rowTitleStrong)
-                Text(FactLine.join([product.kind.cardLabel, seller.name], keepingPartsWhole: false))
-                    .font(SessionsTypography.caption)
-                    .foregroundStyle(Color.sessionsSubduedText)
+                ProductSellerLine(
+                    text: FactLine.join([product.kind.cardLabel, seller.name], keepingPartsWhole: false),
+                    seller: seller,
+                    font: SessionsTypography.caption
+                )
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .sessionsCardSurface(padding: SessionsSpacing.md, cornerRadius: \.md)
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    var body: some View {
+        if let onBack {
+            Button(action: onBack) {
+                HStack(spacing: SessionsSpacing.md) {
+                    content
+                    Image(systemName: "chevron.right")
+                        .font(SessionsTypography.caption.weight(.semibold))
+                        .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                        .accessibilityHidden(true)
+                }
+                .sessionsCardSurface(padding: SessionsSpacing.md, cornerRadius: \.md)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(L10n.string("session.summaryBack"))
+        } else {
+            content
+                .sessionsCardSurface(padding: SessionsSpacing.md, cornerRadius: \.md)
+                .accessibilityElement(children: .combine)
+        }
     }
 }
 

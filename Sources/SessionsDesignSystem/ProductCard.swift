@@ -647,32 +647,49 @@ public extension ProductCardFace where StubHead == EmptyView {
 }
 
 /// The card set on a stage softly lit in the business's accent, as a
-/// product sheet opens on it: a glow behind it, a faint dot grain, and a
-/// floor shadow it sits over. The card rises into place.
+/// product sheet opens on it: a glow behind it and a floor shadow it sits
+/// over. The card rises into place.
+///
+/// `edgeToEdge` is the product sheet's hero, the session page's photo
+/// band: the stage runs to the sheet's edges and up under its bar, square
+/// and unframed, stretching on a pull and the card drifting as the sheet
+/// scrolls away. `topInset` is the room the bar's buttons take above the
+/// card. Inset, it is a rounded panel (a purchase's own page).
 public struct ProductCardStage<Card: View>: View {
     let card: Card
+    let edgeToEdge: Bool
+    let topInset: CGFloat
     @Environment(\.brandTheme) private var brand
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var risen = false
 
-    public init(@ViewBuilder card: () -> Card) {
+    public init(edgeToEdge: Bool = false, topInset: CGFloat = 0, @ViewBuilder card: () -> Card) {
         self.card = card()
+        self.edgeToEdge = edgeToEdge
+        self.topInset = topInset
     }
+
+    /// At accessibility text sizes the sheet's words need the screen: the
+    /// hero's card draws smaller on a shallower stage, so the price is still
+    /// on the first screen. (The card's own lettering is the card's.)
+    private var compact: Bool { edgeToEdge && typeSize.isAccessibilitySize }
 
     public var body: some View {
         let accent = brand.accentColor
-        let shape = RoundedRectangle(cornerRadius: brand.radii.lg, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: edgeToEdge ? 0 : brand.radii.lg, style: .continuous)
         card
-            .frame(maxWidth: 352)
+            .frame(maxWidth: compact ? 220 : 352)
             .shadow(color: .black.opacity(0.32), radius: 16, y: 14)
             .shadow(color: accent.mix(with: .black, by: 0.45).opacity(0.5), radius: 24, y: 22)
             .rotation3DEffect(.degrees(risen || reduceMotion ? 0 : 14), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
             .offset(y: risen || reduceMotion ? 0 : 14)
             .scaleEffect(risen || reduceMotion ? 1 : 0.96)
             .opacity(risen || reduceMotion ? 1 : 0)
+            .coverParallax(edgeToEdge && !reduceMotion)
             .padding(.horizontal, SessionsSpacing.xl + SessionsSpacing.md)
-            .padding(.top, SessionsSpacing.xl + SessionsSpacing.xs)
-            .padding(.bottom, SessionsSpacing.xl + SessionsSpacing.md)
+            .padding(.top, (compact ? SessionsSpacing.sm : SessionsSpacing.xl + SessionsSpacing.xs) + topInset)
+            .padding(.bottom, compact ? SessionsSpacing.xl : SessionsSpacing.xl + SessionsSpacing.md)
             .frame(maxWidth: .infinity)
             .background {
                 ZStack {
@@ -694,12 +711,50 @@ public struct ProductCardStage<Card: View>: View {
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, SessionsSpacing.lg)
                 }
-                .clipShape(shape)
+                // Edge to edge, the stage's foot eases into the sheet's own
+                // surface rather than ending on a hard line, as the web's
+                // stage fades into its sheet.
+                .overlay(alignment: .bottom) {
+                    if edgeToEdge {
+                        LinearGradient(
+                            colors: [brand.surfaceSecondaryBackground.opacity(0), brand.surfaceSecondaryBackground],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: SessionsSpacing.xl)
+                    }
+                }
+                // Edge to edge, a pull past the sheet's top grows the stage up
+                // from its foot, so its wash keeps meeting the sheet's edge.
+                .coverStretch(edgeToEdge && !reduceMotion)
+                .clipShape(edgeToEdge ? AnyShape(CoverClipShape()) : AnyShape(shape))
             }
-            .overlay(shape.strokeBorder(accent.opacity(0.14), lineWidth: 1))
+            .overlay {
+                if !edgeToEdge {
+                    shape.strokeBorder(accent.opacity(0.14), lineWidth: 1)
+                }
+            }
+            // Edge to edge, the card drifts with the scroll inside the
+            // stage, never below it: clipped with the stage, it can't smear
+            // under the floating header once the page has scrolled away.
+            .modifier(StageClip(enabled: edgeToEdge))
             .onAppear {
                 withAnimation(.spring(response: 0.62, dampingFraction: 0.82)) { risen = true }
             }
+    }
+}
+
+/// Clips an edge-to-edge stage, card and all, open at the top so a pull can
+/// still stretch it; an inset stage keeps its card's shadow unclipped.
+private struct StageClip: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.clipShape(CoverClipShape())
+        } else {
+            content
+        }
     }
 }
 

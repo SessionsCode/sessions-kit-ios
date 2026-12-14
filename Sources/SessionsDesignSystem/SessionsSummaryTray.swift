@@ -177,53 +177,32 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
         self.accessibilityHint = accessibilityHint
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     public var body: some View {
         Button { isPresented.toggle() } label: {
-            HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.md) {
-                VStack(alignment: .leading, spacing: 2) {
-                    // The chevron rides beside what it opens, the label, not
-                    // the amount.
-                    HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs) {
-                        Text(label)
-                            .font(SessionsTypography.rowTitle)
-                            .foregroundStyle(brand.surfacePrimaryText)
-                        if isEnabled {
-                            Image(systemName: "chevron.up")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.sessionsSubduedText)
-                                .rotationEffect(.degrees(isPresented ? 180 : 0))
-                                .accessibilityHidden(true)
-                                .transition(.opacity)
-                        }
+            // The amount beside what it pays for; at accessibility text
+            // sizes, where the two can't share a line, the amount under it,
+            // kept whole on one line.
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                        labelColumn
+                        amount
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
-                    // One quiet line, however much it carries: a hold's
-                    // countdown leads it, then "3 spots", so a hold never
-                    // makes the bar taller than a detail does.
-                    if detailAccessory != nil || detail != nil {
-                        HStack(alignment: .center, spacing: SessionsSpacing.xs) {
-                            detailAccessory
-                            if detailAccessory != nil, detail != nil {
-                                Text(verbatim: "·")
-                                    .accessibilityHidden(true)
-                            }
-                            if let detail {
-                                Text(detail)
-                                    .lineLimit(detailAccessory == nil ? nil : 1)
-                            }
-                        }
-                        .font(SessionsTypography.caption)
-                        .foregroundStyle(Color.sessionsSubduedText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.md) {
+                        labelColumn
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        amount
+                            // The amount never breaks or truncates; a long label
+                            // wraps beside it instead.
+                            .fixedSize()
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text(value)
-                    .font(SessionsTypography.numberMedium)
-                    .foregroundStyle(brand.surfacePrimaryText)
-                    .contentTransition(.numericText())
-                    .redacted(reason: isValuePending ? .placeholder : [])
-                    // The amount never breaks or truncates; a long label
-                    // wraps beside it instead.
-                    .fixedSize()
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -234,6 +213,53 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
         .modifier(SpokenLabel(text: spokenLabel))
         .accessibilityValue(isEnabled ? Text(isPresented ? L10n.string("summaryTray.expanded") : L10n.string("summaryTray.collapsed")) : Text(""))
         .accessibilityHint(isEnabled ? accessibilityHint.map { Text($0) } ?? Text("") : Text(""))
+    }
+
+    /// What is being bought, its chevron, and the quiet line under it.
+    private var labelColumn: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            // The chevron rides beside what it opens, the label, not
+            // the amount.
+            HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs) {
+                Text(label)
+                    .font(SessionsTypography.rowTitle)
+                    .foregroundStyle(brand.surfacePrimaryText)
+                if isEnabled {
+                    Image(systemName: "chevron.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.sessionsSubduedText)
+                        .rotationEffect(.degrees(isPresented ? 180 : 0))
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+            }
+            // One quiet line, however much it carries: a hold's
+            // countdown leads it, then "3 spots", so a hold never
+            // makes the bar taller than a detail does.
+            if detailAccessory != nil || detail != nil {
+                HStack(alignment: .center, spacing: SessionsSpacing.xs) {
+                    detailAccessory
+                    if detailAccessory != nil, detail != nil {
+                        Text(verbatim: "·")
+                            .accessibilityHidden(true)
+                    }
+                    if let detail {
+                        Text(detail)
+                            .lineLimit(detailAccessory == nil ? nil : 1)
+                    }
+                }
+                .font(SessionsTypography.caption)
+                .foregroundStyle(Color.sessionsSubduedText)
+            }
+        }
+    }
+
+    private var amount: some View {
+        Text(value)
+            .font(SessionsTypography.numberMedium)
+            .foregroundStyle(brand.surfacePrimaryText)
+            .contentTransition(.numericText())
+            .redacted(reason: isValuePending ? .placeholder : [])
     }
 }
 
