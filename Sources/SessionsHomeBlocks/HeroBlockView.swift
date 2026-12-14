@@ -26,6 +26,8 @@ struct HeroBlockView: View {
     var identity: HeroIdentity? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// The business's nav, where the host has one: the profile header's name
     /// opens it, as the bar's pill does once the header has scrolled away.
     @Environment(\.businessNav) private var businessNav
@@ -40,6 +42,18 @@ struct HeroBlockView: View {
     /// The page's opening cover with the business's mark and name: a
     /// profile header, the photo alone on top and the words on the page.
     private var isProfile: Bool { identity != nil }
+
+    /// A header button's least height: a comfortable tap target (44pt, the
+    /// web's 2.75rem), shared with the loading skeleton's placeholders.
+    static let ctaMinHeight: CGFloat = 44
+
+    /// Whether the header's buttons stack in one full-width column: on a
+    /// phone held upright. A phone on its side (compact height) or an iPad
+    /// has the width for a row, as Android's and the web's 600dp / 640px
+    /// breakpoints give one.
+    static func stacksCtas(horizontal: UserInterfaceSizeClass?, vertical: UserInterfaceSizeClass?) -> Bool {
+        horizontal == .compact && vertical != .compact
+    }
 
     /// On a profile header the words sit on the page itself, not the photo.
     private var textIsDark: Bool {
@@ -471,29 +485,45 @@ struct HeroBlockView: View {
         return place
     }
 
-    /// Side by side while they fit; stacked when they don't (long labels,
-    /// accessibility text sizes) rather than truncating each to "Boo…".
+    /// On a phone, one column: each button the content's full width, stacked
+    /// in the operator's order, lined up with the account card under the
+    /// header. Wider, side by side while they fit; stacked when they don't
+    /// (long labels, accessibility text sizes) rather than truncating.
+    @ViewBuilder
     private func ctaRow(_ ctas: [HeroCta]) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: SessionsSpacing.sm) {
-                ctaButtons(ctas)
+        let shown = Array(ctas.prefix(3))
+        if Self.stacksCtas(horizontal: horizontalSizeClass, vertical: verticalSizeClass) {
+            VStack(spacing: SessionsSpacing.sm) {
+                ctaButtons(shown, fill: true)
             }
-            VStack(alignment: horizontalTextAlignment, spacing: SessionsSpacing.sm) {
-                ctaButtons(ctas)
+            .frame(maxWidth: .infinity)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: SessionsSpacing.sm) {
+                    ctaButtons(shown, fill: false)
+                }
+                VStack(alignment: horizontalTextAlignment, spacing: SessionsSpacing.sm) {
+                    ctaButtons(shown, fill: false)
+                }
             }
         }
     }
 
-    private func ctaButtons(_ ctas: [HeroCta]) -> some View {
-        ForEach(ctas.prefix(3)) { cta in
+    private func ctaButtons(_ ctas: [HeroCta], fill: Bool) -> some View {
+        let strong = ctas.strongIndex
+        return ForEach(Array(ctas.enumerated()), id: \.element.id) { index, cta in
             Button {
                 actions.onCta(cta)
             } label: {
+                // No line limit: a long label (or an accessibility text
+                // size) wraps rather than ending in "…".
                 Text(cta.label)
                     .font(SessionsTypography.rowTitleStrong)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: fill ? .infinity : nil)
             }
-            .buttonStyle(HeroCtaButtonStyle(variant: cta.variant, textIsDark: textIsDark))
+            .buttonStyle(HeroCtaButtonStyle(strong: index == strong, textIsDark: textIsDark))
         }
     }
 
@@ -717,38 +747,33 @@ private struct HeroContentScrollFade: ViewModifier {
 /// secondary is a translucent glass chip that stays legible on photo/video.
 private struct HeroCtaButtonStyle: ButtonStyle {
     @Environment(\.brandTheme) private var brand
-    let variant: HeroCta.Variant
+    /// The one filled button: the first the operator marked primary.
+    let strong: Bool
     let textIsDark: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(foreground)
+            .foregroundStyle(strong ? brand.accentOnColor : (textIsDark ? Color.black : Color.white))
             .padding(.vertical, SessionsSpacing.sm + 2)
             .padding(.horizontal, SessionsSpacing.lg)
+            .frame(minHeight: HeroBlockView.ctaMinHeight)
             .background(background)
             .clipShape(brand.radii.roundShape)
             .overlay {
-                if variant == .secondary {
+                if !strong {
                     brand.radii.roundShape.stroke(strokeColor, lineWidth: 1)
                 }
             }
+            .contentShape(brand.radii.roundShape)
             .opacity(configuration.isPressed ? 0.82 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 
-    private var foreground: Color {
-        switch variant {
-        case .primary: return brand.accentOnColor
-        default: return textIsDark ? .black : .white
-        }
-    }
-
     @ViewBuilder
     private var background: some View {
-        switch variant {
-        case .primary:
+        if strong {
             brand.radii.roundShape.fill(brand.accentColor)
-        default:
+        } else {
             brand.radii.roundShape.fill(.ultraThinMaterial)
         }
     }
@@ -831,3 +856,11 @@ private final class LoopingPlayerUIView: UIView {
     }
 }
 #endif
+
+extension Array where Element == HeroCta {
+    /// Which call to action draws filled: the first the operator marked
+    /// primary, and only that one. Two or three filled buttons compete with
+    /// each other and with the account card under them, so a later
+    /// "primary" draws as a secondary. The web's `heroCtaStrongIndex`.
+    var strongIndex: Int? { firstIndex { $0.variant == .primary } }
+}

@@ -16,6 +16,8 @@ import SessionsVerticals
 public struct HomePageSkeleton: View {
     @Environment(\.brandTheme) private var brand
     @Environment(\.sessionsAssetOrigin) private var assetOrigin
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     private let preview: BusinessPagePreview?
     private let barInset: CGFloat
     private let assetBaseURL: URL?
@@ -102,12 +104,20 @@ public struct HomePageSkeleton: View {
                         .foregroundStyle(.secondary)
                 }
                 if !preview.ctas.isEmpty {
-                    HStack(spacing: SessionsSpacing.sm) {
+                    // The loaded header's geometry: one full-width column on
+                    // a phone, a row wider.
+                    let stacks = HeroBlockView.stacksCtas(horizontal: horizontalSizeClass, vertical: verticalSizeClass)
+                    let layout = stacks
+                        ? AnyLayout(VStackLayout(spacing: SessionsSpacing.sm))
+                        : AnyLayout(HStackLayout(spacing: SessionsSpacing.sm))
+                    layout {
                         ForEach(Array(preview.ctas.prefix(3).enumerated()), id: \.offset) { _, cta in
-                            ctaPlaceholder(cta.label, primary: cta.primary)
+                            ctaPlaceholder(cta.label, primary: cta.primary, fill: stacks)
                         }
                     }
                     .padding(.top, SessionsSpacing.xs)
+                    // Inert placeholders: read once, when the real buttons land.
+                    .accessibilityHidden(true)
                 }
             } else {
                 SkeletonText(characters: 34, font: SessionsTypography.rowSubtitle, lines: 2)
@@ -143,13 +153,16 @@ public struct HomePageSkeleton: View {
     }
 
     /// A call to action as it will draw, dimmed until the page can act on it.
-    private func ctaPlaceholder(_ label: String, primary: Bool) -> some View {
+    private func ctaPlaceholder(_ label: String, primary: Bool, fill: Bool) -> some View {
         Text(label)
             .font(SessionsTypography.rowTitleStrong)
-            .lineLimit(1)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: fill ? .infinity : nil)
             .foregroundStyle(primary ? brand.accentOnColor : Color.primary)
             .padding(.vertical, SessionsSpacing.sm + 2)
             .padding(.horizontal, SessionsSpacing.lg)
+            .frame(minHeight: HeroBlockView.ctaMinHeight)
             .background(brand.radii.roundShape.fill(primary ? AnyShapeStyle(brand.accentColor) : AnyShapeStyle(.ultraThinMaterial)))
             .overlay {
                 if !primary {
@@ -191,7 +204,11 @@ public extension BusinessPagePreview {
             cover: image.map { .init(url: $0.url, thumbhash: $0.thumbhash) },
             tagline: tagline,
             subheadline: subheadline,
-            ctas: (hero?.ctas ?? []).prefix(3).map { .init(label: $0.label, primary: $0.variant == .primary) },
+            ctas: {
+                let shown = Array((hero?.ctas ?? []).prefix(3))
+                let strong = shown.strongIndex
+                return shown.enumerated().map { .init(label: $1.label, primary: $0 == strong) }
+            }(),
             knowsText: true
         )
     }
