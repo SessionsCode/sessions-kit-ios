@@ -2839,7 +2839,7 @@ struct BookingOutcomeView: View {
                             detail.locationName.map {
                                 SessionPlace(name: $0, address: detail.locationAddress, latitude: detail.locationLatitude, longitude: detail.locationLongitude)
                             }
-                        }, ringsCheckIn: true, checkInCode: model.bookedGuestCheckIn, turnOnReminders: turnOnReminders, assemblyOrder: guests.isEmpty ? 2 : 3)
+                        }, ringsCheckIn: true, checkInCode: model.bookedGuestCheckIn, tickets: model.bookedTickets, pendingTickets: model.bookedTickets != nil && (detail?.isPerformance == true || detail?.ticketTypes.isEmpty == false) ? model.bookedAdmissions : 0, turnOnReminders: turnOnReminders, assemblyOrder: guests.isEmpty ? 2 : 3)
                     }
                     .sessionsAnimation(value: reminder)
                     if let detail {
@@ -2857,6 +2857,8 @@ struct BookingOutcomeView: View {
         .sheetFitsContent(fitsSheet)
         // The guests' code sheet, opened from the check-in step.
         .bookingManagementSheets(model.bookedGuestCheckIn)
+        // The tickets sheet, opened from a ticket's stub.
+        .bookingManagementSheets(model.bookedTickets)
         // The stub's Spot map: the whole room this sheet already draws.
         .onChange(of: model.bookedGuestCheckIn?.showsSpotMap == true) { _, shows in
             guard shows else { return }

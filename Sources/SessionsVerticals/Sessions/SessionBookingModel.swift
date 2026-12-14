@@ -886,6 +886,10 @@ public final class SessionBookingModel {
     /// The first guest's booking, leading every guest's door code on the
     /// confirmation's check-in step (the others switch in its code sheet).
     public private(set) var bookedGuestCheckIn: BookingManagementModel?
+    /// The booking just made, when it is a ticket order: its tickets are
+    /// the confirmation's door step's stubs (``TicketStubList``), each
+    /// opening its own pass.
+    public private(set) var bookedTickets: BookingManagementModel?
     /// The confirmation's code: the checkout's, else the booking's as loaded.
     public var confirmationCode: String? {
         // A guest's booking is an order of its own: never the viewer's code.
@@ -2920,6 +2924,13 @@ public final class SessionBookingModel {
             } else {
                 bookedGuests = []
                 bookedGuestCheckIn = nil
+            }
+            // A ticket order's tickets are read back for their stubs; a
+            // plain place has none to show.
+            if attendee != .guest, detail.isTicketed, let booking = bookings.first {
+                bookedTickets = BookingManagementModel(host: host, bookingId: booking.id)
+            } else {
+                bookedTickets = nil
             }
             phase = .booked
             landing = true

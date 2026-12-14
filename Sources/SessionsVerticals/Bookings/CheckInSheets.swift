@@ -297,7 +297,8 @@ struct TicketPassesSheet: View {
     }
 
     var body: some View {
-        let tickets = model.booking?.tickets ?? []
+        // In the order the stubs list them: row by row, seat by seat.
+        let tickets = TicketStubList.inSeatOrder(model.booking?.tickets ?? [])
         ScrollView {
             VStack(spacing: SessionsSpacing.md) {
                 TabView(selection: $index) {
@@ -324,6 +325,13 @@ struct TicketPassesSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        // Opened from a ticket's stub: on that ticket.
+        .onAppear {
+            if let id = model.openingTicketId, let offset = tickets.firstIndex(where: { $0.id == id }) {
+                index = offset
+            }
+            model.openingTicketId = nil
+        }
         .brandedSheetSurface(brand)
         .navigationTitle(L10n.string("tickets.carousel"))
         #if os(iOS)

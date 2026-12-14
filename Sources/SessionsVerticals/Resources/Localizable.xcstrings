@@ -9467,6 +9467,35 @@
             "state": "translated",
             "value": "Enregistré"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrada"
+          }
+        }
+      }
+    },
+    "tickets.openTicket %lld %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open ticket %lld of %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le billet %lld sur %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir entrada %lld de %lld"
+          }
         }
       }
     },
@@ -9484,6 +9513,12 @@
             "state": "translated",
             "value": "Entrée pour une personne"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Válida para una persona"
+          }
         }
       }
     },
@@ -9500,6 +9535,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Siège"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asiento"
           }
         }
       }
@@ -9551,6 +9592,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld sur %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de %lld"
           }
         }
       }
@@ -20832,6 +20879,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossible de créer le PDF de vos billets"
+          }
+        }
+      }
+    },
+    "tickets.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Row"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rangée"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fila"
+          }
+        }
+      }
+    },
+    "tickets.showAll %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show all %lld tickets"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir les %lld billets"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver las %lld entradas"
+          }
+        }
+      }
+    },
+    "tickets.ticket": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ticket"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Billet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrada"
           }
         }
       }

@@ -439,6 +439,13 @@ public struct BookingTimelineView: View {
     /// The booking whose check-in code the check-in step carries, as a ticket
     /// stub under its time (``CheckInStub``).
     var checkInCode: BookingManagementModel? = nil
+    /// The booking whose tickets the door step lists as stubs
+    /// (``TicketStubList``): the booked page's own booking, or, on the
+    /// booking sheet's confirmation, the viewer's booking just made — never
+    /// a guest's, whose order is its own.
+    var tickets: BookingManagementModel? = nil
+    /// Tickets just bought and still being read: their stubs' footprint.
+    var pendingTickets = 0
     /// The reminder step's Turn on: the system's prompt, nothing before it.
     var turnOnReminders: (() -> Void)? = nil
     /// The first row's place in a just-booked page's arrival
@@ -458,6 +465,8 @@ public struct BookingTimelineView: View {
         place: SessionPlace?,
         ringsCheckIn: Bool = false,
         checkInCode: BookingManagementModel? = nil,
+        tickets: BookingManagementModel? = nil,
+        pendingTickets: Int = 0,
         turnOnReminders: (() -> Void)? = nil,
         assemblyOrder: Int = 2
     ) {
@@ -465,6 +474,8 @@ public struct BookingTimelineView: View {
         self.place = place
         self.ringsCheckIn = ringsCheckIn
         self.checkInCode = checkInCode
+        self.tickets = tickets
+        self.pendingTickets = pendingTickets
         self.turnOnReminders = turnOnReminders
         self.assemblyOrder = assemblyOrder
     }
@@ -539,6 +550,13 @@ public struct BookingTimelineView: View {
                     // the spot on it; a bare code is the heading's button.
                     if row.kind == .checkIn, let checkInCode, checkInCode.doorAction == .checkIn, checkInCode.booking?.spotLabel != nil {
                         CheckInStub(model: checkInCode)
+                            .padding(.top, SessionsSpacing.md)
+                    }
+                    // A ticket order's tickets, a stub each: what the buyer
+                    // holds up at the door, each opening that ticket.
+                    if row.kind == .checkIn, let tickets,
+                       TicketStubList.shows(tickets) || TicketStubList.holdsPlace(tickets, pending: pendingTickets) {
+                        TicketStubList(model: tickets, pending: pendingTickets)
                             .padding(.top, SessionsSpacing.md)
                     }
                     if row.kind == .checkIn, let place {

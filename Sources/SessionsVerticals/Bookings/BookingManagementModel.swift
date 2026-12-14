@@ -154,6 +154,8 @@ public final class BookingManagementModel {
     }
 
     public private(set) var booking: ManagedBooking?
+    /// A read has come back, with the booking or without it.
+    public private(set) var loadSettled = false
     public var sheet: Sheet?
     /// The places the viewer booked for others on the same session, each
     /// with its own door code: the check-in stub then says "Check-in codes",
@@ -166,6 +168,9 @@ public final class BookingManagementModel {
     /// step (its stub's Spot map, its ⋯): the session page's booked map
     /// presents it.
     public var showsSpotMap = false
+    /// The ticket the tickets sheet opens on, when a ticket stub opened it;
+    /// read once as the sheet appears.
+    var openingTicketId: ID?
     /// The review sheet, over the session's page.
     public var review: ReviewSheetModel?
     public private(set) var attendancePending = false
@@ -193,6 +198,9 @@ public final class BookingManagementModel {
     }
 
     public func load() async {
+        // Settled either way, so a view holding a place for the booking
+        // (the confirmation's ticket stubs) stops waiting on a read that failed.
+        defer { loadSettled = true }
         do {
             let data = try await host.client.run(BookingManagementQuery(variables: .init(booking: bookingId)))
             guard let booking = data.me?.booking else { return }

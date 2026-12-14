@@ -226,7 +226,7 @@ public struct BookingStatusCard: View {
                     .transition(.sessionsCollapse)
             }
             if !shown.isEmpty {
-                BookingTimelineView(rows: shown, place: checkInPlace, ringsCheckIn: true, checkInCode: management)
+                BookingTimelineView(rows: shown, place: checkInPlace, ringsCheckIn: true, checkInCode: management, tickets: management)
                     .transition(.sessionsCollapse)
             }
         }
