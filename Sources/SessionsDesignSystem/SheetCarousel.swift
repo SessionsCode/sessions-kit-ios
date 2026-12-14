@@ -40,6 +40,33 @@ public struct SheetCarouselCard {
 
     /// How far a body scrolls before its card is a page.
     public static let expansionDistance: CGFloat = 140
+
+    /// The side margin each card keeps at rest, where the neighbours peek in.
+    /// Kept small so a card is nearly the screen's width.
+    public static let peek: CGFloat = 10
+    /// Where a card body's words sit from the screen's edge, at rest and
+    /// grown alike (``contentGutter``).
+    public static let pageMargin: CGFloat = 20
+
+    /// The body's own side padding: the page margin less the part of the
+    /// peek the card still keeps. A card at rest pads 10 inside its 10-point
+    /// peek and a page pads 20, so the words sit 20 points from the screen
+    /// edge throughout and the text column never changes width — nothing
+    /// re-wraps as the card grows into a page.
+    public var contentGutter: CGFloat {
+        Self.pageMargin - Self.peek * (1 - expansion)
+    }
+
+    /// The carousel's width: the screen's, which a grown card fills.
+    public var pageWidth: CGFloat = 0
+
+    /// The width a body lays its words out at, the same at rest, mid-grow
+    /// and grown: the page less its two margins, whole points, so the
+    /// card's own width rounding to pixels as it grows can never tip a
+    /// word onto the next line. Nil until the carousel has a width.
+    public var columnWidth: CGFloat? {
+        pageWidth > 0 ? (pageWidth - 2 * Self.pageMargin).rounded(.down) : nil
+    }
 }
 
 public extension EnvironmentValues {
@@ -128,7 +155,10 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
 
     /// Side margin for the centred card — small, so each card is nearly full-width
     /// and only a sliver of the neighbours peeks at the edges.
-    private let peek = SessionsSpacing.lg
+    private let peek = SheetCarouselCard.peek
+    /// Gap between neighbouring cards: with the 10-point peek, a 6-point
+    /// sliver of each neighbour shows.
+    private let cardSpacing = SessionsSpacing.xs
     /// Over-scroll distance past which releasing dismisses the sheet.
     private let dismissThreshold: CGFloat = 90
     /// Gap between the status bar and the cards' top edge.
@@ -167,7 +197,7 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
                 // 2) The paged cards, sliding up from the bottom and running to the
                 // bottom edge (square bottom corners).
                 carousel(
-                    bottomInset: geo.safeAreaInsets.bottom, offscreen: offscreen,
+                    bottomInset: geo.safeAreaInsets.bottom, offscreen: offscreen, pageWidth: geo.size.width,
                     // A phone on its side: the neighbours would stand in the
                     // side safe areas as stray slabs, not a sliver of a peek.
                     peeks: geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing == 0)
@@ -175,8 +205,10 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
                     .ignoresSafeArea(.container, edges: .bottom)
                     .offset(y: appeared ? dragOffset : offscreen)
             }
-            // VoiceOver's two-finger scrub closes it, as the pull does.
+            // VoiceOver's two-finger scrub closes it, as the pull does, and
+            // it stays inside the cards: the app behind is out of reach.
             .accessibilityAction(.escape) { dismiss(offscreen: offscreen) }
+            .accessibilityAddTraits(.isModal)
             .onAppear { topSafeArea = geo.safeAreaInsets.top }
             .onChange(of: geo.safeAreaInsets.top) { _, top in topSafeArea = top }
         }
@@ -192,16 +224,16 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
 
     // MARK: Layers
 
-    private func carousel(bottomInset: CGFloat, offscreen: CGFloat, peeks: Bool) -> some View {
+    private func carousel(bottomInset: CGFloat, offscreen: CGFloat, pageWidth: CGFloat, peeks: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                LazyHStack(spacing: SessionsSpacing.sm) {
+                LazyHStack(spacing: cardSpacing) {
                     ForEach(items) { item in
-                        cardChrome(item, bottomInset: bottomInset, offscreen: offscreen)
+                        cardChrome(item, bottomInset: bottomInset, offscreen: offscreen, pageWidth: pageWidth)
                             // One card per page; with `contentMargins(peek)` this makes
                             // each card the viewport width minus the peek margins
                             // (almost full-width, small neighbour peek).
-                            .containerRelativeFrame(.horizontal, count: 1, span: 1, spacing: SessionsSpacing.sm)
+                            .containerRelativeFrame(.horizontal, count: 1, span: 1, spacing: cardSpacing)
                             .frame(maxHeight: .infinity)
                             // Off-centre neighbours drop down and fade, animating into
                             // place as they centre. No scale — that pulls their edges
@@ -239,7 +271,7 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
         selection.flatMap { expansion[$0] } ?? 0
     }
 
-    private func cardChrome(_ item: Item, bottomInset: CGFloat, offscreen: CGFloat) -> some View {
+    private func cardChrome(_ item: Item, bottomInset: CGFloat, offscreen: CGFloat, pageWidth: CGFloat) -> some View {
         let header = header(item)
         let grown = expansion[item.id] ?? 0
         // A grabber-only header floats over the body, so a body that opens on
@@ -277,7 +309,8 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
                     guard abs(next - (expansion[item.id] ?? 0)) > 0.002 || (next != expansion[item.id] && (next == 0 || next == 1)) else { return }
                     expansion[item.id] = next
                 },
-                dismiss: { dismiss(offscreen: offscreen) }
+                dismiss: { dismiss(offscreen: offscreen) },
+                pageWidth: pageWidth
             ))
             if !header.showsTitle {
                 cardHeader(header, offscreen: offscreen)
@@ -287,11 +320,11 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
         }
         .background(brand.surfaceSecondaryBackground)
         // Top corners only — the bottom runs off the screen edge so there's no
-        // visible rounded bottom border. They stay rounded as the card grows:
-        // grown, they sit inside the screen's own rounded corners, so the
-        // card never turns into a square-cornered slab partway.
-        .clipShape(topRoundedShape)
-        .overlay { topRoundedShape.stroke(brand.surfacePrimaryBorder.opacity(0.6 * (1 - grown)), lineWidth: 0.5) }
+        // visible rounded bottom border. They square off as the card grows:
+        // a grown card's photo runs to the screen's own rounded corners, with
+        // no wedge of the backdrop left in either top corner.
+        .clipShape(topRoundedShape(grown))
+        .overlay { topRoundedShape(grown).stroke(brand.surfacePrimaryBorder.opacity(0.6 * (1 - grown)), lineWidth: 0.5) }
         .shadow(color: .black.opacity(0.18 * (1 - grown)), radius: 12, y: 4)
         // Grown, it covers the peek margins and runs up under the status bar.
         .padding(.horizontal, -peek * grown)
@@ -369,10 +402,10 @@ public struct SheetCarousel<Item: Identifiable & Hashable, Card: View>: View whe
         ))
     }
 
-    private var topRoundedShape: UnevenRoundedRectangle {
+    private func topRoundedShape(_ grown: CGFloat) -> UnevenRoundedRectangle {
         UnevenRoundedRectangle(
-            topLeadingRadius: brand.radii.sheet,
-            topTrailingRadius: brand.radii.sheet,
+            topLeadingRadius: brand.radii.sheet * (1 - grown),
+            topTrailingRadius: brand.radii.sheet * (1 - grown),
             style: .continuous
         )
     }

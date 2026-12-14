@@ -13,6 +13,10 @@ import SessionsLiveSurfaces
 enum SessionDetailsSheetParts {
     static func parts(_ content: SessionDetailContent) -> [String] {
         var parts: [String] = []
+        // The web's See more names the business's apps first: "Music".
+        if content.playlist != nil {
+            parts.append(L10n.string("sessionDetail.seeMoreParts.music"))
+        }
         if let lineup = content.lineup, !lineup.sets.isEmpty {
             parts.append(L10n.string("sessionDetail.seeMoreParts.lineup"))
         }
@@ -20,81 +24,146 @@ enum SessionDetailsSheetParts {
         return parts
     }
 
-    /// Whether the sheet holds anything the page doesn't already draw: today
-    /// that is the lineup, which only the sheet carries.
+    /// Whether the sheet holds anything the page doesn't already draw: the
+    /// lineup, the catalog fields and the playlist, which only the sheet
+    /// carries.
     static func hasMore(_ content: SessionDetailContent) -> Bool {
-        (content.lineup.map { !$0.sets.isEmpty } ?? false) || !content.metadata.isEmpty
+        (content.lineup.map { !$0.sets.isEmpty } ?? false) || !content.metadata.isEmpty || content.playlist != nil
     }
 }
 
 /// The class's full details, over the page: what "See more" and "About this
-/// class" open.
+/// class" open. It is the page's card opened up — the same full-bleed photo,
+/// the business's mark, the title with its day and leader, the same floating
+/// header once that heading has scrolled away, in the business's colours —
+/// then everything the page leaves out: the whole description, every detail
+/// row, the catalog fields, the trailer and the lineup.
 struct SessionDetailsSheet: View {
     let content: SessionDetailContent
     let facts: [SessionFact]
+    /// The business the session is at: its mark leads the heading.
+    var business: BookingRowCard.Business? = nil
+    /// The staff chip: the sheet closes and their profile opens.
+    var onOpenStaff: () -> Void = {}
 
     @Environment(VerticalsHost.self) private var host
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
+    /// The heading is on screen; once it has gone, the floating header names
+    /// the session.
+    @State private var headingVisible = true
+    @State private var alertOffer = SessionAlertOffer()
 
     private var coverURL: URL? {
         content.isLeagueFixture ? nil : content.coverImageURL?.resolvingAsset(against: host.webOrigin)
     }
 
+    /// An event's poster, drawn whole; a class's photo, cropped edge to edge.
+    private var showsPoster: Bool { content.eventDateLine != nil }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
-                    if let coverURL {
-                        SessionPhotoCover(
-                            url: coverURL,
-                            thumbHash: content.coverThumbHash,
-                            showsWhole: content.eventDateLine != nil
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                        Text(content.title)
-                            .font(SessionsTypography.heroTitle)
-                            .accessibilityAddTraits(.isHeader)
-                        if let startAt = content.startAt {
-                            Text(content.eventDateLine ?? startAt.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))
-                                .font(SessionsTypography.rowSubtitle)
-                                .foregroundStyle(Color.sessionsSubduedText)
-                        }
-                    }
-                    if let description = content.description, !description.isEmpty {
-                        Text(description)
-                            .font(SessionsTypography.rowSubtitle)
-                            .lineSpacing(3)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if !facts.isEmpty {
-                        SessionFactList(facts: facts)
-                    }
-                    if !content.metadata.isEmpty {
-                        MetadataTiles(tiles: content.metadata)
-                    }
-                    AdmissionAgeFact(content.admissionAge)
-                    if let trailer = content.trailer {
-                        TrailerTile(link: trailer)
-                    }
-                    if let lineup = content.lineup, !lineup.sets.isEmpty {
-                        LineupSection(lineup: lineup, origin: host.webOrigin)
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
+                if let coverURL {
+                    SessionPhotoCover(
+                        url: coverURL,
+                        thumbHash: content.coverThumbHash,
+                        // Crisp as it scrolls, as the card's photo is.
+                        showsWhole: showsPoster
+                    )
+                    .padding(.horizontal, -SessionsSpacing.lg)
                 }
-                .padding(SessionsSpacing.lg)
+                SessionDetailHeading(
+                    content: content,
+                    business: business,
+                    overPhoto: coverURL != nil && !showsPoster,
+                    headingBarBottom: SessionFloatingHeader.height,
+                    onOpenStaff: onOpenStaff,
+                    onVisibilityChange: { headingVisible = $0 }
+                )
+                if let description = content.description, !description.isEmpty {
+                    Text(description)
+                        .font(SessionsTypography.rowSubtitle)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !facts.isEmpty {
+                    SessionFactList(facts: facts)
+                }
+                if !content.metadata.isEmpty {
+                    MetadataTiles(tiles: content.metadata)
+                }
+                // The business's apps' rows, in a group of their own after
+                // the details, as the web's See more draws them.
+                if let playlist = content.playlist {
+                    SessionPlaylistRow(sessionID: content.id, playlist: playlist)
+                }
+                AdmissionAgeFact(content.admissionAge)
+                if let trailer = content.trailer {
+                    TrailerTile(link: trailer)
+                }
+                if let lineup = content.lineup, !lineup.sets.isEmpty {
+                    LineupSection(lineup: lineup, origin: host.webOrigin)
+                }
             }
-            .navigationTitle(L10n.string("sessionDetail.detailsTitle"))
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                SessionsCloseToolbarItem { dismiss() }
-            }
+            .padding(.horizontal, SessionsSpacing.lg)
+            .padding(.bottom, SessionsSpacing.xl)
+            // A photo runs to the sheet's top edge, under the grabber;
+            // without one the heading clears the close button.
+            .padding(.top, coverURL == nil ? SessionFloatingHeader.height + SessionsSpacing.sm : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .scrollEdgeEffectHidden(true, for: .top)
+        .background(brand.surfaceSecondaryBackground)
+        .overlay(alignment: .top) {
+            // Drawn over the page, read first: close before the photo and words.
+            Group {
+            if headingVisible {
+                // At rest, the page's close: the same glass circle the
+                // header keeps, in the same place.
+                // and the ⋯ menu ("Notify me about new sessions") trailing.
+                HStack {
+                    SessionHeaderButton(SessionsCloseButton.label, systemImage: "xmark") { dismiss() }
+                    Spacer(minLength: 0)
+                    SessionMoreMenu(onShare: nil)
+                }
+                    .padding(.horizontal, SessionsSpacing.lg)
+                    .padding(.top, SessionFloatingHeader.rowTop)
+            } else {
+                SessionFloatingHeader(
+                    topInset: 0,
+                    businessName: business?.name,
+                    iconURL: business?.iconURL,
+                    title: content.title,
+                    when: headerWhen,
+                    onShare: nil,
+                    onClose: { dismiss() }
+                )
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
+            }
+            .accessibilitySortPriority(1)
+        }
+        .sessionsAnimation(.smooth(duration: 0.3), value: headingVisible)
+        // Its own alert model: the page's can't present over this sheet.
+        .sessionAvailabilityAlert(sessionId: content.isPreview ? nil : content.id, offer: alertOffer)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .presentationBackground(brand.surfaceSecondaryBackground)
+        .tint(brand.accentTextColor)
+    }
+
+    /// "Thu, Dec 10 · 7:00 PM", on the business's clock: the header's
+    /// second line once the heading has gone.
+    private var headerWhen: String? {
+        guard let start = content.startAt else { return content.eventDateLine }
+        if let line = content.eventDateLine { return line }
+        let zone = content.timeZone ?? .autoupdatingCurrent
+        let day = start.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day())
+        let time = start.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
+        return "\(day) · \(time)"
     }
 }
 
@@ -299,5 +368,63 @@ extension SessionDetailContent {
         content.timeZone = timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
         content.metadata = metadata
         return content
+    }
+
+    /// The same content with the Music app's playlist, for its row in the
+    /// details sheet.
+    public func withPlaylist(_ playlist: Playlist?) -> SessionDetailContent {
+        var content = self
+        content.playlist = playlist
+        return content
+    }
+}
+
+/// The session's playlist, as the web's Music row draws it: the service's
+/// mark, the playlist's name over the service, and out to the service's own
+/// app on a tap. The name is looked up on the service, so it arrives on its
+/// own after the row: a skeleton until then, and "Playlist" when the lookup
+/// finds none or takes too long — the row never waits on it.
+struct SessionPlaylistRow: View {
+    let sessionID: ID
+    let playlist: SessionDetailContent.Playlist
+
+    @Environment(VerticalsHost.self) private var host
+    @Environment(\.openURL) private var openURL
+    @State private var name: String?
+    @State private var settled = false
+
+    /// How long the row waits for the name before it says "Playlist".
+    private static let nameTimeout: Duration = .seconds(6)
+
+    var body: some View {
+        var fact = SessionFact(
+            id: "playlist",
+            systemImage: "music.note",
+            title: Text(name ?? L10n.string(settled ? "sessionDetail.playlist" : "sessionDetail.playlistLoading")),
+            subtitle: playlist.service.name,
+            action: { openURL(playlist.url) },
+            titleIsPlaceholder: !settled
+        )
+        fact.leading = AnyView(MusicServiceMark(service: playlist.service, size: 24))
+        return SessionFactList(facts: [fact])
+            .task(id: playlist) { await loadName() }
+    }
+
+    private func loadName() async {
+        let client = host.client
+        let query = SessionPlaylistNameQuery(variables: .init(id: sessionID))
+        let found: String? = await withTaskGroup(of: String?.self) { group in
+            group.addTask { try? await client.run(query).session?.playlist?.name }
+            group.addTask {
+                try? await Task.sleep(for: Self.nameTimeout)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        guard !Task.isCancelled else { return }
+        name = found.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        settled = true
     }
 }

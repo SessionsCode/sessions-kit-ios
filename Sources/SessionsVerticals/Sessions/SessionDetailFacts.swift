@@ -27,6 +27,9 @@ struct SessionFact: Identifiable {
     var isWorking = false
     /// Holds a row's place while the session loads: its text as a skeleton.
     var isPlaceholder = false
+    /// The title alone as a skeleton, while it is looked up after the row
+    /// (a playlist's name).
+    var titleIsPlaceholder = false
     /// A long press's other ways to act on the row.
     var menu: [MenuItem] = []
     /// Drawn in the leading column in place of the symbol: a person's photo.
@@ -37,6 +40,9 @@ struct SessionFact: Identifiable {
     /// Stands in for the chevron on a row that goes somewhere: a short link
     /// label in the accent ("View receipt").
     var trailingLabel: String? = nil
+    /// Drawn in the secondary text colour, glyph and title alike: a way
+    /// into more (See more) rather than a fact, as the web draws it.
+    var isSubdued = false
 
     struct MenuItem: Identifiable {
         var id: String { title }
@@ -78,6 +84,11 @@ private struct SessionFactHairline: View {
 
 private struct SessionFactRow: View {
     let fact: SessionFact
+
+    /// The row glyphs' point size: 20 at the default text size, the pass's
+    /// tile's height beside them, growing with Dynamic Type up to the
+    /// leading column.
+    @ScaledMetric(relativeTo: .body) private var glyphSize: CGFloat = 20
 
     @Environment(\.brandTheme) private var brand
 
@@ -121,9 +132,14 @@ private struct SessionFactRow: View {
                 if let leading = fact.leading {
                     leading
                 } else {
+                    // Every row's glyph at one size and weight, in a box of
+                    // one height, so a clock, a pin and a banknote line up
+                    // as a set beside the pass's tile.
                     Image(systemName: fact.systemImage)
-                        .font(.body)
-                        .foregroundStyle(.primary)
+                        .font(.system(size: min(glyphSize, sessionDetailLeadingColumn - 6), weight: .regular))
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundStyle(fact.isSubdued ? Color.sessionsSubduedText : .primary)
+                        .frame(height: min(glyphSize, sessionDetailLeadingColumn - 6) + 4)
                 }
             }
             .frame(width: sessionDetailLeadingColumn)
@@ -131,7 +147,11 @@ private struct SessionFactRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 fact.title
                     .font(SessionsTypography.rowTitle)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(fact.isSubdued ? Color.sessionsSubduedText : .primary)
+                    .redacted(reason: fact.titleIsPlaceholder ? .placeholder : [])
+                    // A redacted title is still read aloud: while it loads,
+                    // VoiceOver reads the row by its subtitle alone.
+                    .accessibilityHidden(fact.titleIsPlaceholder)
                 if let subtitle = fact.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(SessionsTypography.rowSubtitle)

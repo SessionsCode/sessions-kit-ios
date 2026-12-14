@@ -35,11 +35,14 @@ struct SessionPlace {
         #endif
         return SessionFact(
             id: "place",
-            systemImage: "mappin",
+            systemImage: "mappin.and.ellipse",
             title: Text(name),
             subtitle: address,
             action: { openInAppleMaps(openURL: openURL) },
-            menu: menu
+            menu: menu,
+            // The web's map pin, a teardrop with its dot, as Android's
+            // Place glyph draws it too — not SF's pushpin.
+            leading: AnyView(SessionMapPinGlyph())
         )
     }
 
@@ -168,5 +171,41 @@ struct CheckInPlaceCard: View {
         // A group, not a button: as one unnamed button around the ⋯ menu,
         // VoiceOver read the card as "Button" with no name.
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The location row's glyph: the web session sheet's `PinIcon` path (a
+/// teardrop around its dot, on a 16-unit grid with a 1.5 stroke), drawn at
+/// the row glyphs' 20 points with the stroke SF Symbols' regular weight
+/// has there, so it sits with the clock and the banknote as one set.
+struct SessionMapPinGlyph: View {
+    /// Grows with Dynamic Type as the other rows' symbols do, up to the
+    /// leading column.
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 20
+
+    var body: some View {
+        let side = min(size, sessionDetailLeadingColumn - 6)
+        SessionMapPinShape()
+            .stroke(style: StrokeStyle(lineWidth: 1.6 * side / 20, lineCap: .round, lineJoin: .round))
+            .foregroundStyle(.primary)
+            .frame(width: side, height: side)
+    }
+}
+
+private struct SessionMapPinShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 16
+        let o = CGPoint(x: rect.midX - 8 * s, y: rect.midY - 8 * s)
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: o.x + x * s, y: o.y + y * s) }
+        var path = Path()
+        // M8 1.5 C5.24 1.5 3 3.74 3 6.5 c0 3.5 5 8 5 8 s5-4.5 5-8 c0-2.76-2.24-5-5-5Z
+        path.move(to: p(8, 1.5))
+        path.addCurve(to: p(3, 6.5), control1: p(5.24, 1.5), control2: p(3, 3.74))
+        path.addCurve(to: p(8, 14.5), control1: p(3, 10), control2: p(8, 14.5))
+        path.addCurve(to: p(13, 6.5), control1: p(8, 14.5), control2: p(13, 10))
+        path.addCurve(to: p(8, 1.5), control1: p(13, 3.74), control2: p(10.76, 1.5))
+        path.closeSubpath()
+        path.addEllipse(in: CGRect(x: o.x + (8 - 1.75) * s, y: o.y + (6.5 - 1.75) * s, width: 3.5 * s, height: 3.5 * s))
+        return path
     }
 }

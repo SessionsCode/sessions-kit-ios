@@ -953,3 +953,34 @@ struct JoinBookingWaitlistMutation: GraphQLOperation {
 
     let variables: Variables
 }
+
+/// A session playlist's name, looked up on its streaming service: read on its
+/// own, after the page, so a slow or failed lookup never holds the session
+/// (the details sheet's playlist row says "Playlist" without it).
+struct SessionPlaylistNameQuery: GraphQLOperation {
+    static let operationName = "SessionPlaylistName"
+    static let document = """
+    query SessionPlaylistName($id: ID!) {
+      session(id: $id) {
+        id
+        playlist { name }
+      }
+    }
+    """
+
+    struct Variables: Encodable, Sendable {
+        let id: ID
+    }
+
+    struct Data: Decodable, Sendable {
+        struct Session: Decodable, Sendable {
+            struct Playlist: Decodable, Sendable {
+                let name: String?
+            }
+            let playlist: Playlist?
+        }
+        let session: Session?
+    }
+
+    let variables: Variables
+}

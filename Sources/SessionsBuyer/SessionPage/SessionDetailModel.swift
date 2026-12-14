@@ -79,6 +79,8 @@ final class SessionDetailModel {
         var lineup: Lineup? = nil
         /// The `sessions.trailer` link, as a tile.
         var trailer: VideoLink? = nil
+        /// The Music app's playlist, a row in See more.
+        var playlist: SessionDetailContent.Playlist? = nil
         let waitlistEnabled: Bool
         let calendarURL: URL?
         let googleCalendarURL: URL?
@@ -337,6 +339,7 @@ final class SessionDetailModel {
             availability: session.availability,
             lineup: session.lineup,
             trailer: VideoLink.trailer(in: (session.metadata ?? []).map { (name: $0.name, values: $0.values) }),
+            playlist: session.playlist.flatMap { SessionDetailContent.Playlist(service: $0.service, url: $0.url) },
             waitlistEnabled: session.registration.waitlist.enabled,
             calendarURL: session.calendar?.url.flatMap(URL.init(string:)),
             googleCalendarURL: session.calendar?.googleUrl.flatMap(URL.init(string:)),

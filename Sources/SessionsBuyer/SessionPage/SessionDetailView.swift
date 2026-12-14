@@ -71,6 +71,8 @@ public struct SessionDetailView: View {
     @State private var barLeaving = false
     /// The body's title heading is on screen, so the bar leaves the title out.
     @State private var headingVisible = true
+    /// "Notify me about new sessions" for the page's ⋯ menus.
+    @State private var alertOffer = SessionAlertOffer()
     @Environment(VerticalsHost.self) private var host
     @Environment(BuyerRouter.self) private var router
     @Environment(CarouselPresenter.self) private var carousel
@@ -102,6 +104,14 @@ public struct SessionDetailView: View {
     /// it, rather than a generic skeleton giving way to a different layout.
     private var openingPreview: SessionDetailPreview {
         preview ?? SessionDetailPreview(id: sessionId, title: title, startAt: nil, endAt: nil, knowsDetails: false)
+    }
+
+    /// The page's side margin. In a carousel card it tracks the card's
+    /// growth (``SheetCarouselCard/contentGutter``), so the words hold
+    /// still on screen and never re-wrap as the card grows into a page.
+    private var gutter: CGFloat {
+        guard !showsNavigationTitle, let card else { return SessionsSpacing.lg }
+        return card.contentGutter
     }
 
     /// "Thu, Dec 10 · 7:00 PM", on the business's clock: what the heading
@@ -184,6 +194,15 @@ public struct SessionDetailView: View {
         // behind in the bar while the page goes.
         .onPageLeaving { barLeaving = $0 }
         .toolbar {
+            // The ⋯ menu ("Notify me about new sessions", then Share) when it
+            // holds more than Share, as on the web and Android. Left out
+            // while empty: an empty item takes Share out of the bar with it.
+            if showsNavigationTitle, !barLeaving, alertOffer.isOffered {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SessionMoreMenu(onShare: sharePayload == nil ? nil : { sharing = true }, inToolbar: true)
+                        .sessionAlertOffer(alertOffer)
+                }
+            }
             if showsNavigationTitle, sharePayload != nil, !barLeaving {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { sharing = true } label: {
@@ -197,8 +216,9 @@ public struct SessionDetailView: View {
         // second line, Share — the pushed page's bar, in a card.
         .overlay(alignment: .top) {
             if let card, !showsNavigationTitle, !(pageDrawsHeading && headingVisible) {
-                CardFloatingHeader(
+                SessionFloatingHeader(
                     topInset: card.topSafeArea * card.expansion,
+                    gutter: gutter,
                     businessName: chrome.chrome?.name,
                     iconURL: chrome.chrome?.iconURL,
                     title: navigationTitle,
@@ -214,13 +234,22 @@ public struct SessionDetailView: View {
             // In a card, whose card has no bar: Share at the card's top
             // corner, the same glass circle in the same place as the
             // header's Share that takes over once the heading has gone.
-            if !showsNavigationTitle, sharePayload != nil, card == nil || (pageDrawsHeading && headingVisible) {
-                CardHeaderButton(LinkShareSheet.actionLabel, systemImage: "square.and.arrow.up") { sharing = true }
-                    .padding(.trailing, SessionsSpacing.lg)
-                    // Clear of the status bar once the card has grown over it.
-                    .padding(.top, (card.map { $0.topSafeArea * $0.expansion } ?? 0) + SessionsSpacing.md)
+            if !showsNavigationTitle, card == nil || (pageDrawsHeading && headingVisible) {
+                HStack(spacing: SessionsSpacing.sm) {
+                    SessionMoreMenu(onShare: sharePayload == nil ? nil : { sharing = true })
+                    if sharePayload != nil {
+                        SessionHeaderButton(LinkShareSheet.actionLabel, systemImage: "square.and.arrow.up") { sharing = true }
+                    }
+                }
+                    .padding(.trailing, gutter)
+                    // Clear of the status bar once the card has grown over
+                    // it, on the floating header's row.
+                    .padding(.top, (card.map { $0.topSafeArea * $0.expansion } ?? 0) + SessionFloatingHeader.rowTop)
             }
         }
+        // "Notify me about new sessions" for the ⋯ menus above: one model
+        // for the page, offered once it knows the viewer holds no place.
+        .sessionAvailabilityAlert(sessionId: alertSessionId, offer: alertOffer)
         // The Share sheet mounts when it opens; its card's pictures are
         // fetched and decoded now, so it opens whole.
         .onChange(of: sharePayload?.preview.card, initial: true) { _, card in
@@ -396,6 +425,13 @@ public struct SessionDetailView: View {
     }
 
     /// The held or queued booking the card shows, once the session has loaded.
+    /// The session the ⋯ menu offers an alert on: once loaded, with no
+    /// place held (the alert's own read checks the waitlist too).
+    private var alertSessionId: ID? {
+        guard case .loaded = model?.status, activeBookingId == nil else { return nil }
+        return sessionId
+    }
+
     private var activeBookingId: ID? {
         guard case .loaded(let payload) = model?.status,
               let booking = payload.myBooking, booking.status != .cancelled else { return nil }
@@ -486,6 +522,7 @@ public struct SessionDetailView: View {
         // A session with a photo opens on it, edge to edge: up under the bar
         // and the status bar when pushed, under the card's grabber in the carousel.
         let leadsWithCover = SessionDetailBody.leadsWithCover(shown.content)
+        let column = showsNavigationTitle ? nil : card?.columnWidth
         return GeometryReader { geometry in
           ScrollView {
           ZStack(alignment: .top) {
@@ -512,9 +549,11 @@ public struct SessionDetailView: View {
                 onHeadingVisibilityChange: { headingVisible = $0 },
                 coverTopInset: leadsWithCover && showsNavigationTitle ? geometry.safeAreaInsets.top : 0,
                 coverStretches: showsNavigationTitle,
+                coverDrifts: showsNavigationTitle,
                 // In a card, the heading hands over to the card's floating
                 // header where that header's foot is.
-                headingBarBottom: showsNavigationTitle ? nil : card.map { $0.topSafeArea * $0.expansion + CardFloatingHeader.height },
+                headingBarBottom: showsNavigationTitle ? nil : card.map { $0.topSafeArea * $0.expansion + SessionFloatingHeader.height },
+                gutter: column.map { max(0, (geometry.size.width - $0) / 2) } ?? gutter,
                 isWorking: model?.isWorking ?? false,
                 actionError: model?.actionError,
                 management: management,
@@ -573,12 +612,16 @@ public struct SessionDetailView: View {
                     BookingRowCard.Business(name: $0.name, iconURL: $0.iconURL)
                 }
             )
-            .padding(.horizontal, SessionsSpacing.lg)
+            // In a card, one fixed column at every stage of its growth
+            // (``SheetCarouselCard/columnWidth``), centred in the card;
+            // elsewhere the page's margins.
+            .frame(width: column)
+            .padding(.horizontal, column == nil ? gutter : 0)
             .padding(.bottom, SessionsSpacing.lg)
             // A photo runs to the top edge; without one, carousel mode clears
             // the card's floating grabber and standalone clears the nav bar.
             .padding(.top, leadsWithCover ? 0 : showsNavigationTitle ? SessionsSpacing.md : SessionsSpacing.xl)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: column == nil ? .leading : .top)
           }
           // Room for the heading to reach the bar on a short page, so the
           // bar (or a card's floating header) always takes the title over
@@ -665,6 +708,7 @@ public struct SessionDetailView: View {
             coverThumbHash: summary.coverThumbHash
         )
         .withBusinessClock(summary.timeZoneIdentifier, metadata: summary.metadata)
+        .withPlaylist(summary.playlist)
     }
 
     private func detailBooking(_ payload: SessionDetailModel.Payload) -> SessionDetailBooking? {
@@ -895,113 +939,6 @@ private struct SessionBusinessPill: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-/// A session page's header in a carousel card, once its heading has scrolled
-/// away: what the pushed page's bar holds — the business's pill naming the
-/// session, and Share — with the card's close button leading, since a card
-/// scrolled down can no longer be pulled away. Over a wash of the page's
-/// surface, as the business home's bar.
-private struct CardFloatingHeader: View {
-    /// The header's height under the status bar: a bar's.
-    static let height: CGFloat = 60
-    /// The pill's height (``BusinessBrandTitle``'s minimum), centred on the
-    /// buttons' row so the buttons sit where the card's own Share sat.
-    static let pillHeight: CGFloat = 44
-
-    /// The status bar's height once the card has grown over it.
-    let topInset: CGFloat
-    let businessName: String?
-    let iconURL: URL?
-    let title: String
-    let when: String?
-    let onShare: (() -> Void)?
-    let onClose: () -> Void
-
-    @Environment(\.brandTheme) private var brand
-    @State private var width: CGFloat = 0
-
-    /// Room for the pill: the row less the two buttons, their gaps and margins.
-    private var pillCap: CGFloat {
-        max(120, width - 2 * (CardHeaderButton.size + SessionsSpacing.sm) - 2 * SessionsSpacing.lg)
-    }
-
-    var body: some View {
-        HStack(spacing: SessionsSpacing.sm) {
-            CardHeaderButton(SessionsCloseButton.label, systemImage: "xmark", action: onClose)
-            if let businessName, !title.isEmpty {
-                // The session in small, in the business's mark: its title,
-                // and its day and time under it.
-                BusinessBrandTitle(name: title, iconURL: iconURL, maxWidth: pillCap, subtitle: when)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel([businessName, title, when].compactMap { $0 }.joined(separator: ", "))
-            } else {
-                Text(title)
-                    .font(SessionsTypography.rowTitleStrong)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            Spacer(minLength: 0)
-            if let onShare {
-                CardHeaderButton(LinkShareSheet.actionLabel, systemImage: "square.and.arrow.up", action: onShare)
-            }
-        }
-        .padding(.horizontal, SessionsSpacing.lg)
-        .padding(.top, topInset + SessionsSpacing.md - (Self.pillHeight - CardHeaderButton.size) / 2)
-        // Under the status bar once the card has grown over it.
-        .frame(height: topInset + Self.height, alignment: .top)
-        .frame(maxWidth: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background {
-            // The page's surface behind the clock and the buttons, easing
-            // out just below them, so nothing scrolls legibly under the header.
-            brand.surfaceSecondaryBackground
-                .overlay(alignment: .bottom) {
-                    LinearGradient(
-                        colors: [brand.surfaceSecondaryBackground, brand.surfaceSecondaryBackground.opacity(0)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 24)
-                    .offset(y: 24)
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// A round glass button at a card's top: Share at rest, then close and
-/// Share in its floating header — one size and one place, so nothing jumps
-/// or grows as the header takes over. Drawn at a compact 36 pt, touched at
-/// a full 44 pt.
-private struct CardHeaderButton: View {
-    static let size: CGFloat = 36
-
-    let label: String
-    let systemImage: String
-    let action: () -> Void
-
-    @Environment(\.brandTheme) private var brand
-
-    init(_ label: String, systemImage: String, action: @escaping () -> Void) {
-        self.label = label
-        self.systemImage = systemImage
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(brand.surfacePrimaryText)
-                .frame(width: Self.size, height: Self.size)
-                .glassEffect(.regular.tint(brand.surfacePrimaryBackground.opacity(0.55)).interactive(), in: Circle())
-                .contentShape(Circle().inset(by: -4))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }
 

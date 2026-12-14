@@ -414,36 +414,54 @@ final class AvailabilityAlertModel {
     }
 }
 
-/// The session's "Notify me about new sessions" button, when the session can't
-/// be booked. Signed out, it signs the viewer in first so the alert knows where
-/// to reach them.
-public struct AvailabilityAlertPrompt: View {
-    let sessionId: ID
+/// A session page's "Notify me about new sessions", offered from its ⋯
+/// menu (`SessionMoreMenu`): one model per page, loaded once, whichever of
+/// the page's headers (at rest, floating, the pushed page's bar) draws the
+/// menu. Set by `.sessionAvailabilityAlert(sessionId:)` on the page.
+@MainActor
+@Observable
+public final class SessionAlertOffer {
+    fileprivate var model: AvailabilityAlertModel?
+    fileprivate var sessionId: ID?
+    fileprivate var editing = false
+
+    public init() {}
+
+    /// The menu offers it: a session the viewer holds no place on that can't
+    /// be booked, as the body's button did.
+    public var isOffered: Bool { model?.eligible == true }
+    var label: String { model?.triggerLabel ?? "" }
+    var isSet: Bool { model?.existing != nil }
+
+    /// Signed out, sign in first so the alert knows where to reach them.
+    func open(host: VerticalsHost) {
+        guard let model else { return }
+        host.whenSignedIn(for: .availabilityAlert) {
+            Task {
+                if model.availableChannels.isEmpty { await model.loadViewer() }
+                self.editing = true
+            }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var sessionAlertOffer: SessionAlertOffer? = nil
+}
+
+private struct SessionAvailabilityAlertModifier: ViewModifier {
+    let sessionId: ID?
+    let offer: SessionAlertOffer
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
-    @State private var model: AvailabilityAlertModel?
-    @State private var editing = false
 
-    public init(sessionId: ID) {
-        self.sessionId = sessionId
-    }
-
-    public var body: some View {
-        Group {
-            if let model, model.eligible {
-                Button {
-                    host.whenSignedIn(for: .availabilityAlert) {
-                        Task {
-                            if model.availableChannels.isEmpty { await model.loadViewer() }
-                            editing = true
-                        }
-                    }
-                } label: {
-                    Label(model.triggerLabel, systemImage: model.existing == nil ? "bell" : "bell.fill")
-                }
-                .buttonStyle(.sessions(.secondary))
-                .sheet(isPresented: $editing) {
+    func body(content: Content) -> some View {
+        @Bindable var offer = offer
+        content
+            .environment(\.sessionAlertOffer, offer)
+            .sheet(isPresented: $offer.editing) {
+                if let model = offer.model {
                     NavigationStack {
                         AvailabilityAlertSheet(model: model)
                     }
@@ -451,12 +469,34 @@ public struct AvailabilityAlertPrompt: View {
                     .brandedSheet(brand)
                 }
             }
-        }
-        .task(id: "\(sessionId.rawValue)-\(host.isSignedIn)") {
-            let model = self.model ?? AvailabilityAlertModel(host: host, sessionId: sessionId)
-            self.model = model
-            await model.load()
-        }
+            .task(id: "\(sessionId?.rawValue ?? "")-\(host.isSignedIn)") {
+                guard let sessionId else {
+                    offer.model = nil
+                    offer.sessionId = nil
+                    return
+                }
+                let model = offer.sessionId == sessionId ? offer.model ?? AvailabilityAlertModel(host: host, sessionId: sessionId)
+                    : AvailabilityAlertModel(host: host, sessionId: sessionId)
+                offer.model = model
+                offer.sessionId = sessionId
+                await model.load()
+            }
+    }
+}
+
+extension View {
+    /// Offers "Notify me about new sessions" in the page's ⋯ menu for this
+    /// session; nil (a place held, still loading) offers nothing. The page
+    /// owns `offer`: a toolbar item doesn't see what this sets in the
+    /// environment, so the page hands it to its bar's menu itself.
+    public func sessionAvailabilityAlert(sessionId: ID?, offer: SessionAlertOffer) -> some View {
+        modifier(SessionAvailabilityAlertModifier(sessionId: sessionId, offer: offer))
+    }
+
+    /// The page's alert offer, for a ⋯ menu drawn where the environment
+    /// doesn't reach (a toolbar item).
+    public func sessionAlertOffer(_ offer: SessionAlertOffer) -> some View {
+        environment(\.sessionAlertOffer, offer)
     }
 }
 

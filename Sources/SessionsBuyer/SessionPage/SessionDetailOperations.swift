@@ -29,6 +29,9 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
         availability
         # The trailer link rides in here, merged with the activity's.
         metadata { name values }
+        # The Music app's playlist, a row in See more. Its name is looked up
+        # on the service, so the row reads it on its own (`SessionPlaylistName`).
+        playlist { service url }
         # Who performs on this date: its own lineup, else the activity's.
         lineup {
           presentation
@@ -497,10 +500,16 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             let paymentResolution: PaymentResolution?
             let availability: String?
             let metadata: [Lineup.Artist.MetadataEntry]?
+            /// Optional so an older cached answer still decodes.
+            var playlist: Playlist? = nil
             let lineup: Lineup?
             let calendar: Calendar?
             let match: Match?
             let registration: Registration
+            struct Playlist: Decodable, Sendable {
+                let service: String
+                let url: String
+            }
         }
         let session: Session?
     }

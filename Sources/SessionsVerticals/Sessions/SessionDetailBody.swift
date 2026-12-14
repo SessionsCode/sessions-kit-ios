@@ -133,6 +133,29 @@ public struct SessionDetailContent: Sendable, Hashable {
     /// The activity's catalog fields ("Level" → "Intermediate"), drawn as
     /// labelled tiles in the details sheet.
     public var metadata: [MetadataTile] = []
+    /// The music playlist the business attached with the Music app: a row of
+    /// its own in the details sheet, as the web's See more draws it.
+    public var playlist: Playlist? = nil
+
+    /// A session's playlist: the service it is on and its page there. Its
+    /// name is looked up on the service, so the details sheet reads it on
+    /// its own (``SessionPlaylistNameQuery``) rather than holding the page.
+    public struct Playlist: Sendable, Hashable {
+        public let service: MusicService
+        public let url: URL
+
+        public init(service: MusicService, url: URL) {
+            self.service = service
+            self.url = url
+        }
+
+        /// From the API's `Session.playlist`: nil for a service this build
+        /// doesn't know or a link that isn't one.
+        public init?(service: String, url: String) {
+            guard let service = MusicService(rawValue: service), let url = URL(string: url) else { return nil }
+            self.init(service: service, url: url)
+        }
+    }
 
     public struct MetadataTile: Sendable, Hashable, Identifiable {
         public let name: String
@@ -470,10 +493,18 @@ public struct SessionDetailBody: View {
     /// The photo stretches on a pull past the top: a pushed page's. The
     /// carousel's card leaves it still, since its pull dismisses the card.
     let coverStretches: Bool
+    /// The photo drifts, softens and dims as the page scrolls away: a
+    /// pushed page's. A carousel card keeps it crisp, since the card grows
+    /// into a page over that same scroll and its photo is what runs up
+    /// under the status bar.
+    let coverDrifts: Bool
     /// The foot of whatever floats over the page's top (a bar, a card's
     /// floating header), where the heading lifts off and hands the title
     /// over. Zero for none: the heading simply scrolls away.
     let headingBarBottom: CGFloat
+    /// The side padding the container gives the body, which the photo
+    /// bleeds back out through to run edge to edge.
+    let gutter: CGFloat
     let isWorking: Bool
     let actionError: String?
     let management: BookingManagementModel?
@@ -521,9 +552,6 @@ public struct SessionDetailBody: View {
     @State private var showsDetails = false
     /// Who leads it, when more than one does: the staff chip opens them all.
     @State private var showsStaff = false
-    /// The heading has handed the title to the bar: it finishes fading out,
-    /// so the title never reads twice, sharp in the bar and a smear below it.
-    @State private var headingHandedOff = false
 
     /// The booked page's About row says "show" for a performance. The
     /// preview doesn't know the activity yet, so it goes by the business's
@@ -539,7 +567,9 @@ public struct SessionDetailBody: View {
         onHeadingVisibilityChange: ((Bool) -> Void)? = nil,
         coverTopInset: CGFloat = 0,
         coverStretches: Bool = false,
+        coverDrifts: Bool = true,
         headingBarBottom: CGFloat? = nil,
+        gutter: CGFloat = SessionsSpacing.lg,
         isWorking: Bool,
         actionError: String?,
         management: BookingManagementModel?,
@@ -560,7 +590,9 @@ public struct SessionDetailBody: View {
         self.onHeadingVisibilityChange = onHeadingVisibilityChange
         self.coverTopInset = coverTopInset
         self.coverStretches = coverStretches
+        self.coverDrifts = coverDrifts
         self.headingBarBottom = headingBarBottom ?? coverTopInset
+        self.gutter = gutter
         self.isWorking = isWorking
         self.actionError = actionError
         self.management = management
@@ -589,7 +621,7 @@ public struct SessionDetailBody: View {
                     topInset: coverTopInset,
                     showsWhole: true
                 )
-                .padding(.horizontal, -SessionsSpacing.lg)
+                .padding(.horizontal, -gutter)
                 if showsHeading {
                     heading
                 }
@@ -605,9 +637,9 @@ public struct SessionDetailBody: View {
                     thumbHash: content.coverThumbHash,
                     topInset: coverTopInset,
                     stretches: coverStretches && !reduceMotion,
-                    drifts: !reduceMotion
+                    drifts: coverDrifts && !reduceMotion
                 )
-                .padding(.horizontal, -SessionsSpacing.lg)
+                .padding(.horizontal, -gutter)
                 if showsHeading {
                     heading
                 }
@@ -629,10 +661,8 @@ public struct SessionDetailBody: View {
                 )
             }
 
-            // Offered once the page knows the viewer holds no place.
-            if booking == nil, !content.isPreview {
-                AvailabilityAlertPrompt(sessionId: content.id)
-            }
+            // "Notify me about new sessions" is in the page's ⋯ menu
+            // (`SessionMoreMenu`), as on the web and Android.
 
             if let booking, booking.status == .confirmed, !content.isPreview {
                 // The room with the party's spots lit leads the booked view,
@@ -761,8 +791,15 @@ public struct SessionDetailBody: View {
             }
         }
         .sheet(isPresented: $showsDetails) {
-            SessionDetailsSheet(content: content, facts: detailFacts)
-                .environment(host)
+            SessionDetailsSheet(content: content, facts: detailFacts, business: business) {
+                showsDetails = false
+                // The leader's own sheet, once this one has gone.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    openStaff()
+                }
+            }
+            .environment(host)
         }
         .sheet(isPresented: $showsStaff) {
             SessionStaffListSheet(instructors: content.instructors) { tapped in
@@ -814,75 +851,27 @@ public struct SessionDetailBody: View {
         content.startAt.map { content.eventDateLine ?? $0.formatted(Date.FormatStyle(timeZone: content.timeZone ?? .autoupdatingCurrent).weekday(.wide).month(.wide).day()) }
     }
 
-    /// The title, large, and when under it — the web's hero text: on its
-    /// own at the top of a page with no photo, under the photo otherwise.
-    /// A preview that doesn't know them yet (a link that carried only the
-    /// id) holds their lines at their real sizes.
+    /// The title, large, and when under it, the business's mark over the
+    /// photo's foot (``SessionDetailHeading``) — the See more sheet opens on
+    /// the same heading.
     private var heading: some View {
-        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-            if let business {
-                // The business's mark, riding over the photo's foot as on
-                // its home page's profile header; above the title without
-                // one. It lifts off on its own as it nears the bar: the
-                // bar only takes over once the title itself has gone.
-                Avatar(
-                    name: business.name,
-                    url: business.iconURL,
-                    thumbHash: business.iconThumbHash,
-                    size: Self.markSize,
-                    rounded: true,
-                    brandFill: true
-                )
-                .padding(3)
-                .background(brand.surfaceSecondaryBackground, in: RoundedRectangle(cornerRadius: brand.radii.nested.md + 3, style: .continuous))
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: Self.headingFadeSpan)
-                .padding(.top, leadsWithPhoto ? -(Self.markSize / 2 + 3 + SessionsSpacing.lg) : 0)
-                .padding(.bottom, SessionsSpacing.xs)
-                .accessibilityLabel(business.name)
-            }
-            titleBlock
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SessionDetailHeading(
+            content: content,
+            business: business,
+            overPhoto: leadsWithPhoto,
+            headingBarBottom: headingBarBottom,
+            onOpenStaff: openStaff,
+            onVisibilityChange: onHeadingVisibilityChange
+        )
     }
 
-    /// The title, and the day and who leads it under it: what the bar's
-    /// pill (or a card's header) says in small once it has scrolled away.
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-            if content.title.isEmpty, content.isPreview {
-                SkeletonText(characters: 16, font: SessionsTypography.heroTitle)
-            } else {
-                Text(content.title)
-                    .font(SessionsTypography.heroTitle)
-                    .foregroundStyle(.primary)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            // The day, and who leads it beside it — one line where it fits.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: SessionsSpacing.md) {
-                    dateText(wraps: false)
-                    staffChip
-                }
-                VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-                    dateText(wraps: true)
-                    staffChip
-                }
-            }
+    /// One leader opens their profile; several, a sheet of them all.
+    private func openStaff() {
+        if content.instructors.count == 1, let only = content.instructors.first {
+            onOpenInstructor(only)
+        } else {
+            showsStaff = true
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // Under a photo that runs up under the bar, the words lift off as
-        // they near it (the fade alone under Reduce Motion), and the bar
-        // takes the title once the title is half under it — measured on
-        // the title itself, not the mark above it, so the bar never names
-        // the session while its title is still in plain view.
-        .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: Self.headingFadeSpan)
-        .opacity(headingHandedOff && headingBarBottom > 0 ? 0 : 1)
-        .animation(.easeOut(duration: 0.18), value: headingHandedOff)
-        .modifier(HeadingVisibility(barBottom: headingBarBottom) { visible in
-            headingHandedOff = !visible
-            onHeadingVisibilityChange?(visible)
-        })
     }
 
     /// The business mark's size in the heading.
@@ -890,75 +879,6 @@ public struct SessionDetailBody: View {
     /// How far the heading climbs while it fades under the bar: short, so
     /// it has gone by the time the bar's pill names the session.
     static let headingFadeSpan: CGFloat = 56
-
-    /// The day and the start time ("Thursday, December 10 · 7:00 PM"), so
-    /// the hour is in view beside Book however tall the photo; a one-off's
-    /// own date line as it is.
-    private var dateLineText: String? {
-        guard let startAt = content.startAt else { return nil }
-        if let line = content.eventDateLine { return line }
-        let zone = content.timeZone ?? .autoupdatingCurrent
-        let day = startAt.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).month(.wide).day())
-        let time = startAt.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
-        return "\(day) · \(time)"
-    }
-
-    @ViewBuilder
-    private func dateText(wraps: Bool) -> some View {
-        if let line = dateLineText {
-            Text(line)
-                .font(SessionsTypography.rowSubtitle)
-                .foregroundStyle(Color.sessionsSubduedText)
-                // Beside the chip it keeps one line (the stack takes over
-                // when it doesn't fit); stacked, it wraps at large sizes.
-                .fixedSize(horizontal: !wraps, vertical: wraps)
-        } else if content.isPreview {
-            SkeletonText(characters: 22, font: SessionsTypography.rowSubtitle)
-        }
-    }
-
-    /// Who leads it, as one small chip beside the day: their faces and
-    /// names. One opens their profile; several, a sheet of them all. A
-    /// preview whose row didn't say holds its place.
-    @ViewBuilder
-    private var staffChip: some View {
-        if !content.instructors.isEmpty {
-            SessionStaffCompactChip(instructors: content.instructors) {
-                if content.instructors.count == 1, let only = content.instructors.first {
-                    onOpenInstructor(only)
-                } else {
-                    showsStaff = true
-                }
-            }
-            .disabled(content.isPreview && content.instructors.isEmpty)
-        } else if content.isPreview, !content.previewKnowsDetails {
-            SessionStaffCompactChip.placeholder
-        }
-    }
-
-    /// Whether the heading is on screen. Under a cover that runs up under
-    /// the bar, the scroll view counts the strip behind the bar as visible:
-    /// there the heading counts as gone once it is half faded under the bar
-    /// (``coverWordsFadeProgress``), so the bar's title takes over just as
-    /// the words leave — the business home's handoff.
-    private struct HeadingVisibility: ViewModifier {
-        let barBottom: CGFloat
-        let onChange: ((Bool) -> Void)?
-
-        func body(content: Content) -> some View {
-            if barBottom > 0 {
-                content.onGeometryChange(for: Bool.self) { proxy in
-                    coverWordsFadeProgress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom, span: SessionDetailBody.headingFadeSpan) < 0.5
-                } action: { visible in
-                    onChange?(visible)
-                }
-            } else {
-                content.onScrollVisibilityChange(threshold: 0.2) { visible in
-                    onChange?(visible)
-                }
-            }
-        }
-    }
 
     /// The facts list's rows. Booked, the class is a reference: "About this
     /// class" leads, its details a sheet away, with start to end and how
@@ -1000,10 +920,12 @@ public struct SessionDetailBody: View {
         guard !content.isPreview, SessionDetailsSheetParts.hasMore(content) else { return [] }
         return [SessionFact(
             id: "see-more",
-            systemImage: "ellipsis.circle",
+            systemImage: "ellipsis",
             title: Text(L10n.string("sessionDetail.seeMore")),
             subtitle: SessionDetailsSheetParts.parts(content).joined(separator: " · "),
-            action: { showsDetails = true }
+            action: { showsDetails = true },
+            // A way into more, not a fact: quiet, as the web's See more is.
+            isSubdued: true
         )]
     }
 
@@ -1075,6 +997,161 @@ public struct SessionDetailBody: View {
         let from = start.formatted(date: .omitted, time: .shortened)
         guard let end else { return "\(day) · \(from)" }
         return "\(day) · \(from) – \(end.formatted(date: .omitted, time: .shortened))"
+    }
+
+}
+
+/// A session's heading: the business's mark riding over the photo's foot
+/// (above the title without a photo), the title large, and the day and time
+/// with who leads it beside them — the web's hero text. The page and its See
+/// more sheet open on it alike. A preview that doesn't know them yet (a link
+/// that carried only the id) holds their lines at their real sizes.
+struct SessionDetailHeading: View {
+    let content: SessionDetailContent
+    let business: BookingRowCard.Business?
+    /// Under a cropped photo: the mark rides up over its foot.
+    let overPhoto: Bool
+    /// The foot of whatever floats over the page's top, where the words
+    /// lift off; zero for none.
+    let headingBarBottom: CGFloat
+    /// The staff chip: one leader's profile, or all of them.
+    let onOpenStaff: () -> Void
+    var onVisibilityChange: ((Bool) -> Void)? = nil
+
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The heading has handed the title to the bar: it finishes fading out,
+    /// so the title never reads twice, sharp in the bar and a smear below it.
+    @State private var headingHandedOff = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            if let business {
+                // The business's mark, riding over the photo's foot as on
+                // its home page's profile header; above the title without
+                // one. It lifts off on its own as it nears the bar: the
+                // bar only takes over once the title itself has gone.
+                Avatar(
+                    name: business.name,
+                    url: business.iconURL,
+                    thumbHash: business.iconThumbHash,
+                    size: SessionDetailBody.markSize,
+                    rounded: true,
+                    brandFill: true
+                )
+                .padding(3)
+                .background(brand.surfaceSecondaryBackground, in: RoundedRectangle(cornerRadius: brand.radii.nested.md + 3, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: SessionDetailBody.headingFadeSpan)
+                .padding(.top, overPhoto ? -(SessionDetailBody.markSize / 2 + 3 + SessionsSpacing.lg) : 0)
+                .padding(.bottom, SessionsSpacing.xs)
+                .accessibilityLabel(business.name)
+            }
+            titleBlock
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The title, and the day and who leads it under it: what the bar's
+    /// pill (or a card's header) says in small once it has scrolled away.
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+            if content.title.isEmpty, content.isPreview {
+                SkeletonText(characters: 16, font: SessionsTypography.heroTitle)
+            } else {
+                Text(content.title)
+                    .font(SessionsTypography.heroTitle)
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            // The day, and who leads it beside it — one line where it fits.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: SessionsSpacing.md) {
+                    dateText(wraps: false)
+                    staffChip
+                }
+                VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                    dateText(wraps: true)
+                    staffChip
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Under a photo that runs up under the bar, the words lift off as
+        // they near it (the fade alone under Reduce Motion), and the bar
+        // takes the title once the title is half under it — measured on
+        // the title itself, not the mark above it, so the bar never names
+        // the session while its title is still in plain view.
+        .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: SessionDetailBody.headingFadeSpan)
+        .opacity(headingHandedOff && headingBarBottom > 0 ? 0 : 1)
+        .animation(.easeOut(duration: 0.18), value: headingHandedOff)
+        .modifier(HeadingVisibility(barBottom: headingBarBottom) { visible in
+            headingHandedOff = !visible
+            onVisibilityChange?(visible)
+        })
+    }
+
+    /// The day and the start time ("Thursday, December 10 · 7:00 PM"), so
+    /// the hour is in view beside Book however tall the photo; a one-off's
+    /// own date line as it is.
+    private var dateLineText: String? {
+        guard let startAt = content.startAt else { return nil }
+        if let line = content.eventDateLine { return line }
+        let zone = content.timeZone ?? .autoupdatingCurrent
+        let day = startAt.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).month(.wide).day())
+        let time = startAt.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
+        return "\(day) · \(time)"
+    }
+
+    @ViewBuilder
+    private func dateText(wraps: Bool) -> some View {
+        if let line = dateLineText {
+            Text(line)
+                .font(SessionsTypography.rowSubtitle)
+                .foregroundStyle(Color.sessionsSubduedText)
+                // Beside the chip it keeps one line (the stack takes over
+                // when it doesn't fit); stacked, it wraps at large sizes.
+                .fixedSize(horizontal: !wraps, vertical: wraps)
+        } else if content.isPreview {
+            SkeletonText(characters: 22, font: SessionsTypography.rowSubtitle)
+        }
+    }
+
+    /// Who leads it, as one small chip beside the day: their faces and
+    /// names. One opens their profile; several, a sheet of them all. A
+    /// preview whose row didn't say holds its place.
+    @ViewBuilder
+    private var staffChip: some View {
+        if !content.instructors.isEmpty {
+            SessionStaffCompactChip(instructors: content.instructors, onOpen: onOpenStaff)
+                .disabled(content.isPreview && content.instructors.isEmpty)
+        } else if content.isPreview, !content.previewKnowsDetails {
+            SessionStaffCompactChip.placeholder
+        }
+    }
+
+    /// Whether the heading is on screen. Under a cover that runs up under
+    /// the bar, the scroll view counts the strip behind the bar as visible:
+    /// there the heading counts as gone once it is half faded under the bar
+    /// (``coverWordsFadeProgress``), so the bar's title takes over just as
+    /// the words leave — the business home's handoff.
+    private struct HeadingVisibility: ViewModifier {
+        let barBottom: CGFloat
+        let onChange: ((Bool) -> Void)?
+
+        func body(content: Content) -> some View {
+            if barBottom > 0 {
+                content.onGeometryChange(for: Bool.self) { proxy in
+                    coverWordsFadeProgress(proxy.frame(in: .scrollView(axis: .vertical)), barBottom: barBottom, span: SessionDetailBody.headingFadeSpan) < 0.5
+                } action: { visible in
+                    onChange?(visible)
+                }
+            } else {
+                content.onScrollVisibilityChange(threshold: 0.2) { visible in
+                    onChange?(visible)
+                }
+            }
+        }
     }
 
 }
