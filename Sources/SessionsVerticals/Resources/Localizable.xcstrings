@@ -9362,23 +9362,6 @@
         }
       }
     },
-    "checkIn.subheading": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Staff will scan this to check you in."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le personnel scannera ce code pour vous enregistrer."
-          }
-        }
-      }
-    },
     "checkIn.qrAriaLabel": {
       "extractionState": "manual",
       "localizations": {
@@ -23008,29 +22991,6 @@
         }
       }
     },
-    "checkIn.subheadingGuest": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Staff will scan this to check them in."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le personnel scannera ce code pour enregistrer cette personne."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El personal escaneará este código para registrar a esta persona."
-          }
-        }
-      }
-    },
     "checkIn.qrAriaLabelGuest %@": {
       "extractionState": "manual",
       "localizations": {
@@ -23050,29 +23010,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Código de llegada de %@"
-          }
-        }
-      }
-    },
-    "booking.guests.view": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View booking"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voir la réservation"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver reserva"
           }
         }
       }

@@ -536,19 +536,14 @@ enum PeopleCount {
     }
 }
 
-/// A guest's own booking on the session, as the check-in code sheet switches
-/// to it: who (their name, or "Guest 1"), the switcher's short label (first
-/// name) and their spot.
+/// A guest's own booking on the session, as the check-in code sheet pages to
+/// it: who (their name, or "Guest 1") and their spot.
 public struct GuestCheckInCode: Sendable, Hashable, Identifiable {
     public let bookingId: ID
     public let name: String
-    public let shortName: String
     /// False for a ticket guest never named, counted rather than named.
     public let isNamed: Bool
     public let spotLabel: String?
-
-    /// The name for "You and Goo Bar", nil for an unnamed guest.
-    var namedOrNil: String? { isNamed ? name : nil }
 
     public var id: ID { bookingId }
 
@@ -556,13 +551,6 @@ public struct GuestCheckInCode: Sendable, Hashable, Identifiable {
         self.bookingId = bookingId
         self.name = name
         self.isNamed = isNamed
-        // "Goo" for Goo Bar; an unnamed "Guest 1" stays whole.
-        self.shortName = isNamed ? Self.shortName(name) : name
         self.spotLabel = spotLabel
-    }
-
-    /// A name as the switcher says it: "Goo" for Goo Bar.
-    static func shortName(_ name: String) -> String {
-        name.split(separator: " ").first.map(String.init) ?? name
     }
 }

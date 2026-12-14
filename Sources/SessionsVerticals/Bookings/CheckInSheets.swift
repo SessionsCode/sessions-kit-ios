@@ -112,7 +112,8 @@ extension View {
 /// party's in one tap. Each is fetched through the app's client, so a preview
 /// build's `?debug=` routing reaches the build that minted the link (the link
 /// itself is the credential, and is on the API's own origin). Nothing shows
-/// until a pass has arrived, or where the device can't add passes.
+/// until a pass has arrived, or where the device can't add passes; while one
+/// is likely to arrive, its room is already kept.
 struct AppleWalletButton: View {
     let urls: [URL]
 
@@ -132,9 +133,13 @@ struct AppleWalletButton: View {
                     .addPassToWalletButtonStyle(.black)
                     .frame(height: 48)
                     .frame(maxWidth: 320)
-                    .transition(.sessionsCollapse)
+                    .transition(.opacity)
             }
         }
+        // The button's room is kept from the start whenever a pass is likely
+        // to load (there is one to fetch and the device takes passes), so the
+        // code and the actions under it don't jump when it lands.
+        .frame(minHeight: !urls.isEmpty && PKAddPassesViewController.canAddPasses() ? 48 : nil)
         .sessionsAnimation(value: passes.count)
         .task(id: urls) {
             guard !urls.isEmpty else {
@@ -188,53 +193,88 @@ enum TicketPdfFile {
 
 /// "Check-in code": the booking's one code, its spot, and the wallet. The
 /// web's `CheckInQRSheet`. With the viewer's guests booked too, "Check-in
-/// codes" with a switcher at the top — You, then each guest — swapping the
-/// code, whose it is and their spot; it opens on the viewer's own. Booked only for guests, the first guest's booking leads the
-/// switcher in the viewer's place. The sheet is as tall as what it holds, so
-/// the code sits in the middle of it rather than over an empty foot.
+/// codes" pages sideways through every code the way the tickets sheet pages
+/// its passes — the viewer's own first, then each guest's — each page naming
+/// whose code it is over the code, its spot under it, and "2 of 3". Booked
+/// only for guests, the first guest's booking leads in the viewer's place.
+/// The wallet's button, the viewer's own code's alone, keeps its room on
+/// every page so a swipe never moves the sheet. The sheet is as tall as what
+/// it holds, so the code sits in the middle of it rather than over an empty
+/// foot.
 struct CheckInCodeSheet: View {
     let model: BookingManagementModel
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.brandTheme) private var brand
-    /// The guest whose code is showing; nil is the viewer's own.
-    @State private var selection: ID?
+    /// The page showing: 0 is the viewer's own code, then each guest's.
+    @State private var index = 0
+    /// The tallest page yet, so the pages are exactly as tall as one.
+    @State private var measuredPageHeight: CGFloat?
     /// Everything under the bar at its tallest yet, so the sheet stands as
-    /// tall as its content and holds still as the switcher swaps a code with
-    /// a wallet button for a guest's without one; a usual height until one
-    /// has been measured.
+    /// tall as its content; a usual height until one has been measured.
     @State private var contentHeight: CGFloat?
 
     /// The inline navigation bar above the content.
     private static let barHeight: CGFloat = 64
+    /// Room under a page for the page dots.
+    private static let pageDotsHeight: CGFloat = 36
 
-    private var guest: GuestCheckInCode? {
-        selection.flatMap { id in model.guestCodes.first { $0.bookingId == id } }
+    /// One page of the sheet: whose code, its link and its spot.
+    private struct Page: Identifiable {
+        let id: String
+        let title: String?
+        let url: URL?
+        let spotLabel: String?
+    }
+
+    private var pages: [Page] {
+        let own = Page(
+            id: "own",
+            // Named only once there's more than one code, or for the guest
+            // whose own booking this is.
+            title: model.guestName ?? (model.hasGuestCodes ? L10n.string("checkIn.you") : nil),
+            url: model.checkInURL(),
+            spotLabel: model.booking?.spotLabel
+        )
+        return [own] + model.guestCodes.map { code in
+            Page(id: code.bookingId.rawValue, title: code.name, url: model.checkInURL(guest: code), spotLabel: code.spotLabel)
+        }
     }
 
     var body: some View {
+        let pages = pages
         ScrollView {
-            VStack(spacing: SessionsSpacing.xl) {
-                if model.hasGuestCodes {
-                    Picker(L10n.string("checkIn.headingPlural"), selection: $selection) {
-                        Text(model.guestName.map(GuestCheckInCode.shortName) ?? L10n.string("checkIn.you")).tag(ID?.none)
-                        ForEach(model.guestCodes) { code in
-                            Text(code.shortName).tag(ID?.some(code.bookingId))
-                        }
+            VStack(spacing: SessionsSpacing.md) {
+                TabView(selection: $index) {
+                    ForEach(Array(pages.enumerated()), id: \.element.id) { offset, page in
+                        self.page(page, position: offset + 1, of: pages.count)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                measuredPageHeight = max(measuredPageHeight ?? 0, height)
+                            }
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .tag(offset)
+                            .padding(.horizontal, SessionsSpacing.lg)
                     }
-                    .pickerStyle(.segmented)
                 }
-                code
-                // The wallet pass is the viewer's own booking's.
-                if guest == nil, model.guestName == nil {
+                #if os(iOS)
+                .tabViewStyle(.page(indexDisplayMode: pages.count > 1 ? .always : .never))
+                .indexViewStyle(.page(backgroundDisplayMode: .always))
+                #endif
+                .frame(height: (measuredPageHeight ?? 400) + (pages.count > 1 ? Self.pageDotsHeight : 0))
+                // The wallet pass is the viewer's own booking's: on a guest's
+                // page its room stays, empty, so the sheet holds still.
+                if model.guestName == nil {
                     AppleWalletButton(url: model.booking?.appleWalletURL)
+                        .opacity(index == 0 ? 1 : 0)
+                        .allowsHitTesting(index == 0)
+                        .accessibilityHidden(index != 0)
+                        .padding(.horizontal, SessionsSpacing.lg)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, SessionsSpacing.lg)
-            .padding(.top, SessionsSpacing.md)
+            .padding(.top, SessionsSpacing.sm)
             .padding(.bottom, SessionsSpacing.lg)
-            .sessionsAnimation(value: selection)
+            .sessionsAnimation(value: index)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 contentHeight = max(contentHeight ?? 0, height)
             }
@@ -249,28 +289,34 @@ struct CheckInCodeSheet: View {
             SessionsCloseToolbarItem()
         }
         .fullBrightness()
-        // As tall as the code, its spot and the wallet — up to full height to
-        // scroll — as the tickets sheet stands.
-        .presentationDetents([.height((contentHeight ?? 640) + Self.barHeight), .large])
+        // As tall as the codes and the wallet — up to full height to scroll —
+        // as the tickets sheet stands.
+        .presentationDetents([.height((contentHeight ?? 600) + Self.barHeight), .large])
         .presentationDragIndicator(.visible)
     }
 
-    /// The code at the sheet's centre: whose it is over it once there's more
-    /// than one (or the guest whose own booking this is), and the spot under
-    /// it the way a pass prints its seat.
-    private var code: some View {
+    /// A code as the tickets sheet draws a pass: whose it is over it, the
+    /// code, and the spot under it the way a pass prints its seat.
+    private func page(_ page: Page, position: Int, of total: Int) -> some View {
         VStack(spacing: SessionsSpacing.md) {
-            if let name = guest?.name ?? model.guestName ?? (model.hasGuestCodes ? (model.booking?.bookerName ?? L10n.string("checkIn.you")) : nil) {
-                Text(name)
-                    .font(SessionsTypography.rowTitleStrong)
-                    .multilineTextAlignment(.center)
+            if page.title != nil || total > 1 {
+                HStack(alignment: .firstTextBaseline) {
+                    if let title = page.title {
+                        Text(title).font(SessionsTypography.sectionTitle)
+                    }
+                    Spacer()
+                    if total > 1 {
+                        Text(String(format: L10n.string("tickets.position %lld %lld"), position, total))
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
+                }
             }
-            if let url = guest.map({ model.checkInURL(guest: $0) }) ?? model.checkInURL() {
-                CheckInQRCode(url: url, booking: model.booking, size: 280)
+            if let url = page.url {
+                CheckInQRCode(url: url, booking: model.booking, size: 240)
                     .accessibilityLabel(L10n.string("checkIn.qrAriaLabel"))
-                    .id(url)
             }
-            if let label = guest.map(\.spotLabel) ?? model.booking?.spotLabel {
+            if let label = page.spotLabel {
                 HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
                     Text(L10n.string(model.spotIsSeat ? "tickets.seat" : "manage.spot"))
                         .textCase(.uppercase)
@@ -284,6 +330,8 @@ struct CheckInCodeSheet: View {
                 .accessibilityElement(children: .combine)
             }
         }
+        .padding(SessionsSpacing.lg)
+        .sessionsCardSurface(padding: 0)
     }
 }
 

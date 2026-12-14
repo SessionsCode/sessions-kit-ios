@@ -164,10 +164,13 @@ struct BookedPaymentChip: View {
 }
 
 /// The check-in code on the check-in step, as a small ticket stub: the code
-/// on its own white card, and what it is for — opening the full code. The
-/// web's `CheckInTimelineAction`. With guests booked too it reads "Check-in
-/// codes", "You and Goo Bar · 2 codes", and opens on the viewer's own. The
-/// stub hugs its content, never narrower than a ticket (``CheckInStubWidth``).
+/// on its own white card, its heading and, with guests' codes too, how many
+/// ("3 codes") — opening the full code. Whose codes they are is the "Added"
+/// step's to say, so the stub never repeats the names. Every code's spot
+/// follows ("PLACES 4, 6, 9"), never cut short: when it and the spot map's
+/// button don't share a line, the button moves under it. The web's
+/// `CheckInTimelineAction`. The stub hugs its content, never narrower than a
+/// ticket (``CheckInStubWidth``).
 struct CheckInStub: View {
     let model: BookingManagementModel
 
@@ -183,53 +186,39 @@ struct CheckInStub: View {
                         CheckInQRCode(url: url, booking: model.booking, size: 64)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(L10n.string(model.hasGuestCodes ? "checkIn.headingPlural" : "checkIn.heading"))
-                    .accessibilityHint(caption)
+                    .accessibilityLabel(heading)
+                    .accessibilityHint(caption ?? "")
                     VStack(alignment: .leading, spacing: 2) {
                         Button {
                             model.sheet = .checkIn
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(L10n.string(model.hasGuestCodes ? "checkIn.headingPlural" : "checkIn.heading"))
+                                Text(heading)
                                     .font(SessionsTypography.rowTitleStrong)
                                     .foregroundStyle(.primary)
-                                Text(caption)
-                                    .font(SessionsTypography.caption)
-                                    .foregroundStyle(Color.sessionsSubduedText)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                if let caption {
+                                    Text(caption)
+                                        .font(SessionsTypography.caption)
+                                        .foregroundStyle(Color.sessionsSubduedText)
+                                }
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityHidden(true)
-                        // The spot it checks in to, with the way to see it in
-                        // the room on the same line — the web's stub.
-                        if let spot = model.booking?.spotLabel {
-                            HStack(spacing: SessionsSpacing.sm) {
-                                HStack(spacing: SessionsSpacing.xs) {
-                                    Text(L10n.string(model.spotIsSeat ? "tickets.seat" : "manage.spot").uppercased())
-                                        .font(SessionsTypography.captionSmall.weight(.semibold))
-                                        .tracking(0.6)
-                                        .foregroundStyle(Color.sessionsSubduedText)
-                                    Text(spot)
-                                        .font(SessionsTypography.rowTitleStrong)
-                                        .foregroundStyle(.primary)
+                        // Where the codes check in to, and the way to see it in
+                        // the room: on one line while both fit, else the button
+                        // under the spots — the spots are never cut short.
+                        if !spots.isEmpty {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: SessionsSpacing.sm) {
+                                    spotLine.fixedSize()
+                                    spotMapButton
                                 }
-                                .fixedSize()
-                                .accessibilityElement(children: .combine)
-                                Button {
-                                    model.showsSpotMap = true
-                                } label: {
-                                    Label(L10n.string("bookedMap.heading"), systemImage: "map")
-                                        .font(SessionsTypography.captionSmall.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .padding(.horizontal, SessionsSpacing.sm)
-                                        .padding(.vertical, 4)
-                                        .background(Color.primary.opacity(0.08), in: Capsule())
+                                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                                    spotLine.fixedSize(horizontal: false, vertical: true)
+                                    spotMapButton
                                 }
-                                .buttonStyle(.plain)
                             }
                             .padding(.top, 2)
                         }
@@ -249,18 +238,53 @@ struct CheckInStub: View {
         }
     }
 
-    /// What the code is for, or — with guests' codes too — whose they are.
-    /// A guest's booking leading the codes (booked only for guests) names
-    /// them, not "You".
-    private var caption: String {
-        if let lead = model.guestName {
-            return model.hasGuestCodes
-                ? BookedGuestNames.guestCodesCaption([lead] + model.guestCodes.map(\.namedOrNil))
-                : L10n.string("checkIn.subheadingGuest")
+    private var heading: String {
+        L10n.string(model.hasGuestCodes ? "checkIn.headingPlural" : "checkIn.heading")
+    }
+
+    /// "3 codes" once guests' codes stack with this one; nothing for one code.
+    private var caption: String? {
+        model.hasGuestCodes ? L10n.string("checkIn.codesCount \(model.guestCodes.count + 1)") : nil
+    }
+
+    /// Every code's spot, in number order: this booking's and each guest's.
+    private var spots: [String] {
+        BookedGuestNames.sortedSpots([model.booking?.spotLabel] + model.guestCodes.map(\.spotLabel))
+    }
+
+    /// "PLACE 9", "PLACES 4, 6, 9": the noun small and spaced out, the spots
+    /// wrapping between them when they run past the stub.
+    private var spotLine: some View {
+        let noun = spots.count > 1
+            ? BusinessVocabulary.name(model.spotIsSeat ? .seat : .spot, plural: true)
+            : L10n.string(model.spotIsSeat ? "tickets.seat" : "manage.spot")
+        return HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.xs) {
+            Text(noun.uppercased())
+                .font(SessionsTypography.captionSmall.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(Color.sessionsSubduedText)
+                .fixedSize()
+            Text(spots.joined(separator: ", "))
+                .font(SessionsTypography.rowTitleStrong)
+                .foregroundStyle(.primary)
         }
-        return model.hasGuestCodes
-            ? BookedGuestNames.codesCaption(model.guestCodes.map(\.namedOrNil))
-            : L10n.string("checkIn.subheading")
+        .accessibilityElement(children: .combine)
+    }
+
+    private var spotMapButton: some View {
+        Button {
+            model.showsSpotMap = true
+        } label: {
+            Label(L10n.string("bookedMap.heading"), systemImage: "map")
+                .font(SessionsTypography.captionSmall.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, SessionsSpacing.sm)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
