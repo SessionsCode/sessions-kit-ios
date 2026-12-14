@@ -494,6 +494,25 @@ struct SessionSectionSpotsQuery: GraphQLOperation {
     let variables: Variables
 }
 
+/// The picker's `SessionSectionSpots`, word for word, as the session page's
+/// booked room reads it: with no holder key (it never holds a spot), and kept
+/// by the client, so a booked page opened again — even after a relaunch —
+/// draws its room at once and refreshes it in place. The picker's own reads
+/// stay uncached: each carries a checkout's key, and an arena's section is
+/// large.
+struct BookedSectionSpotsQuery: CachedGraphQLOperation {
+    static let operationName = SessionSectionSpotsQuery.operationName
+    static let document = SessionSectionSpotsQuery.document
+    typealias Variables = SessionSectionSpotsQuery.Variables
+    typealias Data = SessionSectionSpotsQuery.Data
+
+    let variables: Variables
+
+    init(sessionId: ID, section: ID) {
+        variables = .init(id: sessionId, section: EntityRef(id: section), spotHolderKey: nil)
+    }
+}
+
 struct SpotData: Decodable, Sendable, Hashable {
     let id: ID
     let label: String

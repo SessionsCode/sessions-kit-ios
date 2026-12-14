@@ -70,6 +70,8 @@ public struct SpotMapPartyPreview: View {
     private var openLabel: String?
     /// The card's height; ``height`` unless the host draws the room larger.
     private var cardHeight: CGFloat = Self.height
+    /// Stands in for the card while its room is read (``placeholder()``).
+    private var isPlaceholder = false
 
     @Environment(\.brandTheme) private var brand
     @Environment(\.layoutDirection) private var layoutDirection
@@ -100,12 +102,24 @@ public struct SpotMapPartyPreview: View {
     }
 
     public var body: some View {
+        if isPlaceholder {
+            card
+                // Read as loading, not as a map to act on.
+                .accessibilityHidden(true)
+        } else {
+            card
+        }
+    }
+
+    @ViewBuilder private var card: some View {
         let layout = layout()
         let inset = layout?.zoomed == true ? 0 : Self.inset
         // One quiet surface and a hairline, as the booked map card settled
-        // on: the lit spots are the only accent on the card.
+        // on: the lit spots are the only accent on the card. A placeholder's
+        // surface carries the skeleton's sweep under the room's spots.
         RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
             .fill(brand.surfacePrimaryText.opacity(0.05))
+            .modifier(PlaceholderSweep(active: isPlaceholder))
             .overlay {
                 RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
                     .strokeBorder(brand.surfacePrimaryText.opacity(0.1), lineWidth: 1)
@@ -166,6 +180,20 @@ public struct SpotMapPartyPreview: View {
         copy.closeUp = true
         copy.onOpen = onOpen
         copy.openLabel = onOpen == nil ? nil : label
+        return copy
+    }
+
+    /// The same card standing in for itself while its room is read: the
+    /// room's spots where they sit, in the card's quiet tone over the
+    /// skeleton's sweep, with the party's own lit — no faces and no capsule,
+    /// which come with the booking's people. Built from the room's outline,
+    /// at the framing the room will take, so the room fades in over it with
+    /// nothing moving.
+    public func placeholder() -> SpotMapPartyPreview {
+        var copy = self
+        copy.isPlaceholder = true
+        copy.onOpen = nil
+        copy.openLabel = nil
         return copy
     }
 
@@ -499,5 +527,18 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
                 )
             }
         )
+    }
+}
+
+/// The skeleton's sweep, on a placeholder card's surface only.
+private struct PlaceholderSweep: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content.skeletonShimmer()
+        } else {
+            content
+        }
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import SessionsDesignSystem
+import SessionsGraphQL
 import SessionsModels
 
 // The booked view's first card on a session with a map — the web's
@@ -177,24 +178,78 @@ extension SessionBookingModel {
     /// page's booked view: the map, the spots the viewer's account holds on
     /// it (`viewerSpotIds`, every place of theirs and their guests'), and
     /// each place's person from `booking`'s tickets. Reads the same two
-    /// documents the picker does, under a key of its own that holds nothing.
+    /// documents the picker does, with no holder key — the booked view never
+    /// holds a spot, and a key that holds nothing reads the same room — so
+    /// both answers are kept for ``keptBookedRoom(host:sessionId:booking:guests:)``.
+    /// The sections are read side by side.
     static func bookedRoom(host: VerticalsHost, sessionId: ID, booking: ManagedBooking?, guests: [BookedGuest] = []) async throws -> BookedPartyRoom? {
-        let data = try await host.client.run(SessionBookingQuery(variables: .init(
-            id: sessionId,
-            spotHolderKey: UUID().uuidString,
-            forGuest: false
-        )))
+        let data = try await host.client.run(bookedSessionQuery(sessionId))
+        guard let detail = bookedDetail(data) else { return nil }
+        let sections = detail.sections.filter(\.assigned)
+        let client = host.client
+        // A few at a time: a class has one or two sections, an arena dozens.
+        let answers = try await withThrowingTaskGroup(of: (Int, SessionSectionSpotsQuery.Data).self) { group in
+            var next = 0
+            func start() {
+                guard next < sections.count else { return }
+                let index = next, section = sections[index]
+                next += 1
+                group.addTask {
+                    (index, try await client.run(BookedSectionSpotsQuery(sessionId: sessionId, section: section.id)))
+                }
+            }
+            for _ in 0..<min(Self.bookedSectionReads, sections.count) { start() }
+            // Each in its section's place, whichever lands first.
+            var answers = [SessionSectionSpotsQuery.Data?](repeating: nil, count: sections.count)
+            for try await (index, answer) in group {
+                answers[index] = answer
+                start()
+            }
+            return answers.compactMap { $0 }
+        }
+        return bookedRoom(host: host, detail: detail, sections: answers, booking: booking, guests: guests)
+    }
+
+    /// The room as it was last read, from the client's kept answers alone —
+    /// synchronous, so the booked card can open on it before its first frame,
+    /// across launches. Nil when either read was never kept for this viewer,
+    /// or was kept more than a day ago (the response cache's max age).
+    @MainActor static func keptBookedRoom(host: VerticalsHost, sessionId: ID, booking: ManagedBooking?, guests: [BookedGuest] = []) -> BookedPartyRoom? {
+        guard let data = host.client.cached(bookedSessionQuery(sessionId)),
+              let detail = bookedDetail(data) else { return nil }
+        var answers: [SessionSectionSpotsQuery.Data] = []
+        for section in detail.sections where section.assigned {
+            guard let answer = host.client.cached(BookedSectionSpotsQuery(sessionId: sessionId, section: section.id)) else { return nil }
+            answers.append(answer)
+        }
+        return bookedRoom(host: host, detail: detail, sections: answers, booking: booking, guests: guests)
+    }
+
+    /// How many of the booked room's section reads run at once.
+    static let bookedSectionReads = 4
+
+    private static func bookedSessionQuery(_ sessionId: ID) -> SessionBookingQuery {
+        SessionBookingQuery(variables: .init(id: sessionId, spotHolderKey: nil, forGuest: false))
+    }
+
+    /// The session as the booked room reads it; nil off a map.
+    private static func bookedDetail(_ data: SessionBookingQuery.Data) -> BookableSession? {
         guard let session = data.session,
               let detail = BookableSession(data: session, me: data.me, botChallengeSiteKey: data.services?.botChallenge.siteKey),
               !detail.sections.isEmpty else { return nil }
+        return detail
+    }
+
+    private static func bookedRoom(
+        host: VerticalsHost,
+        detail: BookableSession,
+        sections: [SessionSectionSpotsQuery.Data],
+        booking: ManagedBooking?,
+        guests: [BookedGuest]
+    ) -> BookedPartyRoom? {
         var seats: [Seat] = []
         var owned: [String] = []
-        for section in detail.sections where section.assigned {
-            let spots = try await host.client.run(SessionSectionSpotsQuery(variables: .init(
-                id: sessionId,
-                section: EntityRef(id: section.id),
-                spotHolderKey: UUID().uuidString
-            )))
+        for (section, spots) in zip(detail.sections.filter(\.assigned), sections) {
             guard let spotMap = spots.session?.spotMap else { continue }
             owned += spotMap.viewerSpotIds.map { SpotIds.bare($0.rawValue) }
             seats += SeatLayout(
@@ -270,12 +325,26 @@ extension SessionBookingModel {
 /// The booked room each session last drew, for the app's run: a page opened
 /// again, or straight after its booking sheet closes (which leaves the room
 /// it just drew here), draws the room at once rather than a skeleton, then
-/// confirms it with a fresh read.
+/// confirms it with a fresh read. A session not drawn yet this run is looked
+/// up in the client's kept answers, so a page seen before a relaunch opens on
+/// its room too.
 @MainActor enum BookedRoomCache {
     static var rooms: [String: BookedPartyRoom] = [:]
+
+    /// The room to open on: this run's, else the one built from the kept
+    /// answers, which then stands as this run's. A miss is cheap (nothing on
+    /// disk, or the viewer not known yet) and is asked again on the next
+    /// draw, until the fresh read lands.
+    static func room(for sessionId: ID, host: VerticalsHost, booking: ManagedBooking?, guests: [BookedGuest]) -> BookedPartyRoom? {
+        if let room = rooms[sessionId.rawValue] { return room }
+        let kept = SessionBookingModel.keptBookedRoom(host: host, sessionId: sessionId, booking: booking, guests: guests)
+        if let kept { rooms[sessionId.rawValue] = kept }
+        return kept
+    }
 }
 
-/// The session page's booked map: drawn once the room is read, at its fixed
+/// The session page's booked map: drawn once the room is read — at once when
+/// it was read before, in this run or an earlier one — and at its fixed
 /// height from the start when the booking is known to hold spots, so the
 /// card under it never moves.
 struct BookedPartyMapArea: View {
@@ -286,6 +355,11 @@ struct BookedPartyMapArea: View {
 
     @Environment(VerticalsHost.self) private var host
     @State private var room: BookedPartyRoom?
+    /// The room's shape and the party's spots in it, read alongside the room
+    /// and drawn until it lands.
+    @State private var outline: BookedRoomOutline?
+    /// The outline kept from an earlier read, looked up once per page.
+    @State private var keptOutline = KeptOutline()
     @State private var loaded = false
     @State private var showsWholeMap = false
 
@@ -293,16 +367,20 @@ struct BookedPartyMapArea: View {
         self.sessionId = sessionId
         self.management = management
         self.guests = guests
-        // The room this session last drew, handed on from the booking sheet
-        // or an earlier visit: no skeleton while the fresh read lands.
-        _room = State(initialValue: BookedRoomCache.rooms[sessionId.rawValue])
     }
 
     private var holdsSpots: Bool { management?.onSpotMap == true }
 
     var body: some View {
+        // The fresh read once it lands; before it, the room last drawn. This
+        // run's room shows even before the booking is known (the booking
+        // sheet hands its room on as it closes, while the new booking still
+        // loads); the kept answers are only looked up once it holds spots.
+        let shown = room ?? (holdsSpots
+            ? BookedRoomCache.room(for: sessionId, host: host, booking: management?.booking, guests: guests)
+            : BookedRoomCache.rooms[sessionId.rawValue])
         Group {
-            if let room {
+            if let room = shown {
                 // A close-up of the party's corner of the room; a tap
                 // anywhere on it opens the whole room, as the web's card does.
                 room.preview
@@ -319,18 +397,55 @@ struct BookedPartyMapArea: View {
                         BookedWholeMapSheet(room: room)
                     }
             } else if holdsSpots, !loaded {
-                BookedPartyMapSkeleton()
+                // The room's outline with the party lit, read or kept; the
+                // bare box only while nothing at all is known of the room.
+                if let outline = outline ?? keptOutline.value(host: host, sessionId: sessionId) {
+                    outline.preview
+                        .transition(.opacity)
+                } else {
+                    BookedPartyMapSkeleton()
+                }
             }
         }
-        .sessionsAnimation(value: room)
+        .sessionsAnimation(value: shown)
+        .sessionsAnimation(value: outline)
+        .task(id: TaskKey(booking: management?.booking?.id, holdsSpots: holdsSpots, guests: guests)) {
+            // Beside the room's own reads, one small read of its shape, which
+            // lands first; never when a room is already drawn.
+            guard holdsSpots, shown == nil else { return }
+            let read = try? await SessionBookingModel.bookedRoomOutline(host: host, sessionId: sessionId)
+            guard !Task.isCancelled, room == nil, let read else { return }
+            outline = read
+        }
         .task(id: TaskKey(booking: management?.booking?.id, holdsSpots: holdsSpots, guests: guests)) {
             guard holdsSpots else { return }
-            let next = try? await SessionBookingModel.bookedRoom(host: host, sessionId: sessionId, booking: management?.booking, guests: guests)
-            if !Task.isCancelled {
+            do {
+                let next = try await SessionBookingModel.bookedRoom(host: host, sessionId: sessionId, booking: management?.booking, guests: guests)
+                guard !Task.isCancelled else { return }
                 room = next
-                loaded = true
                 BookedRoomCache.rooms[sessionId.rawValue] = next
+            } catch {
+                // A failed read keeps the room already drawn, if any.
+                guard !error.isCancellation else { return }
+                room = room ?? BookedRoomCache.rooms[sessionId.rawValue]
             }
+            loaded = true
+        }
+    }
+
+    /// The kept outline, decoded and expanded on the first draw that needs
+    /// it and remembered, rather than on every draw until the room lands. A
+    /// reference, so remembering it from `body` invalidates nothing.
+    @MainActor final class KeptOutline {
+        private var looked = false
+        private var kept: BookedRoomOutline?
+
+        func value(host: VerticalsHost, sessionId: ID) -> BookedRoomOutline? {
+            if !looked {
+                looked = true
+                kept = SessionBookingModel.keptBookedRoomOutline(host: host, sessionId: sessionId)
+            }
+            return kept
         }
     }
 
@@ -341,44 +456,23 @@ struct BookedPartyMapArea: View {
     }
 }
 
-/// The booked map's card while its room is read: the card's own frame, size
-/// and corners, with three rows of the shared skeleton's spots across it, as
-/// the close-up draws the party's row and a row either side. It stands in for
-/// a map, at the map's size, so the room swaps in without the page moving.
+/// The booked map's card before its room has ever been read: the card's own
+/// frame, size and corners, shimmering, and nothing drawn in it. What the room
+/// holds — reformers or bikes, one row or ten, which corner the party sits
+/// in — isn't known yet, so it draws no spots rather than a room that isn't
+/// the one coming; the map fades in over the same box, so nothing under it
+/// moves. A room read in this run, or kept from the last day's reads (the
+/// response cache's max age), never shows this: it opens on that room. Nor
+/// does one whose outline is known (``BookedRoomOutline``): it opens on the
+/// room's shape with the party lit.
 struct BookedPartyMapSkeleton: View {
     @Environment(\.brandTheme) private var brand
 
-    /// Rows down the card, as the close-up shows at the least.
-    private static let rows = 3
-
     var body: some View {
         let card = RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
-        card
-            .fill(brand.surfacePrimaryText.opacity(0.05))
-            .overlay {
-                GeometryReader { proxy in
-                    let pitch = proxy.size.height / CGFloat(Self.rows)
-                    let side = pitch * 0.78
-                    // A spot's silhouette, upright and narrower than its row
-                    // is deep — a reformer, a bike, a mat or a seat all read
-                    // as it — never a disc the room then swaps for reformers.
-                    let across = side * 0.5
-                    // Odd, so one column sits on the card's centre line, as
-                    // the party's spot does in the close-up.
-                    let columns = Int((proxy.size.width / (across * 2)).rounded(.up)) | 1
-                    VStack(spacing: pitch - side) {
-                        ForEach(0..<Self.rows, id: \.self) { _ in
-                            HStack(spacing: across) {
-                                ForEach(0..<columns, id: \.self) { _ in
-                                    SkeletonView()
-                                        .frame(width: across, height: side)
-                                }
-                            }
-                        }
-                    }
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                }
-            }
+        // The shared card skeleton, so it takes a surface's skeleton tint
+        // like every other placeholder on the page.
+        SkeletonView(cornerRadius: \.card)
             .overlay {
                 card.strokeBorder(brand.surfacePrimaryText.opacity(0.1), lineWidth: 1)
             }
