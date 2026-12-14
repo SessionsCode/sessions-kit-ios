@@ -364,7 +364,7 @@ struct HeroBlockView: View {
                 if context.statusTag != nil || corner != nil {
                     HStack(spacing: 6) {
                         if let tag = context.statusTag {
-                            HeroStatusTagButton(tag: tag)
+                            HeroStatusTagButton(tag: tag, throwaway: context.isThrowawayTestBusiness)
                         }
                         corner?(.profileHeader)
                     }
@@ -552,6 +552,7 @@ private struct HeroStatusTagButton: View {
     @Environment(\.brandTheme) private var brand
     @Environment(\.colorScheme) private var colorScheme
     let tag: HomeStatusTag
+    let throwaway: Bool
     @State private var explains = false
 
     var body: some View {
@@ -582,36 +583,70 @@ private struct HeroStatusTagButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(tag.accessibilityLabel)
         .sheet(isPresented: $explains) {
-            HeroStatusTagSheet(tag: tag)
+            HeroStatusTagSheet(tag: tag, throwaway: throwaway)
         }
     }
 }
 
-/// What the tag means: its title over a short paragraph, closed with Done.
+/// What the tag means: the shared spot illustration on a soft band in the
+/// brand's accent, a line saying what the tag is, then its points, each led
+/// by its symbol on a soft tile — the shape of checkout's Test mode
+/// explainer, and the web's `HeroHelpTag` sheet. Closed with Done.
 private struct HeroStatusTagSheet: View {
     @Environment(\.brandTheme) private var brand
+    @Environment(\.colorScheme) private var colorScheme
     let tag: HomeStatusTag
+    let throwaway: Bool
     /// The words' height, so the sheet rises only as far as they need.
-    @State private var textHeight: CGFloat = 120
+    @State private var contentHeight: CGFloat = 420
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                // The title as the sheet's heading rather than the bar's,
-                // where "Payments here are in test mode" would truncate.
-                VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-                    Text(tag.title)
-                        .font(SessionsTypography.sectionTitle)
-                        .foregroundStyle(brand.surfacePrimaryText)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(tag.body)
-                        .font(SessionsTypography.body)
-                        .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
+                    ConfirmIllustration(kind: tag.illustration, accent: brand.accentColor, surface: brand.surfacePrimaryBackground)
+                        .frame(height: 104)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, SessionsSpacing.md)
+                        .background(
+                            brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12),
+                            in: RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
+                        )
+                    // The title as the sheet's heading rather than the bar's,
+                    // where it would truncate.
+                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                        Text(tag.title)
+                            .font(SessionsTypography.sectionTitle)
+                            .foregroundStyle(brand.surfacePrimaryText)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(tag.body)
+                            .font(SessionsTypography.body)
+                            .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    ForEach(tag.points(throwaway: throwaway), id: \.text) { point in
+                        HStack(alignment: .center, spacing: SessionsSpacing.md) {
+                            Image(systemName: point.symbol)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(brand.accentTextColor)
+                                .frame(width: 40, height: 40)
+                                .background(
+                                    brand.accentColor.opacity(0.12),
+                                    in: RoundedRectangle(cornerRadius: brand.radii.nested.sm, style: .continuous)
+                                )
+                                .accessibilityHidden(true)
+                            Text(point.text)
+                                .font(SessionsTypography.body)
+                                .foregroundStyle(brand.surfacePrimaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, SessionsSpacing.xl)
                 .padding(.bottom, SessionsSpacing.lg)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
             .background(brand.surfacePrimaryBackground)
@@ -620,9 +655,9 @@ private struct HeroStatusTagSheet: View {
                 SessionsConfirmToolbarItem(.done)
             }
         }
-        // Fitted to the words under the bar (its Done), never a half-empty
-        // medium sheet; a long translation or large text still scrolls.
-        .presentationDetents([.height(textHeight + 72), .large])
+        // Fitted to its content under the bar (its Done), never a
+        // half-empty sheet; a long translation or large text still scrolls.
+        .presentationDetents([.height(contentHeight + 72), .large])
         .presentationDragIndicator(.visible)
     }
 }

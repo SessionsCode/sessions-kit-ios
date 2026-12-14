@@ -1,4 +1,5 @@
 import Foundation
+import SessionsDesignSystem
 import SessionsModels
 import SessionsVerticals
 
@@ -154,6 +155,10 @@ public struct HomeContext: Sendable, Hashable {
     /// `Business.stripe.paymentsMode` is `test`: the header's "Test mode"
     /// tag, unless the business is a demo (which is always in test mode).
     public var isTestMode = false
+    /// `Business.kind` is `agentSandbox` or `endToEndTest`: a throwaway test
+    /// business the daily sweep deletes once it is a day old, which its Test
+    /// mode sheet says instead of "test bookings stay".
+    public var isThrowawayTestBusiness = false
 
     /// The profile header's tag beside the mark, which explains itself in a
     /// sheet. The web's `HeroHelpTag`.
@@ -218,6 +223,43 @@ public enum HomeStatusTag: Sendable, Hashable {
 
     /// `BusinessStripe.paymentsMode` as the wire sends it.
     public static func isTestMode(paymentsMode: String?) -> Bool { paymentsMode == "test" }
+
+    /// `Business.kind` as the wire sends it: an agent sandbox or an end-to-end
+    /// fixture, which `sessions-tempo`'s daily sweeps delete once a day old.
+    /// The web's `isThrowawayTestBusinessKind`.
+    public static func isThrowaway(kind: String?) -> Bool {
+        kind == "agentSandbox" || kind == "endToEndTest"
+    }
+
+    /// The sheet's picture, from the shared spot illustration set.
+    var illustration: ConfirmIllustrationKind {
+        switch self {
+        case .demo: .demo
+        case .testMode: .testMode
+        }
+    }
+
+    /// The sheet's points, each led by its symbol, as the web lists them. A
+    /// throwaway test business says it is deleted after a day; a real one
+    /// that its test bookings stay until they are cancelled.
+    func points(throwaway: Bool) -> [(symbol: String, text: String)] {
+        switch self {
+        case .demo:
+            [
+                ("ticket", L10n.string("statusTag.demo.free")),
+                ("clock", L10n.string("statusTag.demo.cleared")),
+                ("person", L10n.string("statusTag.demo.account")),
+            ]
+        case .testMode:
+            [
+                ("creditcard", L10n.string("statusTag.testMode.noCharge")),
+                throwaway
+                    ? ("trash", L10n.string("statusTag.testMode.throwaway"))
+                    : ("clock", L10n.string("statusTag.testMode.kept")),
+                ("gearshape", L10n.string("statusTag.testMode.goLive")),
+            ]
+        }
+    }
 
     var label: String {
         switch self {

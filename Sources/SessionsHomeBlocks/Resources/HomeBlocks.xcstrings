@@ -74,25 +74,97 @@
       }
     },
     "statusTag.demo.body" : {
-      "comment" : "Body of the sheet the Demo tag opens",
+      "comment" : "The line under the Demo sheet's illustration, before its points (web businessPublic.demo.body)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explore and book just like a real customer — bookings and purchases here are free, won't charge you, and won't appear in your Sessions account."
+            "value" : "Explore and book just like a real customer would."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explorez et réservez comme un vrai client — les réservations et les achats ici sont gratuits, ne vous seront pas facturés et n’apparaîtront pas dans votre compte Sessions."
+            "value" : "Explorez et réservez comme le ferait un vrai client."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explora y reserva como lo haría un cliente real: las reservas y compras aquí son gratis, no te cobrarán nada y no aparecerán en tu cuenta de Sessions."
+            "value" : "Explora y reserva como lo haría un cliente real."
+          }
+        }
+      }
+    },
+    "statusTag.demo.free" : {
+      "comment" : "Demo sheet point: nothing is charged (web businessPublic.demo.free)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bookings and purchases here are free. Nothing is charged to your card."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les réservations et les achats ici sont gratuits. Rien n’est facturé à votre carte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las reservas y compras aquí son gratis. No se cobra nada a tu tarjeta."
+          }
+        }
+      }
+    },
+    "statusTag.demo.cleared" : {
+      "comment" : "Demo sheet point: the daily demo sweep clears a visitor's bookings and purchases once they are 7 days old (web businessPublic.demo.cleared)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything you book or buy here is cleared after a week."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout ce que vous réservez ou achetez ici est effacé après une semaine."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo lo que reserves o compres aquí se borra después de una semana."
+          }
+        }
+      }
+    },
+    "statusTag.demo.account" : {
+      "comment" : "Demo sheet point: a demo booking shows in the visitor's account until its session ends (web businessPublic.demo.account)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your bookings show in your Sessions account until their session ends, then drop off."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos réservations apparaissent dans votre compte Sessions jusqu’à la fin de leur séance, puis disparaissent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus reservas aparecen en tu cuenta de Sessions hasta que termina su sesión, y luego desaparecen."
           }
         }
       }
@@ -122,49 +194,145 @@
       }
     },
     "statusTag.testMode.title" : {
-      "comment" : "Title of the sheet the Test mode tag opens",
+      "comment" : "Title of the sheet the Test mode tag opens: the whole business is in test mode (web businessPublic.testMode.title)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Payments here are in test mode"
+            "value" : "This business is in test mode"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les paiements sont en mode test"
+            "value" : "Cette entreprise est en mode test"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los pagos están en modo de prueba"
+            "value" : "Este negocio está en modo de prueba"
           }
         }
       }
     },
     "statusTag.testMode.body" : {
-      "comment" : "Body of the sheet the Test mode tag opens",
+      "comment" : "The line under the Test mode sheet's illustration, before its points (web businessPublic.testMode.body)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only your team sees this tag. Until an admin turns on payments in Settings › Payments, people book and check out with test cards: nothing real is charged, and nothing bought is kept."
+            "value" : "Everything works as it will once you go live: customers can book, register and buy. Only your team sees this tag."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seule votre équipe voit cette étiquette. Tant qu’un administrateur n’active pas les paiements dans Paramètres › Paiements, on réserve et on paie avec des cartes de test : rien n’est réellement facturé, et rien de ce qui est acheté n’est conservé."
+            "value" : "Tout fonctionne comme une fois en ligne : les clients peuvent réserver, s’inscrire et acheter. Seule votre équipe voit cette étiquette."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Solo tu equipo ve esta etiqueta. Hasta que un administrador active los pagos en Configuración › Pagos, las reservas y los pagos se hacen con tarjetas de prueba: no se cobra nada real y nada de lo que se compra se conserva."
+            "value" : "Todo funciona como funcionará en vivo: los clientes pueden reservar, inscribirse y comprar. Solo tu equipo ve esta etiqueta."
+          }
+        }
+      }
+    },
+    "statusTag.testMode.noCharge" : {
+      "comment" : "Test mode sheet point: no real money is charged (web businessPublic.testMode.noCharge)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No real money changes hands. Customers check out with test cards, and nothing is charged."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun argent réel ne change de mains. Les clients paient avec des cartes de test, et rien n’est facturé."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se mueve dinero real. Los clientes pagan con tarjetas de prueba y no se cobra nada."
+          }
+        }
+      }
+    },
+    "statusTag.testMode.kept" : {
+      "comment" : "Test mode sheet point on a real business: nothing sweeps its test bookings (web businessPublic.testMode.kept)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test bookings and registrations aren’t cleared for you. They stay on your schedule until you cancel them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les réservations et inscriptions de test ne sont pas effacées pour vous. Elles restent à votre horaire jusqu’à ce que vous les annuliez."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las reservas e inscripciones de prueba no se borran solas. Se quedan en tu horario hasta que las canceles."
+          }
+        }
+      }
+    },
+    "statusTag.testMode.throwaway" : {
+      "comment" : "Test mode sheet point on an agent sandbox or test fixture, which the daily sweep deletes once a day old (web businessPublic.testMode.throwaway)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is a throwaway test business. It’s deleted, with everything booked here, a day or two after it was made."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceci est une entreprise de test jetable. Elle est supprimée, avec tout ce qui y a été réservé, un jour ou deux après sa création."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este es un negocio de prueba desechable. Se elimina, con todo lo reservado aquí, uno o dos días después de crearse."
+          }
+        }
+      }
+    },
+    "statusTag.testMode.goLive" : {
+      "comment" : "Test mode sheet point: how to take real payments (web businessPublic.testMode.goLive)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To take real payments, an admin turns on payments in Settings › Payments."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour accepter de vrais paiements, un administrateur active les paiements dans Paramètres › Paiements."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para aceptar pagos reales, un administrador activa los pagos en Configuración › Pagos."
           }
         }
       }

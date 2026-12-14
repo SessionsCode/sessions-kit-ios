@@ -131,6 +131,26 @@ extension ConfirmIllustrationKind {
                 ConfirmIllustrationPart(.soft, "M73 40h18a11 11 0 0 1 0 22H73a11 11 0 0 1 0-22z", rotate: ConfirmIllustrationRotation(degrees: -8.0, cx: 82.0, cy: 51.0)),
                 ConfirmIllustrationPart(.accent, "M76 51l4.5 4.5 8.5-9", rotate: ConfirmIllustrationRotation(degrees: -8.0, cx: 82.0, cy: 51.0)),
             ]
+        // Explain that a business is in test mode: everything works, nothing real is charged
+        case .testMode:
+            return [
+                ConfirmIllustrationPart(.card, "M23 12h46a9 9 0 0 1 9 9v44a9 9 0 0 1-9 9H23a9 9 0 0 1-9-9V21a9 9 0 0 1 9-9z"),
+                ConfirmIllustrationPart(.line, "M14 28h64M30 7v9M62 7v9"),
+                ConfirmIllustrationPart(.badge, "M27 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM27 56h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3zM51 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H51a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"),
+                ConfirmIllustrationPart(.soft, "M79 26h10v12l10 17a5 5 0 0 1-4.3 7.5H73.3a5 5 0 0 1-4.3-7.5l10-17z", rotate: ConfirmIllustrationRotation(degrees: 10.0, cx: 84.0, cy: 46.0)),
+                ConfirmIllustrationPart(.accent, "M76 26h16M73 51h22", rotate: ConfirmIllustrationRotation(degrees: 10.0, cx: 84.0, cy: 46.0)),
+                ConfirmIllustrationPart(.dot, "M81 56a2 2 0 1 0 0.01 0zM88 45a1.5 1.5 0 1 0 0.01 0z", rotate: ConfirmIllustrationRotation(degrees: 10.0, cx: 84.0, cy: 46.0)),
+            ]
+        // Explain that a business is a live demo to try
+        case .demo:
+            return [
+                ConfirmIllustrationPart(.card, "M23 12h46a9 9 0 0 1 9 9v44a9 9 0 0 1-9 9H23a9 9 0 0 1-9-9V21a9 9 0 0 1 9-9z"),
+                ConfirmIllustrationPart(.line, "M14 28h64M30 7v9M62 7v9"),
+                ConfirmIllustrationPart(.badge, "M27 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM27 56h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3zM51 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H51a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"),
+                ConfirmIllustrationPart(.soft, "M84 37a14 14 0 1 0 0.01 0z"),
+                ConfirmIllustrationPart(.accent, "M80.5 45v12l10-6z"),
+                ConfirmIllustrationPart(.accent, "M98 10v10M93 15h10"),
+            ]
         }
     }
 
@@ -186,4 +206,6 @@ public enum ConfirmIllustrationKind: String, CaseIterable, Sendable {
     case discard
     case approve
     case attend
+    case testMode = "test-mode"
+    case demo
 }
