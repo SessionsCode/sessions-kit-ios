@@ -334,6 +334,12 @@ struct CheckInStub: View {
                 // The booked page's resource-card surface, the payment and
                 // place cards' own.
                 .sessionsResourceCard()
+                // Anywhere on the stub opens the code — the spot line, the
+                // gaps and the chevron too, as the web's and Android's stubs
+                // do. The QR, heading and Spot map buttons above keep their
+                // own taps.
+                .contentShape(Rectangle())
+                .onTapGesture { model.sheet = .checkIn }
             }
         }
     }

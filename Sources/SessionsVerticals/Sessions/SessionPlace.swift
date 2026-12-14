@@ -54,10 +54,8 @@ struct SessionPlace {
         var labels: [String] = []
         if let address = address?.nilIfBlank {
             labels.append(address)
-            if let street = address.split(whereSeparator: { $0 == "," || $0.isNewline }).first?
-                .trimmingCharacters(in: .whitespaces).nilIfBlank {
-                labels.append(street)
-            }
+            // The street line as the card draws it.
+            labels.append(Self.addressLines(address, name: name).street)
         }
         if let name = name.nilIfBlank {
             labels.append(name)
@@ -68,6 +66,31 @@ struct SessionPlace {
     }
 
     var inputLabels: [Text] { inputLabelStrings.map { Text($0) } }
+
+    /// The address as the check-in card draws it: the street line ("390 Bank
+    /// St"), then the rest ("Ottawa, ON K2P 1Y5"). With no address, the
+    /// place's name alone.
+    var addressLines: (street: String, locality: String?) {
+        Self.addressLines(address, name: name)
+    }
+
+    nonisolated static func addressLines(_ address: String?, name: String) -> (street: String, locality: String?) {
+        guard let address = address?.trimmingCharacters(in: .whitespacesAndNewlines), !address.isEmpty else {
+            return (name, nil)
+        }
+        var parts = address.split(whereSeparator: { $0 == "," || $0.isNewline })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return (name, nil) }
+        // "390, rue Bank, Ottawa": a civic number set off by a comma, as
+        // Québec writes it, stays with its street.
+        if parts.count > 1, parts[0].range(of: #"^\d+[A-Za-z]?$"#, options: .regularExpression) != nil {
+            parts[0] = "\(parts[0]), \(parts[1])"
+            parts.remove(at: 1)
+        }
+        let rest = parts.dropFirst().joined(separator: ", ")
+        return (parts[0], rest.isEmpty ? nil : rest)
+    }
 
     var coordinate: CLLocationCoordinate2D? {
         guard let latitude, let longitude else { return nil }
@@ -135,11 +158,26 @@ struct CheckInPlaceCard: View {
                     .foregroundStyle(brand.accentTextColor)
                     .frame(width: SessionsResourceCard.leadingColumn, height: SessionsResourceCard.lineHeight)
                     .accessibilityHidden(true)
-                Text(place.address?.nilIfBlank ?? place.name)
-                    .font(SessionsTypography.rowSubtitle)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
+                // The street on its own line, the city and postcode under it,
+                // quieter: a long address reads at a glance rather than
+                // wrapping mid-postcode.
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(place.addressLines.street)
+                        .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    if let locality = place.addressLines.locality {
+                        Text(locality)
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                            // Two, not one: at larger text sizes, or with
+                            // "Ottawa (Ontario) K2P 1Y5", one line cut the
+                            // postcode — what the split is there to keep.
+                            .lineLimit(2)
+                    }
+                }
                     .frame(maxWidth: .infinity, minHeight: SessionsResourceCard.lineHeight, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
                     // The card's tap, spoken: "Directions to Studio A", then
                     // the address. The ⋯ beside it stays its own button.
                     .accessibilityLabel(Text(L10n.format("sessionDetail.directionsTo %@", place.name)))
