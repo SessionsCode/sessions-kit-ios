@@ -1104,17 +1104,26 @@ struct ProductCheckoutPage: View {
         if !model.blocks.isEmpty {
             PurchaseBlocksView(responses: model.blocks, businessName: model.seller.name)
         }
-        if model.showsCodes, model.gate != .signIn {
-            ProductCodesView(model: model)
-        }
         if model.isGiftedMembership {
             Text(L10n.string("products.gift.membershipNote"))
                 .font(SessionsTypography.caption)
                 .foregroundStyle(Color.sessionsSubduedText)
         }
         if model.paysByCard {
-            CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard, tagsCardRow: true)
-                .disabled(model.phase == .submitting)
+            CheckoutPaymentSection(
+                testMode: model.isTestMode,
+                testCard: $model.testCard,
+                tagsCardRow: true,
+                cardExtra: showsCodes ? AnyView(ProductCodesView(model: model)) : nil
+            )
+            .disabled(model.phase == .submitting)
+            .transition(.sessionsCollapse)
+        }
+        // The codes sit in the card's row, as they take money off what the
+        // card pays. A code that covers the whole price takes the card away
+        // with it, so then an applied one stays in its place, removable.
+        if showsCodes, !model.paysByCard, model.appliedDiscountCode != nil || model.appliedGiftCardCode != nil {
+            ProductCodesView(model: model)
                 .transition(.sessionsCollapse)
         }
         if model.showsRecurringToggle {
@@ -1129,6 +1138,9 @@ struct ProductCheckoutPage: View {
             GuestBuyerForm(guest: guest)
         }
     }
+
+    /// The discount and gift-card codes are offered on this product.
+    private var showsCodes: Bool { model.showsCodes && model.gate != .signIn }
 
     private var giftFields: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.md) {

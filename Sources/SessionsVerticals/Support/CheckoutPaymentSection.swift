@@ -15,6 +15,9 @@ import SessionsDesignSystem
 ///   a real card; in live mode the line that says the card comes next, on
 ///   Stripe's sheet. Both sit inside the card's row (``CardPaymentDetails``);
 ///   an `options` list that draws them itself sets `cardFormInOptions`.
+/// - `cardExtra` closes the card's row, under its form: the discount and
+///   gift-card codes, which only ever take money off what the card pays. An
+///   `options` list puts them in its own card row.
 struct CheckoutPaymentSection<Options: View>: View {
     let testMode: Bool
     @Binding var testCard: TestCard
@@ -27,6 +30,8 @@ struct CheckoutPaymentSection<Options: View>: View {
     /// The `options` list holds the card's form inside the card's row, so
     /// the section doesn't draw it under the list.
     var cardFormInOptions = false
+    /// Last in the card's row, under its form (the codes).
+    var cardExtra: AnyView? = nil
     @ViewBuilder var options: () -> Options
 
     @Environment(\.brandTheme) private var brand
@@ -51,7 +56,10 @@ struct CheckoutPaymentSection<Options: View>: View {
             rows: [PaymentOptionRow(value: 0, method: .card(brand: testMode ? testCard.brand : nil), primary: L10n.string("payment.card"), tagsTestMode: tagsTestMode)],
             selection: .constant(0)
         ) { _ in
-            CardPaymentDetails(testMode: testMode, testCard: $testCard)
+            VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                CardPaymentDetails(testMode: testMode, testCard: $testCard)
+                if let cardExtra { cardExtra }
+            }
         }
     }
 
@@ -103,11 +111,12 @@ struct CheckoutPaymentSection<Options: View>: View {
 }
 
 extension CheckoutPaymentSection where Options == EmptyView {
-    init(testMode: Bool, testCard: Binding<TestCard>, tagsCardRow: Bool = false) {
+    init(testMode: Bool, testCard: Binding<TestCard>, tagsCardRow: Bool = false, cardExtra: AnyView? = nil) {
         self.testMode = testMode
         self._testCard = testCard
         self.cardSelected = true
         self.tagsCardRow = tagsCardRow
+        self.cardExtra = cardExtra
         self.options = { EmptyView() }
     }
 }

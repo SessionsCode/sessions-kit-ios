@@ -120,23 +120,32 @@ public struct BuyerProductsView: View {
     private func content(_ model: BusinessCatalogModel) -> some View {
         LoadingView(model.status, isEmpty: { $0.products.isEmpty }, retry: { Task { await model.load() } }) { payload in
             ScrollView {
-                PriceBoard(
-                    items: ShopItem.catalogue(payload.products),
-                    // Headed on the business's photos, in the home products
-                    // block's heading style, as the web's board is.
-                    sectionPhotos: payload.sectionImages.map {
-                        ShopItem.Image(url: Self.assetURL($0.url, base: session.origin), thumbHash: $0.thumbHash)
-                    },
-                    headingStyle: payload.headingStyle,
-                    currencyCode: payload.header.currency,
-                    timeZone: TimeZone(identifier: payload.header.timezone) ?? .current,
-                    taxAddedAtCheckout: payload.header.taxAddedAtCheckout
-                ) { item in
-                    if let product = payload.products.first(where: { $0.id == item.id }) {
-                        open(product)
+                VStack(spacing: 0) {
+                    PriceBoard(
+                        items: ShopItem.catalogue(payload.products),
+                        // Headed on the business's photos, in the home products
+                        // block's heading style, as the web's board is.
+                        sectionPhotos: payload.sectionImages.map {
+                            ShopItem.Image(url: Self.assetURL($0.url, base: session.origin), thumbHash: $0.thumbHash)
+                        },
+                        headingStyle: payload.headingStyle,
+                        currencyCode: payload.header.currency,
+                        timeZone: TimeZone(identifier: payload.header.timezone) ?? .current,
+                        taxAddedAtCheckout: payload.header.taxAddedAtCheckout
+                    ) { item in
+                        if let product = payload.products.first(where: { $0.id == item.id }) {
+                            open(product)
+                        }
+                    }
+                    .padding()
+                    // Under the board, as at the foot of Home and the web's Shop
+                    // page: redeem a gift card into this account.
+                    if host.isSignedIn, let business = chrome.chrome, business.hasGiftCards {
+                        ProductsRedeemGiftCard(client: session.client, businessId: business.id, handle: session.handle)
+                            .padding(.top, SessionsSpacing.sm)
+                            .padding(.bottom, SessionsSpacing.xl)
                     }
                 }
-                .padding()
             }
             .refreshable { await model.load() }
         } empty: {

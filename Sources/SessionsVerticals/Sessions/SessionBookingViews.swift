@@ -1984,9 +1984,15 @@ struct CheckoutPaymentFields: View {
                     PaymentOptionList(rows: paymentRows, selection: paymentChoice) { choice in
                         switch choice {
                         case .card:
-                            // The card's form inside its row, once chosen.
-                            CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
-                                .id(Self.openedChoice)
+                            // The card's form inside its row, once chosen,
+                            // then the codes: they only ever take money off
+                            // what the card pays, so they leave with it when
+                            // a pass or credit is chosen.
+                            VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                                CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                                if showsCodes { codes }
+                            }
+                            .id(Self.openedChoice)
                         case .buyPass:
                             // The passes to choose from, then the card the
                             // pass is paid with: the web's `BuyPassDetails`.
@@ -2005,36 +2011,13 @@ struct CheckoutPaymentFields: View {
                 // not faded, just not tappable — only Pay spins.
                 .allowsHitTesting(model.phase != .submitting)
             } else if chargesCard {
-                CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard)
-                    .disabled(model.phase == .submitting)
-                    .transition(.sessionsCollapse)
-            }
-
-            if model.paysByCard, model.subtotal > 0, !model.joinsWaitlist {
-                DisclosureGroup(isExpanded: $showCodes) {
-                    VStack(spacing: SessionsSpacing.md) {
-                        SessionsFieldGroup([
-                            SessionsField(
-                                id: "code.discount",
-                                label: L10n.string("showtimes.discountCode"),
-                                kind: .code,
-                                text: $model.discountCode
-                            ),
-                            SessionsField(
-                                id: "code.giftCard",
-                                label: L10n.string("showtimes.giftCardCode"),
-                                kind: .code,
-                                text: $model.giftCardCode
-                            ),
-                        ])
-                        Button(L10n.string("showtimes.applyCodes")) { model.applyCodes() }
-                            .buttonStyle(.sessions(.secondary))
-                    }
-                    .padding(.top, SessionsSpacing.md)
-                } label: {
-                    Text(L10n.string("showtimes.addCode")).font(SessionsTypography.rowTitle)
-                }
-                .tint(brand.accentTextColor)
+                CheckoutPaymentSection(
+                    testMode: model.isTestMode,
+                    testCard: $model.testCard,
+                    cardExtra: showsCodes ? AnyView(codes) : nil
+                )
+                .disabled(model.phase == .submitting)
+                .transition(.sessionsCollapse)
             }
 
             // Add-ons: the tip and the donation, one section, shown while
@@ -2088,6 +2071,41 @@ struct CheckoutPaymentFields: View {
         .disabled(model.holdLost)
         .opacity(model.holdLost ? 0.4 : 1)
         .sessionsAnimation(value: model.holdLost)
+    }
+
+    /// The codes ride only a card checkout for the session itself, as the
+    /// tip and the donation do.
+    private var showsCodes: Bool {
+        model.paysByCard && model.subtotal > 0 && !model.joinsWaitlist
+    }
+
+    /// "Add code": the discount and gift-card codes, folded away, last in the
+    /// card's row.
+    private var codes: some View {
+        DisclosureGroup(isExpanded: $showCodes) {
+            VStack(spacing: SessionsSpacing.md) {
+                SessionsFieldGroup([
+                    SessionsField(
+                        id: "code.discount",
+                        label: L10n.string("showtimes.discountCode"),
+                        kind: .code,
+                        text: $model.discountCode
+                    ),
+                    SessionsField(
+                        id: "code.giftCard",
+                        label: L10n.string("showtimes.giftCardCode"),
+                        kind: .code,
+                        text: $model.giftCardCode
+                    ),
+                ])
+                Button(L10n.string("showtimes.applyCodes")) { model.applyCodes() }
+                    .buttonStyle(.sessions(.secondary))
+            }
+            .padding(.top, SessionsSpacing.md)
+        } label: {
+            Text(L10n.string("showtimes.addCode")).font(SessionsTypography.rowTitle)
+        }
+        .tint(brand.accentTextColor)
     }
 }
 
