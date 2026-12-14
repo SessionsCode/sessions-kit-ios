@@ -9,6 +9,10 @@ import WidgetKit
 /// where to go and the party's spot — the booked view's check-in step,
 /// where the buyer looks on the way there.
 public struct BookingActivityAttributes: ActivityAttributes {
+    /// The server's end push sends a state of its own (`FINAL_CONTENT_STATE`
+    /// in sessions-tempo's `end-booking-live-activities.ts`), and iOS drops a
+    /// push whose state doesn't decode: a new required field here needs a
+    /// value there too.
     public struct ContentState: Codable, Hashable, Sendable {
         /// "Spot 5", "Spots 3, 4 and 9"; nil with no map. A spot change
         /// updates the activity.
@@ -76,6 +80,13 @@ public struct BookingActivityAttributes: ActivityAttributes {
     }
 }
 
+/// The activities whose push tokens are already being watched, so one met
+/// both among the running ones and as an update is watched once.
+private actor SeenActivities {
+    private var ids: Set<String> = []
+    func insert(_ id: String) -> Bool { ids.insert(id).inserted }
+}
+
 /// Starts, updates and ends the booking Live Activity, and keeps the widgets'
 /// next booking in step. The app calls it where a booking lands, changes or
 /// is cancelled; every call is safe when Live Activities are off.
@@ -138,7 +149,71 @@ public enum BookingLiveActivity {
               booking.startAt > now,
               booking.startAt.timeIntervalSince(now) <= window
         else { return }
-        _ = try? Activity.request(attributes: BookingActivityAttributes(booking), content: content, pushType: nil)
+        let attributes = BookingActivityAttributes(booking)
+        // With a push token, so the server can end it when the class is over
+        // (``watchPushTokens(_:)``); a build without push falls back to none.
+        if (try? Activity.request(attributes: attributes, content: content, pushType: .token)) == nil {
+            _ = try? Activity.request(attributes: attributes, content: content, pushType: nil)
+        }
+    }
+
+    /// Where a push token goes: the activity's id, its session and the
+    /// token. The app sends it to the server, which ends the activity with
+    /// a push once its class is over — iOS only redraws an activity at its
+    /// stale date when it chooses to, and keeps it up to eight hours, so
+    /// without that push a finished class can read "Now" all morning unless
+    /// the app is opened.
+    public typealias PushTokenRegistration = @Sendable (_ activityId: String, _ sessionId: String, _ token: String) async -> Void
+
+    /// Hands every booking activity's push token to `register`: the running
+    /// ones', and each new one's as iOS issues or rotates it. Called once,
+    /// at launch; later calls do nothing.
+    public static func watchPushTokens(_ register: @escaping PushTokenRegistration) {
+        guard pushTokenRegistration == nil else { return }
+        pushTokenRegistration = register
+        Task.detached {
+            let seen = SeenActivities()
+            await withTaskGroup(of: Void.self) { group in
+                // Each activity is found again by id inside its own task, so
+                // no activity handle crosses into it.
+                let watch: @Sendable (String) async -> Void = { id in
+                    guard let activity = Activity<BookingActivityAttributes>.activities.first(where: { $0.id == id }),
+                          await seen.insert(id)
+                    else { return }
+                    let sessionId = activity.attributes.sessionId
+                    for await token in activity.pushTokenUpdates {
+                        await register(id, sessionId, hex(token))
+                    }
+                }
+                for id in Activity<BookingActivityAttributes>.activities.map(\.id) {
+                    group.addTask { await watch(id) }
+                }
+                for await activity in Activity<BookingActivityAttributes>.activityUpdates {
+                    let id = activity.id
+                    group.addTask { await watch(id) }
+                }
+            }
+        }
+    }
+
+    /// Sends every running activity's current token again. A token goes out
+    /// once as iOS hands it over, and that send can be lost — signed out
+    /// for a moment, offline — so the app repeats it whenever it reads the
+    /// account's bookings; the server takes the same token twice as once.
+    public static func resendPushTokens() {
+        guard let register = pushTokenRegistration else { return }
+        Task.detached {
+            for activity in Activity<BookingActivityAttributes>.activities {
+                guard let token = activity.pushToken else { continue }
+                await register(activity.id, activity.attributes.sessionId, hex(token))
+            }
+        }
+    }
+
+    private static var pushTokenRegistration: PushTokenRegistration?
+
+    private nonisolated static func hex(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
     }
 
     /// A white-label app's business, as its chrome loaded: the widgets wear
@@ -174,14 +249,16 @@ public enum BookingLiveActivity {
         }
         NextBookingStore.write(merged)
         WidgetCenter.shared.reloadAllTimelines()
+        // Signed in and online: any token whose first send was lost goes now.
+        resendPushTokens()
         let live = Set(bookings.map(\.sessionId))
         end(dismissal: .default) { !live.contains($0.sessionId) || $0.over.isAtOrBefore(now) }
     }
 
     /// The app opened: any activity whose class is already over comes off
-    /// the Lock Screen. Without a push to end it, an activity outlives its
-    /// class until iOS's own eight-hour limit — its view shows it as over
-    /// meanwhile (``BookingActivityAttributes/over`` is its stale date).
+    /// the Lock Screen. The server's end push (``watchPushTokens(_:)``)
+    /// normally got there first; this covers an activity it couldn't reach,
+    /// which otherwise outlives its class until iOS's eight-hour limit.
     public static func endFinished(now: Date = .now) {
         end(dismissal: .immediate) { $0.over.isAtOrBefore(now) }
     }

@@ -2,6 +2,7 @@ import Foundation
 import SessionsModels
 import SessionsDesignSystem
 import SessionsLiveSurfaces
+import SessionsGraphQL
 
 /// What the apps tell the booking Live Activity and the next-booking widget,
 /// in the apps' own terms — so Go and Blueprint call one place and neither
@@ -143,6 +144,35 @@ public enum BookingSurfaces {
         #endif
     }
 
+    /// Sends each booking Live Activity's push token to the server, which
+    /// ends the activity once its class is over even if the app is never
+    /// opened. A white-label app answers its business's handle, as its push
+    /// registration names it; Sessions Go, which spans businesses, answers
+    /// nil. Call once, at launch.
+    public static func watchLiveActivityTokens(
+        client: GraphQLClient,
+        businessHandle: @escaping @Sendable () async -> String? = { nil }
+    ) {
+        #if os(iOS)
+        let appBundleId = Bundle.main.bundleIdentifier ?? ""
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        BookingLiveActivity.watchPushTokens { activityId, sessionId, token in
+            _ = try? await client.run(RegisterBookingLiveActivityMutation(variables: .init(
+                sessionId: sessionId,
+                liveActivityId: activityId,
+                token: token,
+                environment: environment,
+                appBundleId: appBundleId,
+                businessHandle: await businessHandle()
+            )))
+        }
+        #endif
+    }
+
     /// A booking was cancelled: off the Lock Screen and the widgets.
     public static func cancelled(sessionId: ID) {
         #if os(iOS)
@@ -156,6 +186,44 @@ public enum BookingSurfaces {
         BookingLiveActivity.signedOut()
         #endif
     }
+}
+
+/// Hands the server a booking Live Activity's push token, so it can end the
+/// activity when the session is over.
+struct RegisterBookingLiveActivityMutation: GraphQLOperation {
+    static let operationName = "RegisterBookingLiveActivity"
+    static let document = """
+    mutation RegisterBookingLiveActivity(
+      $sessionId: ID!
+      $liveActivityId: String!
+      $token: String!
+      $environment: PushEnvironment!
+      $appBundleId: String!
+      $businessHandle: String
+    ) {
+      registerBookingLiveActivity(
+        sessionId: $sessionId
+        liveActivityId: $liveActivityId
+        token: $token
+        environment: $environment
+        appBundleId: $appBundleId
+        businessHandle: $businessHandle
+      )
+    }
+    """
+
+    struct Variables: Encodable, Sendable {
+        let sessionId: String
+        let liveActivityId: String
+        let token: String
+        let environment: String
+        let appBundleId: String
+        let businessHandle: String?
+    }
+
+    struct Data: Decodable, Sendable { let registerBookingLiveActivity: Bool }
+
+    let variables: Variables
 }
 
 #if DEBUG
