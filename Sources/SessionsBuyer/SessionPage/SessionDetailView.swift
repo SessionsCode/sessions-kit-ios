@@ -646,7 +646,7 @@ public struct SessionDetailView: View {
           // and a card can always grow into a page: the screen (with what
           // runs under the bar), plus the photo and the heading's own height.
           .frame(
-              minHeight: geometry.size.height + geometry.safeAreaInsets.top + (leadsWithCover ? geometry.size.width * 3 / 4 : 0) + Self.headingRunway,
+              minHeight: geometry.size.height + geometry.safeAreaInsets.top + (leadsWithCover ? SessionCoverBand.height(width: geometry.size.width, topInset: 0) : 0) + Self.headingRunway,
               alignment: .top
           )
           }

@@ -1353,12 +1353,36 @@ private struct SessionFactGroup<Content: View>: View {
     }
 }
 
+/// The height of a session page's photo band (``SessionPhotoCover``), for
+/// the band itself and for anything that makes room for it (the page's
+/// scroll runway): 3:2 of the width, `topInset` included — the shape covers
+/// are uploaded at (`COVER_ASPECT` in `packages/core/cover-image.ts`) — or
+/// 16:9 from 600pt wide (an iPad, a phone on its side; `COVER_WIDE_ASPECT`),
+/// never leaving less than 120pt of photo below the bar. Android's
+/// `sessionCoverBand` draws the same band.
+public enum SessionCoverBand {
+    public static let aspect: CGFloat = 3 / 2
+    public static let wideAspect: CGFloat = 16 / 9
+    public static let wideFromWidth: CGFloat = 600
+    public static let minimumClearHeight: CGFloat = 120
+
+    public static func height(width: CGFloat, topInset: CGFloat) -> CGFloat {
+        let aspect = width >= wideFromWidth ? wideAspect : aspect
+        return max(width / aspect, topInset + minimumClearHeight)
+    }
+}
+
 /// The activity's photo across the top of its page, edge to edge, as the
-/// web's session sheet leads with it: a 4:3 crop (taller by whatever runs
-/// under the container's bar) over the photo's ThumbHash and the row's own
-/// smaller copy while it loads. The title and when sit on the page under it.
-/// With no URL (a preview that can't say whether there's a photo) it holds
-/// the photo's band.
+/// web's session sheet leads with it, over the photo's ThumbHash and the
+/// row's own smaller copy while it loads. The title and when sit on the page
+/// under it. With no URL (a preview that can't say whether there's a photo)
+/// it holds the photo's band.
+///
+/// The band is 3:2 of the page's width *including* what runs up under the
+/// status bar and the bar's buttons — the shape covers are uploaded at
+/// (`packages/core/cover-image.ts`), so a phone shows the whole photo with
+/// the buttons floating on its top, and the header stays short. From 600pt
+/// wide it takes 16:9, as the web's desktop card does (``SessionCoverBand``).
 struct SessionPhotoCover: View {
     let url: URL?
     var placeholderURL: URL? = nil
@@ -1366,7 +1390,7 @@ struct SessionPhotoCover: View {
     var topInset: CGFloat = 0
     /// An event's poster: drawn whole at its own shape, below the status bar
     /// and the bar's buttons, since its printed date and wordmark run to its
-    /// top edge. A class's photo keeps the 4:3 crop up under the bar.
+    /// top edge. A class's photo keeps the 3:2 crop up under the bar.
     var showsWhole = false
     /// Grows up from its foot on a pull past the page's top.
     var stretches = false
@@ -1374,6 +1398,7 @@ struct SessionPhotoCover: View {
     var drifts = false
 
     @Environment(\.brandTheme) private var brand
+    @State private var wide = false
 
     var body: some View {
         if showsWhole, let url {
@@ -1400,12 +1425,21 @@ struct SessionPhotoCover: View {
 
     private var cropped: some View {
         Color.clear
-            .aspectRatio(4 / 3, contentMode: .fit)
-            .padding(.top, topInset)
+            .aspectRatio(wide ? SessionCoverBand.wideAspect : SessionCoverBand.aspect, contentMode: .fit)
+            .frame(maxWidth: .infinity, minHeight: topInset + SessionCoverBand.minimumClearHeight)
+            // 16:9 from 600pt wide, measured rather than read off the size
+            // class, so an iPhone on its side takes it as Android's does.
+            .onGeometryChange(for: Bool.self) { $0.size.width >= SessionCoverBand.wideFromWidth } action: { wide = $0 }
             // Behind, not beside: the photo takes the band's size rather
             // than widening the page with its own.
             .background {
                 photo
+                    // Held to the band: a filled photo (or the row's copy
+                    // under it) of another shape would otherwise size the
+                    // art past the band, the clip below would follow it,
+                    // and the photo would run on under the business's mark,
+                    // which hangs half off the band's real foot.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .coverParallax(drifts)
                     .coverStretch(stretches)
                     // Open at the top, so the stretch can grow past it.
