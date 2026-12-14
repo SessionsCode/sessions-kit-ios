@@ -52,6 +52,29 @@ public struct ScheduleFilterBar<Filters: View>: View {
     }
 }
 
+/// List, Week or Month, from the bar: the schedule's layout, on its own
+/// where search and filters live elsewhere (the app's search tab).
+public struct ScheduleLayoutMenu: View {
+    @Binding private var mode: ScheduleViewMode
+
+    public init(mode: Binding<ScheduleViewMode>) {
+        _mode = mode
+    }
+
+    public var body: some View {
+        Menu {
+            Picker(L10n.string("schedule.mode.label"), selection: $mode) {
+                ForEach(ScheduleViewMode.allCases) { mode in
+                    Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                }
+            }
+        } label: {
+            Label(L10n.string("schedule.mode.label"), systemImage: mode.systemImage)
+        }
+        .accessibilityValue(mode.title)
+    }
+}
+
 public extension ScheduleFilterBar where Filters == EmptyView {
     init(mode: Binding<ScheduleViewMode>) {
         self.init(mode: mode) { EmptyView() }

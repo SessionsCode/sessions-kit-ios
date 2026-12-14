@@ -7,7 +7,8 @@ import SessionsModels
 /// (Sessions Kit, inside a business's own app) offers none, and the screens
 /// leave out the links that would switch to one.
 public enum BuyerTab: String, Hashable, Sendable {
-    case home, schedule, account, debug
+    /// `search`: the schedule's search, a tab apart at the bar's trailing end.
+    case home, schedule, account, search, debug
 }
 
 /// Where the buyer screens ask to go: a tab, a filtered schedule, a session,
@@ -51,6 +52,9 @@ public final class BuyerRouter {
     /// When set, the Schedule tab drops its filters and pushed screens so it
     /// lands on today's sessions, and clears it (a home "scheduleToday" CTA).
     public var pendingScheduleToday = false
+    /// The search tab's query: its field (drawn in the tab bar while the
+    /// search tab is picked) and its results, the search tab's schedule.
+    public var scheduleQuery = ""
 
     public init(_ selection: BuyerTab, tabs: Set<BuyerTab> = [.home, .schedule, .account]) {
         self.selection = selection
@@ -78,23 +82,29 @@ public final class BuyerRouter {
         selection = .account
     }
 
+    /// Where a searched or filtered schedule opens: the search tab where the
+    /// host has one (its Schedule tab draws everything), else Schedule.
+    public var searchTab: BuyerTab { offers(.search) ? .search : .schedule }
+
     /// The business's whole Schedule, searched for `text`.
     public func showSchedule(searching text: String) {
         guard offers(.schedule) else { return }
         pendingScheduleSearch = text
-        selection = .schedule
+        selection = searchTab
     }
 
     public func showSchedule(filteredByStaff name: String) {
         guard offers(.schedule) else { return }
         pendingStaffFilter = name
-        selection = .schedule
+        selection = searchTab
     }
 
     public func showSchedule(filteredByActivity id: ID?) {
         guard offers(.schedule) else { return }
+        // No class named: the whole schedule.
+        guard id != nil else { selection = .schedule; return }
         pendingActivityFilter = id
-        selection = .schedule
+        selection = searchTab
     }
 
     public func showSession(_ id: ID) {

@@ -22,6 +22,54 @@ public enum ScheduleRequest: Equatable, Sendable {
     case refresh(focus: ID?)
 }
 
+/// Where a ``BusinessScheduleScreen`` keeps its search and filters.
+public enum SchedulePresentation: Equatable, Sendable {
+    /// The search field in the bar and one filter button whose sheet holds
+    /// the layout and every facet: a host with no search of its own
+    /// (Sessions Kit's element).
+    case searchInBar
+    /// The whole schedule with nothing over it but a layout menu: the host
+    /// searches elsewhere (the app's search tab, a search button), so the bar
+    /// keeps clear of the page menu its title opens.
+    case browse
+    /// The search screen: the search field (inside a search tab's stack, iOS
+    /// draws it in the tab bar), the header with the one filter button whose
+    /// sheet holds every facet, and the sessions that match as a list. The
+    /// query is the host's `searchText` where it passes one.
+    case search
+    /// The whole schedule, its search a button at the foot of the screen's
+    /// trailing corner (a page pushed inside another app's tabs, with no
+    /// search tab of its own: Sessions Go). Tapped, it opens into the field
+    /// and every facet comes in as a row of menus under the bar.
+    case searchButton
+
+    /// Showing as the search screen: the search tab's, or the search button
+    /// opened (`searchPresented`). Closed, the schedule shows everything again.
+    public func isSearchScreen(searchPresented: Bool) -> Bool {
+        switch self {
+        case .search: true
+        case .searchButton: searchPresented
+        case .searchInBar, .browse: false
+        }
+    }
+
+    /// Whether the search and filters narrow the list: in the bar's search,
+    /// or on the search screen. A schedule that searches elsewhere lists
+    /// everything at its place.
+    public func narrows(searchPresented: Bool) -> Bool {
+        self == .searchInBar || isSearchScreen(searchPresented: searchPresented)
+    }
+
+    /// Whether a host's searched and filtered links (a staff card's "See
+    /// all", a class's link, a carried-over search) land here: everywhere
+    /// but the schedule that only browses.
+    public var takesSearchLinks: Bool { self != .browse }
+
+    /// Whether today's link and a session's land here: everywhere but the
+    /// search tab, which only searches.
+    public var takesScheduleLinks: Bool { self != .search }
+}
+
 /// A business's whole schedule — the business's Schedule in both buyer apps:
 /// Blueprint's tab, and the page Sessions Go pushes over a business. A list
 /// by day (or a week or a month) with the business's bookable times and
@@ -38,6 +86,7 @@ public struct BusinessScheduleScreen: View {
     private let businessIconURL: URL?
     private let locations: PublicLocationPages
     private let selectedLocation: ID?
+    private let presentation: SchedulePresentation
     @Binding private var request: ScheduleRequest?
     private let onOpenSession: @MainActor (ScheduleSession, [ScheduleSession]) -> Void
 
@@ -50,7 +99,11 @@ public struct BusinessScheduleScreen: View {
     @State private var booking: BookingSectionModel?
     @State private var filters = ScheduleFilters()
     @State private var showingFilters = false
-    @State private var search = ""
+    @State private var ownSearch = ""
+    /// The host's query, when its field is the host's (a search tab's).
+    private let searchText: Binding<String>?
+    /// The search button opened into its field (`.searchButton`).
+    @State private var searchPresented = false
     /// An activity asked for before the rows that name it had loaded.
     @State private var pendingActivity: ID?
     /// Rows at least half on screen, so a refresh's focus only scrolls when
@@ -69,6 +122,8 @@ public struct BusinessScheduleScreen: View {
         request: Binding<ScheduleRequest?> = .constant(nil),
         modeStorageKey: String = "scheduleViewMode",
         initialMode: ScheduleViewMode = .list,
+        presentation: SchedulePresentation = .searchInBar,
+        searchText: Binding<String>? = nil,
         onOpenSession: @escaping @MainActor (ScheduleSession, [ScheduleSession]) -> Void
     ) {
         self.handle = handle
@@ -76,6 +131,8 @@ public struct BusinessScheduleScreen: View {
         self.businessIconURL = businessIconURL
         self.locations = locations
         self.selectedLocation = selectedLocation
+        self.presentation = presentation
+        self.searchText = searchText
         self._request = request
         self.onOpenSession = onOpenSession
         self._modeRaw = AppStorage(wrappedValue: initialMode.rawValue, modeStorageKey)
@@ -84,9 +141,18 @@ public struct BusinessScheduleScreen: View {
     /// The screen's title, for the button or tab that opens it.
     public static var title: String { ScheduleCopy.title }
 
+    /// What's searched for: the host's query, else the screen's own.
+    private var searchBinding: Binding<String> { searchText ?? $ownSearch }
+
+    private var search: String {
+        get { searchBinding.wrappedValue }
+        nonmutating set { searchBinding.wrappedValue = newValue }
+    }
+
     private var mode: Binding<ScheduleViewMode> {
         Binding(
-            get: { ScheduleViewMode(rawValue: modeRaw) ?? .list },
+            // Search results are a list: the layout is the schedule's.
+            get: { isSearchScreen ? .list : ScheduleViewMode(rawValue: modeRaw) ?? .list },
             set: { modeRaw = $0.rawValue }
         )
     }
@@ -99,25 +165,39 @@ public struct BusinessScheduleScreen: View {
                 ScheduleSkeleton()
             }
         }
-        .navigationTitle(Self.title)
+        .navigationTitle(presentation == .search ? ScheduleCopy.searchTitle : Self.title)
         .background(brand.surfaceSecondaryBackground)
-        .searchable(
-            text: $search,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: ScheduleCopy.searchPrompt
-        )
+        .modifier(SearchPlacement(presentation: presentation, search: searchBinding, isPresented: $searchPresented))
         .toolbar {
-            // Search and every filter in one place: the box above, this
-            // button's sheet for the layout and the facets.
-            ToolbarItem(placement: .primaryAction) {
-                ScheduleFilterButton(isFiltering: activeFilters.isActive) { showingFilters = true }
+            if presentation == .searchInBar || isSearchScreen {
+                // Search and every filter in one place: the field, and this
+                // one button's sheet holding every facet. On the search
+                // screen it stays in the header while the field is focused,
+                // and counts the filters that narrow the results.
+                ToolbarItem(placement: .primaryAction) {
+                    ScheduleFilterButton(isFiltering: activeFilters.isActive) { showingFilters = true }
+                        .badge(isSearchScreen ? activeFilters.count : 0)
+                }
+            } else if presentation == .browse || presentation == .searchButton {
+                // The one thing the filter sheet held that isn't a filter;
+                // the search screen holds the rest.
+                ToolbarItem(placement: .primaryAction) {
+                    ScheduleLayoutMenu(mode: mode)
+                }
+            }
+            if presentation == .searchButton {
+                // The search button at the foot of the screen, in its
+                // trailing corner; tapped, it opens into the field.
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                DefaultToolbarItem(kind: .search, placement: .bottomBar)
             }
         }
         .sheet(isPresented: $showingFilters) {
             ScheduleFilterSheet(
                 options: filterOptions,
                 filters: $filters,
-                mode: mode,
+                // Search results are a list: the sheet is only filters there.
+                mode: isSearchScreen ? nil : mode,
                 showsBooking: offersBookingFacet
             )
             .brandTheme(brand)
@@ -135,6 +215,11 @@ public struct BusinessScheduleScreen: View {
             applyPendingActivity()
         }
         .onChange(of: request, initial: true) { _, _ in apply() }
+        // The search button's Cancel: the system clears the query; the
+        // filters go with it, so the schedule is whole again.
+        .onChange(of: searchPresented) { _, presented in
+            if presentation == .searchButton, !presented { filters = ScheduleFilters() }
+        }
     }
 
     @discardableResult
@@ -156,6 +241,14 @@ public struct BusinessScheduleScreen: View {
     private func apply() {
         guard let request else { return }
         self.request = nil
+        // A searched or filtered schedule opens the search button into its
+        // screen, where the filter shows on its chip.
+        if presentation == .searchButton {
+            switch request {
+            case .staff, .activity, .search: searchPresented = true
+            case .today, .refresh: break
+            }
+        }
         switch request {
         case .staff(let name):
             search = ""
@@ -268,7 +361,7 @@ public struct BusinessScheduleScreen: View {
         // Only when they have something to show: an empty section still takes
         // the stack's spacing, an empty band above the first day. A search
         // is for sessions, so it sets them aside.
-        let searching = !search.trimmingCharacters(in: .whitespaces).isEmpty
+        let searching = !search.trimmingCharacters(in: .whitespaces).isEmpty || (isSearchScreen && activeFilters.isActive)
         if !searching, let booking, !booking.activities.isEmpty {
             BookingSection(model: booking)
                 .padding(.horizontal, SessionsSpacing.lg)
@@ -345,6 +438,10 @@ public struct BusinessScheduleScreen: View {
 
     // MARK: - Filtering
 
+    private var isSearchScreen: Bool { presentation.isSearchScreen(searchPresented: searchPresented) }
+
+    private var narrows: Bool { presentation.narrows(searchPresented: searchPresented) }
+
     /// The sheet's filters as they apply: on per-location pages the switcher
     /// owns location, so a name picked before the pages were turned on is
     /// set aside rather than filtering out of sight.
@@ -359,8 +456,7 @@ public struct BusinessScheduleScreen: View {
     /// none), passing the sheet's filters and naming what's searched for.
     private func shows(_ row: ScheduleSession) -> Bool {
         locations.scheduleShows(sessionAt: row.locationId, selected: selectedLocation)
-            && activeFilters.matches(row)
-            && ScheduleFilters.searchMatches(search, row)
+            && (!narrows || (activeFilters.matches(row) && ScheduleFilters.searchMatches(search, row)))
     }
 
     /// Booked / Not booked, once the viewer holds a place on any loaded row:
@@ -373,6 +469,49 @@ public struct BusinessScheduleScreen: View {
         // One control per facet: the switcher owns location on per-location
         // pages, so the sheet leaves it out.
         ScheduleFilters.Options(rows: model?.rows ?? [], includeLocations: !locations.isEnabled)
+    }
+}
+
+// MARK: - Presentation
+
+/// The search field where the presentation keeps it: in the bar, the host's
+/// (a search tab draws it at the foot of the screen), or nowhere.
+private struct SearchPlacement: ViewModifier {
+    let presentation: SchedulePresentation
+    @Binding var search: String
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        switch presentation {
+        case .searchInBar:
+            content.searchable(
+                text: $search,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: ScheduleCopy.searchPrompt
+            )
+        case .search:
+            // Inside a search tab's stack, iOS draws the field in the tab bar
+            // at the foot of the screen. The header (title, the one filter
+            // button) stays while the field is focused or holds a query.
+            content
+                .searchable(text: $search, prompt: ScheduleCopy.searchPrompt)
+                .searchPresentationToolbarBehavior(.avoidHidingContent)
+        case .searchButton:
+            // iOS 26 draws the field at the foot of the screen; minimized,
+            // it's a search button in the trailing corner until tapped.
+            content
+                .searchable(text: $search, isPresented: $isPresented, prompt: ScheduleCopy.searchPrompt)
+                .searchToolbarBehavior(.minimize)
+                // The header (title, filter button) stays while searching,
+                // so the one filter control is always in reach.
+                .searchPresentationToolbarBehavior(.avoidHidingContent)
+                // The host's tab bar would take the foot of the screen (and
+                // push the search up into the nav bar): a pushed schedule
+                // gives it up, as a detail page does.
+                .toolbarVisibility(.hidden, for: .tabBar)
+        case .browse:
+            content
+        }
     }
 }
 

@@ -502,6 +502,30 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "Rechercher dans l’horaire"
+          }
+        }
+      }
+    },
+    "schedule.searchTitle" : {
+      "comment" : "The schedule's search screen's title: the page the app's search tab opens.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "Rechercher"
           }
         }

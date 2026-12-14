@@ -317,7 +317,8 @@ public struct ScheduleFilterSheet: View {
                         }
                     }
                 }
-                if !options.locations.isEmpty {
+                // One place has nothing to narrow to (Android's rule too).
+                if options.locations.count > 1 {
                     filterSection(
                         L10n.string("schedule.filter.location", table: .schedule),
                         options: options.locations,
@@ -457,4 +458,6 @@ public enum ScheduleCopy {
     public static var title: String { L10n.string("schedule.title", table: .schedule) }
     /// The search box's prompt: "Search schedule".
     public static var searchPrompt: String { L10n.string("schedule.search", table: .schedule) }
+    /// The search screen's title: "Search".
+    public static var searchTitle: String { L10n.string("schedule.searchTitle", table: .schedule) }
 }
