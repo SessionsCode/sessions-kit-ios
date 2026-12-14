@@ -3,18 +3,17 @@ import SessionsDesignSystem
 import SessionsGraphQL
 import SessionsModels
 
-/// Every booking a pass or membership has paid for, newest first: what the
-/// web's purchase page lists under the card, read for one entitlement. The
-/// viewer's wallet is a handful of rows, so its own is found in the list, as
-/// the web's page does (no root field reads one entitlement by id).
+/// The bookings one pass or membership has paid for, newest first, a page
+/// at a time: what the web's purchase page lists under the card. Read for
+/// this entitlement alone on the server, so a years-long membership's page
+/// reads one page rather than every booking of every pass in the wallet.
 struct EntitlementBookingsQuery: GraphQLOperation {
     static let operationName = "EntitlementBookings"
     static let document = """
-    query EntitlementBookings {
+    query EntitlementBookings($entitlements: [EntityRef!], $after: String) {
       me {
-        entitlements(includeInactive: true) {
-          id
-          bookings {
+        bookings(entitlements: $entitlements, first: 25, after: $after, sort: startDesc) {
+          nodes {
             id
             status
             isGuestBooking
@@ -26,20 +25,28 @@ struct EntitlementBookingsQuery: GraphQLOperation {
               activity { id name business { id localization { timezone } } }
             }
           }
+          pageInfo { hasNextPage endCursor }
         }
       }
     }
     """
 
-    struct Variables: Encodable, Sendable {}
+    struct Variables: Encodable, Sendable {
+        let entitlements: [EntityRef]
+        let after: String?
+    }
 
     struct Data: Decodable, Sendable {
         struct Me: Decodable, Sendable {
-            let entitlements: [Entitlement]
+            let bookings: Connection
         }
-        struct Entitlement: Decodable, Sendable {
-            let id: ID
-            let bookings: [Booking]
+        struct Connection: Decodable, Sendable {
+            struct PageInfo: Decodable, Sendable {
+                let hasNextPage: Bool
+                let endCursor: String?
+            }
+            let nodes: [Booking]
+            let pageInfo: PageInfo
         }
         struct Booking: Decodable, Sendable, Identifiable {
             struct Participant: Decodable, Sendable { let name: String? }
@@ -71,7 +78,21 @@ struct EntitlementBookingsQuery: GraphQLOperation {
         let me: Me?
     }
 
-    let variables = Variables()
+    let variables: Variables
+
+    init(entitlement: ID, after: String? = nil) {
+        variables = Variables(entitlements: [EntityRef(id: entitlement)], after: after)
+    }
+}
+
+/// The pages of an entitlement's bookings read so far, and where the next
+/// one starts.
+struct PurchaseBookingsPage: Sendable {
+    var bookings: [EntitlementBookingsQuery.Data.Booking] = []
+    /// The cursor after the last row, while there is a next page.
+    var nextCursor: String?
+
+    var hasMore: Bool { nextCursor != nil }
 }
 
 /// The bookings a pass or membership paid for, on its purchase page: each
@@ -80,7 +101,12 @@ struct EntitlementBookingsQuery: GraphQLOperation {
 /// loads them (``load(_:host:)``): a `.task` here would sit on an empty view
 /// until they arrive, and never run.
 struct PurchaseBookingsSection: View {
-    let bookings: [EntitlementBookingsQuery.Data.Booking]
+    let page: PurchaseBookingsPage
+    /// Reads the next page; the button waits on it.
+    var onShowMore: () async -> Void = {}
+
+    @State private var loadingMore = false
+    private var bookings: [EntitlementBookingsQuery.Data.Booking] { page.bookings }
 
     @Environment(\.brandTheme) private var brand
 
@@ -100,6 +126,24 @@ struct PurchaseBookingsSection: View {
                         }
                     }
                     .sessionsCardSurface(padding: 0)
+                    if page.hasMore {
+                        Button {
+                            guard !loadingMore else { return }
+                            loadingMore = true
+                            Task {
+                                await onShowMore()
+                                loadingMore = false
+                            }
+                        } label: {
+                            HStack(spacing: SessionsSpacing.xs) {
+                                Text(L10n.string("purchases.bookings.showMore"))
+                                if loadingMore { ProgressView().controlSize(.small) }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(loadingMore)
+                    }
                 }
             }
         }
@@ -170,14 +214,31 @@ struct PurchaseBookingsSection: View {
         }
     }
 
-    /// Every booking entitlement `id` paid for, newest first, as the web's
-    /// purchase page lists them; none when the read fails.
-    static func load(_ id: ID, host: VerticalsHost) async -> [EntitlementBookingsQuery.Data.Booking] {
-        guard let result = try? await host.client.run(EntitlementBookingsQuery()) else { return [] }
-        let own = result.me?.entitlements.first { $0.id == id }?.bookings ?? []
-        return own.sorted {
-            ($0.session?.startAt?.date ?? .distantPast) > ($1.session?.startAt?.date ?? .distantPast)
-        }
+    /// The first page of what entitlement `id` paid for, newest first, as
+    /// the web's purchase page lists them; none when the read fails.
+    static func load(_ id: ID, host: VerticalsHost) async -> PurchaseBookingsPage {
+        await loadPage(id, after: nil, host: host) ?? PurchaseBookingsPage()
+    }
+
+    /// `page` with the next page of entitlement `id`'s bookings after it;
+    /// unchanged when the read fails, so the button stays to try again.
+    static func loadMore(_ id: ID, after page: PurchaseBookingsPage, host: VerticalsHost) async -> PurchaseBookingsPage {
+        guard let cursor = page.nextCursor,
+              let next = await loadPage(id, after: cursor, host: host) else { return page }
+        let seen = Set(page.bookings.map(\.id))
+        return PurchaseBookingsPage(
+            bookings: page.bookings + next.bookings.filter { !seen.contains($0.id) },
+            nextCursor: next.nextCursor
+        )
+    }
+
+    private static func loadPage(_ id: ID, after: String?, host: VerticalsHost) async -> PurchaseBookingsPage? {
+        guard let connection = try? await host.client.run(EntitlementBookingsQuery(entitlement: id, after: after)).me?.bookings
+        else { return nil }
+        return PurchaseBookingsPage(
+            bookings: connection.nodes,
+            nextCursor: connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : nil
+        )
     }
 }
 

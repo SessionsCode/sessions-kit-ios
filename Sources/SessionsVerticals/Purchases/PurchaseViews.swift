@@ -517,8 +517,8 @@ public struct PurchaseDetailView: View {
     /// The purchase as the last reload had it — a gift kept is now active.
     @State private var current: OwnedProduct?
     @State private var gift: PurchaseGiftModel?
-    /// Every booking it has paid for (``PurchaseBookingsSection``).
-    @State private var bookings: [EntitlementBookingsQuery.Data.Booking] = []
+    /// The pages of bookings it has paid for read so far (``PurchaseBookingsSection``).
+    @State private var bookings = PurchaseBookingsPage()
 
     public init(purchase: OwnedProduct, showsBusiness: Bool = false, onChange: @escaping () async -> Void = {}) {
         self.initial = purchase
@@ -565,7 +565,9 @@ public struct PurchaseDetailView: View {
                 // Every booking it has paid for, each opening its session —
                 // as the web's purchase page lists them.
                 if purchase.kind != .giftCard {
-                    PurchaseBookingsSection(bookings: bookings)
+                    PurchaseBookingsSection(page: bookings) {
+                        bookings = await PurchaseBookingsSection.loadMore(purchase.id, after: bookings, host: host)
+                    }
                 }
                 // The order behind it — lines, discount, tax, tip, total, how
                 // it was paid — and the way to pay what it still owes.

@@ -8,8 +8,9 @@ import UIKit
 /// surface the place card and the check-in stub share,
 /// ``SessionsResourceCard``): each method's mark, its name and what it has
 /// left or owes, and the amount tight beside a ⋯ on the first line's trailing
-/// edge; the booking's confirmation code once, under the first line; and an
-/// inset hairline between a split payment's methods. The ⋯ holds what can be
+/// edge; the booking's confirmation code once, under the first line — or, on
+/// a split payment, on its own row after the last method, so it never reads as
+/// one pass's code; and an inset hairline between a split payment's methods. The ⋯ holds what can be
 /// done with the payment (View receipt, Copy code with the code under it).
 ///
 /// Each line opens what paid: a pass or membership its purchase page (pushed,
@@ -50,6 +51,10 @@ struct BookedPaymentChip: View {
 
     private var hasMenu: Bool { receiptLink != nil || code != nil }
 
+    /// A split payment's code belongs to the booking, not to the first
+    /// method: it takes its own row after the last one.
+    private var isSplit: Bool { lines.count > 1 }
+
     private var card: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
@@ -57,12 +62,14 @@ struct BookedPaymentChip: View {
                     if index > 0 {
                         // Between a split payment's methods: a hairline from
                         // the text column, inset past the marks.
-                        Divider()
-                            .overlay(Color.primary.opacity(0.1))
-                            .padding(.leading, SessionsResourceCard.leadingColumn + SessionsSpacing.sm)
-                            .padding(.vertical, 6)
+                        hairline
                     }
                     opening(line, first: index == 0)
+                }
+                if isSplit, let code {
+                    hairline
+                    codeLine(code)
+                        .padding(.leading, SessionsResourceCard.leadingColumn + SessionsSpacing.sm)
                 }
             }
             .padding(.vertical, SessionsResourceCard.verticalPadding)
@@ -142,25 +149,38 @@ struct BookedPaymentChip: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                if first, !lines.isEmpty, let code {
-                    // A reference, not the news: the booking's code once,
-                    // a step quieter than what paid. The word gives way
-                    // before the code, which is never cut.
-                    HStack(spacing: 4) {
-                        Text(L10n.string("booking.confirmationCode.eyebrow"))
-                            .lineLimit(1)
-                        Text(code)
-                            .monospacedDigit()
-                            .fixedSize()
-                            .speechSpellsOutCharacters()
-                    }
-                    .font(SessionsTypography.caption)
-                    .foregroundStyle(Color.sessionsSubduedText)
-                    .accessibilityElement(children: .combine)
+                if first, lines.count == 1, let code {
+                    codeLine(code)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// Between a split payment's methods, and before its code: a hairline
+    /// from the text column, inset past the marks.
+    private var hairline: some View {
+        Divider()
+            .overlay(Color.primary.opacity(0.1))
+            .padding(.leading, SessionsResourceCard.leadingColumn + SessionsSpacing.sm)
+            .padding(.vertical, 6)
+    }
+
+    /// A reference, not the news: the booking's code once, a step quieter
+    /// than what paid. The word gives way before the code, which is never cut.
+    private func codeLine(_ code: String) -> some View {
+        HStack(spacing: 4) {
+            Text(L10n.string("booking.confirmationCode.eyebrow"))
+                .lineLimit(1)
+            Text(code)
+                .monospacedDigit()
+                .fixedSize()
+                .speechSpellsOutCharacters()
+        }
+        .font(SessionsTypography.caption)
+        .foregroundStyle(Color.sessionsSubduedText)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private func tile(_ method: BookedPaymentChipLine.Method?) -> some View {

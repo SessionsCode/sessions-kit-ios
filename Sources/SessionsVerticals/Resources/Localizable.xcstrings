@@ -4047,6 +4047,30 @@
         }
       }
     },
+    "purchases.bookings.showMore": {
+      "comment": "Button under a pass's or membership's Bookings list that loads its next page of older or newer bookings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar más"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher plus"
+          }
+        }
+      }
+    },
     "purchases.bought %@": {
       "extractionState": "manual",
       "localizations": {
