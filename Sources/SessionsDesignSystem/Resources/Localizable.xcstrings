@@ -236,6 +236,54 @@
         }
       }
     },
+    "businessNav.placesSearch": {
+      "comment": "Business nav, a brand with many businesses: the sheet's search field prompt.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search locations"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar ubicaciones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher un emplacement"
+          }
+        }
+      }
+    },
+    "businessNav.placesTitle %@": {
+      "comment": "Business nav, a brand with many businesses: the title of the sheet listing them. %@ is the brand's name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ locations"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubicaciones de %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emplacements %@"
+          }
+        }
+      }
+    },
     "businessNav.schedule": {
       "comment": "Business nav menu: the business schedule page",
       "extractionState": "manual",
@@ -260,6 +308,30 @@
         }
       }
     },
+    "businessNav.sessionsGo": {
+      "comment": "Business nav menu, Sessions Go only: the last row, which leaves the business for Sessions Go's home. The app's name, untranslated",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions Go"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions Go"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions Go"
+          }
+        }
+      }
+    },
     "businessNav.shop": {
       "comment": "Business nav menu: the passes and memberships page, under Home. Always \"Shop\" in the nav, whatever the page is titled",
       "extractionState": "manual",
@@ -280,6 +352,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boutique"
+          }
+        }
+      }
+    },
+    "businessNav.viewAll": {
+      "comment": "Business nav menu, a business in a brand: the nested menu's first row, which opens the brand's page with all its locations",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View all"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver todo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout voir"
           }
         }
       }

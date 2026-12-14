@@ -411,9 +411,10 @@ public struct OrganizationPlaceNear: Sendable, Hashable {
 
 public extension PublicPlaceSwitcherData {
     /// An organization's businesses as switcher rows — the web's
-    /// `organizationPlaces`. Listed under their region when they span more
-    /// than one (the visitor's own region first), else with no heading;
-    /// `heading` replaces the regions with one group ("More from Harbour Yoga").
+    /// `organizationPlaces`. Listed under their region and country
+    /// ("Ontario, Canada") when they span more than one region (the
+    /// visitor's own first), else with no heading; `heading` replaces the
+    /// regions with one group ("More from Harbour Yoga").
     static func organizationPlaces(
         _ businesses: [OrganizationPlaceBusiness],
         currentBusinessId: ID?,
@@ -423,13 +424,22 @@ public extension PublicPlaceSwitcherData {
     ) -> [Place] {
         struct Row {
             let business: OrganizationPlaceBusiness
+            /// What it's grouped and sorted by: its region, in its country.
             let region: String?
+            /// The group's heading: "Ontario, Canada".
+            let regionTitle: String?
             let isNear: Bool
             let detail: String?
         }
         let rows = businesses.filter { $0.id != excluded }.map { business -> Row in
             let first = business.locations.first
-            let region = first?.regionName ?? first?.regionCode
+            let regionName = first?.regionName ?? first?.regionCode
+            let region = regionName.map { name in [name, first?.country?.uppercased()].compactMap { $0 }.joined(separator: "|") }
+            let regionTitle = regionName.map { name in
+                [name, first?.country.flatMap { Locale.current.localizedString(forRegionCode: $0) }]
+                    .compactMap { $0 }
+                    .joined(separator: ", ")
+            }
             let isNear = near.map { near in
                 guard let country = near.country?.uppercased(), let wanted = near.region?.uppercased() else { return false }
                 return business.locations.contains { location in
@@ -439,8 +449,8 @@ public extension PublicPlaceSwitcherData {
             } ?? false
             let detail = business.locationCount > 1
                 ? L10n.locationCount(business.locationCount)
-                : (first?.city ?? region)
-            return Row(business: business, region: region, isNear: isNear, detail: detail)
+                : (first?.city ?? regionName)
+            return Row(business: business, region: region, regionTitle: regionTitle, isNear: isNear, detail: detail)
         }
         // A brand's businesses usually wear one mark; on every row it tells
         // nothing apart, so rows only carry marks when those differ.
@@ -452,7 +462,7 @@ public extension PublicPlaceSwitcherData {
                 let rankA = nearRegions.contains(a.region ?? "") ? 0 : 1
                 let rankB = nearRegions.contains(b.region ?? "") ? 0 : 1
                 if rankA != rankB { return rankA < rankB }
-                let order = (a.region ?? "").localizedCaseInsensitiveCompare(b.region ?? "")
+                let order = (a.regionTitle ?? "").localizedCaseInsensitiveCompare(b.regionTitle ?? "")
                 if order != .orderedSame { return order == .orderedAscending }
             } else if a.isNear != b.isNear {
                 return a.isNear
@@ -465,7 +475,7 @@ public extension PublicPlaceSwitcherData {
                 name: row.business.name,
                 detail: row.detail,
                 isCurrent: row.business.id == currentBusinessId,
-                heading: heading ?? (byRegion ? row.region : nil),
+                heading: heading ?? (byRegion ? row.regionTitle : nil),
                 imageURL: showIcons ? row.business.iconURL : nil,
                 badge: row.isNear ? L10n.string("locationSwitcher.nearYou") : nil,
                 businessHandle: row.business.handle

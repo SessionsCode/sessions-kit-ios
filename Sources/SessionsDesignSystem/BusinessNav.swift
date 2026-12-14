@@ -73,6 +73,17 @@ public struct BusinessNavPage: Hashable, Sendable, Identifiable {
     /// The buyer apps' pages, in the web's order — what a ``BusinessNav``
     /// lists unless its host names its own.
     public static var topLevel: [Self] { [.home, .schedule, .account] }
+
+    /// The page another business of the brand opens on when you switch to it
+    /// from this one, so you stay where you were: its Shop from the Shop, its
+    /// Schedule from the Schedule or a session, its Account from the Account,
+    /// else its Home — as the web keeps the path.
+    public var switchLanding: Self {
+        if id == Self.shop.id { return .shop }
+        if id == Self.schedule.id || parentID == Self.schedule.id { return .schedule }
+        if id == Self.account.id || parentID == Self.account.id { return .account }
+        return .home
+    }
 }
 
 /// One more row at the foot of the business's nav menu, under its pages:
@@ -89,6 +100,112 @@ public struct BusinessNavAction: Identifiable {
         self.title = title
         self.systemImage = systemImage
         self.perform = perform
+    }
+}
+
+/// The businesses of the organization a business belongs to (a brand's
+/// franchises: TREMBLE Ottawa, TREMBLE Miami), under the business's pages in
+/// its nav menu so its name doubles as the switcher between them — one row,
+/// "All TREMBLE locations", opening a nested menu: "View all" (the brand's
+/// page), then the businesses — as the web's header menu.
+public struct BusinessNavPlaces {
+    /// One business of the organization, or the organization's own page.
+    public struct Place: Identifiable, Hashable, Sendable {
+        public let id: String
+        public let name: String
+        /// What tells it apart: its city, or "3 locations".
+        public let detail: String?
+        /// A short marker beside the detail, e.g. "Near you".
+        public let badge: String?
+        /// The business's avatar, which its row in the nested menu always
+        /// shows (a pin while it loads, or when it has none).
+        public let iconURL: URL?
+        /// The business whose pages these are.
+        public let isCurrent: Bool
+        /// A smaller heading it's listed under ("Florida, United States"),
+        /// when the organization's businesses span more than one region.
+        public let group: String?
+
+        public init(
+            id: String,
+            name: String,
+            detail: String?,
+            badge: String? = nil,
+            iconURL: URL? = nil,
+            isCurrent: Bool,
+            group: String? = nil
+        ) {
+            self.id = id
+            self.name = name
+            self.detail = detail
+            self.badge = badge
+            self.iconURL = iconURL
+            self.isCurrent = isCurrent
+            self.group = group
+        }
+    }
+
+    /// The organization's own page ("All TREMBLE locations"): the section's
+    /// one row, which opens the nested menu, whose "View all" opens it.
+    public let all: Place?
+    /// The businesses, by region when they span more than one.
+    public let places: [Place]
+    /// Opens a place other than the current one, on `landing` — the page
+    /// the menu was opened from, as another business has it
+    /// (``BusinessNavPage/switchLanding``); the brand's page ignores it.
+    public let open: @MainActor (_ place: Place, _ landing: BusinessNavPage) -> Void
+
+    /// The brand's name, for the sheet's title ("TREMBLE locations").
+    public let organizationName: String?
+
+    public init(
+        all: Place?,
+        places: [Place],
+        organizationName: String? = nil,
+        open: @escaping @MainActor (_ place: Place, _ landing: BusinessNavPage) -> Void
+    ) {
+        self.all = all
+        self.places = places
+        self.organizationName = organizationName
+        self.open = open
+    }
+
+    /// Past this many businesses the brand's row opens a searchable sheet
+    /// instead of a nested menu, which would scroll off the screen. The web
+    /// and Android use the same number.
+    public static let sheetThreshold = 6
+
+    /// Whether the brand's row opens the sheet (more than
+    /// ``sheetThreshold`` businesses) rather than the nested menu.
+    public var usesSheet: Bool { places.count > Self.sheetThreshold }
+
+    /// The businesses matching `query` (by name, city or count, and region),
+    /// in order; all of them for an empty query.
+    public func places(matching query: String) -> [Place] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return places }
+        return places.filter { place in
+            [place.name, place.detail, place.group].compactMap { $0 }.contains {
+                $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+            }
+        }
+    }
+
+    /// The businesses in the nested menu's sections: one per region heading
+    /// (in order), or one untitled section when they share a region.
+    public var sections: [(title: String?, places: [Place])] { Self.sections(places) }
+
+    /// `places` in sections, one per region heading, in order.
+    public static func sections(_ places: [Place]) -> [(title: String?, places: [Place])] {
+        var sections: [(title: String?, places: [Place])] = []
+        for place in places {
+            if let last = sections.last, last.title == place.group {
+                sections[sections.count - 1].places.append(place)
+            } else {
+                sections.append((title: place.group, places: [place]))
+            }
+        }
+        return sections
     }
 }
 
@@ -127,6 +244,13 @@ public struct BusinessNav {
     public let caption: String?
     /// Rows under the pages, after a divider; none by default.
     public let actions: [BusinessNavAction]
+    /// The way out of the business to the app's own home ("Sessions Go"),
+    /// the menu's last row, under everything of the business's — never in
+    /// an app that is the business's own.
+    public let home: BusinessNavAction?
+    /// The organization's businesses: one row under the pages, opening a
+    /// nested menu of them.
+    public let places: BusinessNavPlaces?
     /// The host moves to `page`: switches tab, pops back or pushes it.
     public let open: @MainActor (BusinessNavPage) -> Void
 
@@ -138,6 +262,8 @@ public struct BusinessNav {
         pages: [BusinessNavPage] = BusinessNavPage.topLevel,
         caption: String? = nil,
         actions: [BusinessNavAction] = [],
+        home: BusinessNavAction? = nil,
+        places: BusinessNavPlaces? = nil,
         open: @escaping @MainActor (BusinessNavPage) -> Void
     ) {
         self.name = name
@@ -149,6 +275,8 @@ public struct BusinessNav {
         self.pages = pages
         self.caption = caption
         self.actions = actions
+        self.home = home
+        self.places = places
         self.open = open
     }
 
@@ -162,6 +290,8 @@ public struct BusinessNav {
         self.pages = pages
         caption = nil
         actions = []
+        home = nil
+        places = nil
         self.open = open
     }
 
@@ -189,6 +319,33 @@ public struct BusinessNav {
     /// alone, so "Sessions" isn't repeated on every tab.
     func pillWords(page: String, subtitle: String?) -> (name: String, subtitle: String?) {
         markOnlyUnderLargeTitle ? (page, nil) : (name, subtitle)
+    }
+}
+
+public extension BusinessNav {
+    /// The same business and rows, with its pages opened by `open` instead:
+    /// for a tab that handles some of them in its own stack.
+    func opening(_ open: @escaping @MainActor (BusinessNavPage) -> Void) -> BusinessNav {
+        BusinessNav(
+            name: name,
+            iconURL: iconURL,
+            iconThumbHash: iconThumbHash,
+            brand: brand,
+            pages: pages,
+            caption: caption,
+            actions: actions,
+            home: home,
+            places: places,
+            open: open
+        )
+    }
+}
+
+public extension BusinessNavAction {
+    /// Sessions Go's way back to its own home, out of the business: the
+    /// business nav menu's last row ("Sessions Go", with Go's mark subdued).
+    static func sessionsGo(_ perform: @escaping @MainActor () -> Void) -> Self {
+        Self(id: "sessionsGo", title: L10n.string("businessNav.sessionsGo"), systemImage: "arrow.up.right", perform: perform)
     }
 }
 
@@ -644,6 +801,10 @@ private struct BusinessNavDropdownLayer: View {
         }, onAction: { action in
             state.close()
             action.perform()
+        }, onPlace: { place, places in
+            let landing = state.current.switchLanding
+            state.close()
+            if !place.isCurrent { places.open(place, landing) }
         })
         .modifier(BusinessNavMenuWidth(max: maxWidth))
         .navBrand(nav.brand)
@@ -771,6 +932,18 @@ struct BusinessNavMenu: View {
     var showsBusiness = true
     let onSelect: @MainActor (BusinessNavPage) -> Void
     var onAction: @MainActor (BusinessNavAction) -> Void = { $0.perform() }
+    /// The brand's businesses' avatars, loaded as the card opens so the
+    /// nested menu (a native `Menu`, which only draws a `UIImage`) has them.
+    @State private var placeIcons = BusinessNavPlaceIcons()
+    /// Where host-relative avatar paths (`/assets/images/…`) load from.
+    @Environment(\.sessionsAssetOrigin) private var assetOrigin
+    /// The brand's sheet, for a brand past ``BusinessNavPlaces/sheetThreshold``.
+    @State private var showsPlacesSheet = false
+    @Environment(\.displayScale) private var displayScale
+    /// A place from the organization's section; the current one only closes.
+    var onPlace: @MainActor (BusinessNavPlaces.Place, BusinessNavPlaces) -> Void = { place, places in
+        if !place.isCurrent { places.open(place, .home) }
+    }
 
     private var rows: [(page: BusinessNavPage, depth: Int)] {
         nav.pages.flatMap { page -> [(page: BusinessNavPage, depth: Int)] in
@@ -826,7 +999,188 @@ struct BusinessNavMenu: View {
                 }
                 .padding(Self.rowInset)
             }
+
+            if let places = nav.places, let all = places.all {
+                Divider()
+                    .padding(.horizontal, SessionsSpacing.lg)
+                placesMenu(all, places)
+                    .padding(Self.rowInset)
+                    .task(id: placeIconURLs(places)) {
+                        await placeIcons.load(placeIconURLs(places), origin: assetOrigin, scale: displayScale)
+                    }
+            }
+
+            if let home = nav.home {
+                // Under everything of the business's: the way out of it, to
+                // the app's own home.
+                Divider()
+                    .padding(.horizontal, SessionsSpacing.lg)
+                homeButton(home)
+                    .padding(Self.rowInset)
+            }
         }
+    }
+
+    /// "Sessions Go": Go's mark, subdued (it is the app's way out, not the
+    /// business's own), the words, and the arrow that says it leaves.
+    private func homeButton(_ action: BusinessNavAction) -> some View {
+        Button {
+            onAction(action)
+        } label: {
+            HStack(spacing: SessionsSpacing.md) {
+                SubduedSessionsMark(size: 20)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 24)
+                    .accessibilityHidden(true)
+                Text(action.title)
+                    .font(SessionsTypography.rowTitle)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: action.systemImage)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, SessionsSpacing.md)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The organization's one row — "All TREMBLE locations", its count and
+    /// a chevron — opening a nested menu: "View all" (the brand's page),
+    /// then each business, under its region ("Ontario, Canada") when they
+    /// span more than one, the current one checked.
+    /// The avatars the brand's rows draw: the business's own (for "All
+    /// TREMBLE locations" and "View all"), then each business's.
+    private func placeIconURLs(_ places: BusinessNavPlaces) -> [URL] {
+        ([nav.iconURL] + places.places.map(\.iconURL)).compactMap { $0 }
+    }
+
+    /// The business's own avatar, once loaded, for the brand's rows.
+    private var allIcon: UIImage? {
+        nav.iconURL.flatMap { placeIcons.image(for: $0) }
+    }
+
+    @ViewBuilder
+    private func placesMenu(_ all: BusinessNavPlaces.Place, _ places: BusinessNavPlaces) -> some View {
+        if places.usesSheet {
+            // Too many for a menu: a searchable sheet.
+            Button {
+                showsPlacesSheet = true
+            } label: {
+                placeRow(all, trailing: "chevron.right")
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $showsPlacesSheet) {
+                BusinessNavPlacesSheet(all: all, allIconURL: nav.iconURL, places: places, icons: placeIcons) { place in
+                    showsPlacesSheet = false
+                    onPlace(place, places)
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+        } else {
+            placesNestedMenu(all, places)
+                // A native menu builds its rows once; read here, the count
+                // rebuilds it as each avatar arrives.
+                .id(placeIcons.loaded)
+        }
+    }
+
+    private func placesNestedMenu(_ all: BusinessNavPlaces.Place, _ places: BusinessNavPlaces) -> some View {
+        Menu {
+            Button {
+                onPlace(all, places)
+            } label: {
+                // Title, then subtitle, then image: a menu row's three parts.
+                Text(L10n.string("businessNav.viewAll"))
+                if let detail = all.detail { Text(detail) }
+                if let icon = allIcon {
+                    Image(uiImage: icon)
+                } else {
+                    Image(systemName: "square.grid.2x2")
+                }
+            }
+            ForEach(Array(places.sections.enumerated()), id: \.offset) { _, section in
+                Section {
+                    ForEach(section.places) { place in
+                        // A toggle, so the business you're at carries the
+                        // menu's own checkmark; choosing it only closes.
+                        Toggle(isOn: Binding(get: { place.isCurrent }, set: { _ in onPlace(place, places) })) {
+                            Text(place.name)
+                            if let line = Self.placeLine(place) { Text(line) }
+                            // The business's avatar; a pin until it loads,
+                            // or for a business without one.
+                            if let icon = place.iconURL.flatMap({ placeIcons.image(for: $0) }) {
+                                Image(uiImage: icon)
+                            } else {
+                                Image(systemName: "mappin.circle")
+                            }
+                        }
+                    }
+                } header: {
+                    if let title = section.title { Text(title) }
+                }
+            }
+        } label: {
+            placeRow(all, trailing: "chevron.right")
+        }
+        .menuIndicator(.hidden)
+        // "View all" first even when the menu opens upward.
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityHint(Text(L10n.string("businessNav.viewAll")))
+    }
+
+    /// A business's line in the nested menu: its city or count, and "Near
+    /// you" when it is.
+    static func placeLine(_ place: BusinessNavPlaces.Place) -> String? {
+        let parts = [place.detail, place.badge].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// The section's row: a glyph, the name over its detail, and the
+    /// chevron that says it opens more.
+    private func placeRow(_ place: BusinessNavPlaces.Place, trailing: String) -> some View {
+        HStack(spacing: SessionsSpacing.md) {
+            // The business's own avatar (the pill's), the brand's grid
+            // glyph only when it has none.
+            Group {
+                if let icon = allIcon {
+                    Image(uiImage: icon)
+                } else {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.body.weight(.medium))
+                }
+            }
+            .frame(minWidth: 24)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(place.name)
+                    .font(SessionsTypography.rowTitle)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                if let detail = place.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(SessionsTypography.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Image(systemName: trailing)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(Color.primary)
+        .padding(.horizontal, SessionsSpacing.md)
+        .padding(.vertical, place.detail == nil ? 0 : SessionsSpacing.xs)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     private func actionButton(_ action: BusinessNavAction) -> some View {
@@ -1026,6 +1380,218 @@ private struct ScrollViewMarker: UIViewRepresentable {
                 queue.append(contentsOf: next.subviews)
             }
             return nil
+        }
+    }
+}
+/// The Sessions S alone, without its gradient field, in the foreground
+/// style: the app's mark where it should sit back (the business nav menu's
+/// "Sessions Go" row, under the business's own rows).
+struct SubduedSessionsMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            ForEach(SessionsMarkArt.lanes.indices, id: \.self) { index in
+                SubduedMarkLane(points: SessionsMarkArt.lanes[index])
+                    .opacity(SessionsMarkArt.laneOpacity[index])
+            }
+        }
+        .scaleEffect(1.15)
+        .frame(width: size, height: size)
+    }
+}
+
+private struct SubduedMarkLane: Shape {
+    let points: [CGPoint]
+
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.addLines(points.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) })
+            path.closeSubpath()
+        }
+    }
+}
+#endif
+
+#if canImport(UIKit)
+/// The brand's businesses' avatars for the business nav menu's nested menu,
+/// as small rounded `UIImage`s: a native `Menu` row draws its image from an
+/// `Image`, never a view that loads one, so they're fetched as the card
+/// opens and kept for the next time.
+@MainActor @Observable
+final class BusinessNavPlaceIcons {
+    /// A menu row's image, in points: about a list row's icon.
+    static let side: CGFloat = 26
+
+    private(set) var images: [URL: UIImage] = [:]
+    /// How many avatars this card has; a view reading it redraws as each
+    /// one arrives.
+    var loaded: Int { images.count }
+
+    /// `url`'s avatar: this card's, else one an earlier card kept.
+    func image(for url: URL) -> UIImage? {
+        let url = url.resolvingAsset(against: origin)
+        return images[url] ?? Self.cache.object(forKey: url as NSURL)
+    }
+
+    nonisolated(unsafe) private static let cache: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    /// Where host-relative paths load from, as the last load was given it.
+    private var origin: URL?
+
+    func load(_ urls: [URL], origin: URL?, scale: CGFloat) async {
+        self.origin = origin
+        for url in urls.map({ $0.resolvingAsset(against: origin) }) where images[url] == nil {
+            if let kept = Self.cache.object(forKey: url as NSURL) {
+                images[url] = kept
+                continue
+            }
+            guard let decoded = await RemoteImageLoader.load(url, pixelSize: Self.side * scale, scale: scale),
+                  !Task.isCancelled
+            else { continue }
+            let icon = Self.rounded(decoded, scale: scale)
+            Self.cache.setObject(icon, forKey: url as NSURL)
+            images[url] = icon
+        }
+    }
+
+    /// `image` filling a `side`-point square with an avatar's rounded
+    /// corners, so every row's mark is the same size and shape.
+    static func rounded(_ image: UIImage, scale: CGFloat) -> UIImage {
+        let size = CGSize(width: side, height: side)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = max(scale, 1)
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: side * 0.22).addClip()
+            let factor = max(side / max(image.size.width, 1), side / max(image.size.height, 1))
+            let drawn = CGSize(width: image.size.width * factor, height: image.size.height * factor)
+            image.draw(in: CGRect(
+                x: (side - drawn.width) / 2,
+                y: (side - drawn.height) / 2,
+                width: drawn.width,
+                height: drawn.height
+            ))
+        }.withRenderingMode(.alwaysOriginal)
+    }
+}
+
+/// A brand's businesses when there are too many for the nested menu
+/// (``BusinessNavPlaces/usesSheet``): "TREMBLE locations", a search field,
+/// "View all", then each business under its region, with its avatar, "Near
+/// you" and the current one checked. Choosing one switches to it.
+struct BusinessNavPlacesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let all: BusinessNavPlaces.Place
+    /// The business's own avatar, which leads "View all".
+    let allIconURL: URL?
+    let places: BusinessNavPlaces
+    let icons: BusinessNavPlaceIcons
+    let onChoose: @MainActor (BusinessNavPlaces.Place) -> Void
+    @State private var query = ""
+
+    var body: some View {
+        let matches = places.places(matching: query)
+        NavigationStack {
+            List {
+                if query.isEmpty {
+                    Section {
+                        row(all, title: L10n.string("businessNav.viewAll"), line: all.detail) {
+                            if let icon = allIconURL.flatMap({ icons.image(for: $0) }) {
+                                Image(uiImage: icon)
+                            } else {
+                                Image(systemName: "square.grid.2x2")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                ForEach(Array(BusinessNavPlaces.sections(matches).enumerated()), id: \.offset) { _, section in
+                    Section {
+                        ForEach(section.places) { place in
+                            row(place, title: place.name, line: BusinessNavMenu.placeLine(place)) {
+                                avatar(place)
+                            }
+                        }
+                    } header: {
+                        if let title = section.title { Text(title) }
+                    }
+                }
+            }
+            .overlay {
+                if matches.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+            .searchable(text: $query, prompt: Text(L10n.string("businessNav.placesSearch")))
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .cancel) { dismiss() }
+                        .tint(.primary)
+                }
+            }
+        }
+        .presentationBackground(Color.sessionsSecondaryBackground)
+    }
+
+    private var title: String {
+        if let name = places.organizationName {
+            return L10n.format("businessNav.placesTitle %@", name)
+        }
+        return all.name
+    }
+
+    private func row(
+        _ place: BusinessNavPlaces.Place,
+        title: String,
+        line: String?,
+        @ViewBuilder mark: () -> some View
+    ) -> some View {
+        Button {
+            onChoose(place)
+        } label: {
+            HStack(spacing: SessionsSpacing.md) {
+                mark()
+                    .frame(width: BusinessNavPlaceIcons.side + 6, height: BusinessNavPlaceIcons.side + 6)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(SessionsTypography.rowTitle)
+                        .foregroundStyle(place.isCurrent ? Color.accentColor : .primary)
+                    if let line {
+                        Text(line)
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                if place.isCurrent {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(place.isCurrent ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func avatar(_ place: BusinessNavPlaces.Place) -> some View {
+        if let icon = place.iconURL.flatMap({ icons.image(for: $0) }) {
+            Image(uiImage: icon)
+        } else {
+            Image(systemName: "mappin.circle")
+                .font(.title3)
+                .foregroundStyle(.secondary)
         }
     }
 }

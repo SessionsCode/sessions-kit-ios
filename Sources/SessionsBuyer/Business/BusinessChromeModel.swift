@@ -39,6 +39,43 @@ public final class BusinessChromeModel {
         public let vocabulary: BusinessVocabulary
         /// The business's locations, and whether its pages work per location.
         public let locations: PublicLocationPages
+        /// The brand it's a franchise of, and the brand's businesses (nil on
+        /// its own): the business nav menu's last section.
+        public var organization: Organization? = nil
+    }
+
+    /// A brand and its businesses, as the business nav menu lists them.
+    public struct Organization: Sendable, Hashable {
+        public let name: String
+        public let handle: String
+        public let businesses: [OrganizationPlaceBusiness]
+    }
+
+    /// The visitor's rough place (edge geo-IP), asked once the business turns
+    /// out to be in a brand: the nav menu lists the brand's businesses in
+    /// the visitor's region first and marks them "Near you".
+    public private(set) var near: OrganizationPlaceNear?
+    @ObservationIgnored private var askedNear = false
+
+    /// The business nav menu's organization section — the brand's
+    /// businesses, this one checked, and the brand's page — or nil for a
+    /// business on its own (or a brand with no other business).
+    /// `openBusiness` gets the page to open it on.
+    public func navPlaces(
+        openBusiness: @escaping @MainActor (_ handle: String, _ name: String, _ landing: BusinessNavPage) -> Void,
+        openOrganization: @escaping @MainActor (_ handle: String, _ name: String) -> Void
+    ) -> BusinessNavPlaces? {
+        guard let chrome, let organization = chrome.organization else { return nil }
+        return .organization(
+            name: organization.name,
+            handle: organization.handle,
+            businesses: organization.businesses,
+            currentBusinessId: chrome.id,
+            near: near,
+            assetBaseURL: client.absoluteLink("/"),
+            openBusiness: openBusiness,
+            openOrganization: openOrganization
+        )
     }
 
     public private(set) var chrome: Chrome?
@@ -105,6 +142,19 @@ public final class BusinessChromeModel {
             // Chrome failures are non-fatal: feature tabs surface their own
             // load errors, and the neutral brand keeps the UI usable.
         }
+        await loadNear()
+    }
+
+    /// Asks where the visitor roughly is, once, for a business in a brand
+    /// (a business on its own has nothing to rank). A failure only loses the
+    /// "Near you" marks.
+    private func loadNear() async {
+        guard !askedNear, chrome?.organization != nil else { return }
+        askedNear = true
+        if let found = (try? await client.run(ViewerInferredLocationQuery()))?.inferredLocation {
+            let next = OrganizationPlaceNear(country: found.country, region: found.region)
+            if next != near { near = next }
+        }
     }
 
     private func apply(_ result: BusinessChromeQuery.Data) {
@@ -131,7 +181,14 @@ public final class BusinessChromeModel {
                 locationPages: business.channels?.public?.locationPages ?? false,
                 locations: (business.locations?.nodes ?? []).map(\.publicLocation),
                 businessName: business.name
-            )
+            ),
+            organization: business.organization.map { organization in
+                Organization(
+                    name: organization.name,
+                    handle: organization.handle,
+                    businesses: organization.businesses.map(\.place)
+                )
+            }
         )
         // The same answer again leaves every view that reads it alone.
         if next != chrome { chrome = next }
