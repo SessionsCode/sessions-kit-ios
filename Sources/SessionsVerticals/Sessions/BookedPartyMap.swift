@@ -385,6 +385,13 @@ struct BookedPartyMapArea: View {
                 // anywhere on it opens the whole room, as the web's card does.
                 room.preview
                     .closeUp(opening: { showsWholeMap = true }, label: L10n.string("bookedMap.openWholeMap"))
+                    .sessionsPeek {
+                        Button { showsWholeMap = true } label: {
+                            Label(L10n.string("bookedMap.heading"), systemImage: "map")
+                        }
+                    } preview: {
+                        BookedRoomPeek(room: room)
+                    }
                     .transition(.opacity)
                     // Opened from the card or from the check-in step's Spot map.
                     .sheet(isPresented: Binding(

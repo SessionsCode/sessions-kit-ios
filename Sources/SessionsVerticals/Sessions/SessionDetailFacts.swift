@@ -34,6 +34,13 @@ struct SessionFact: Identifiable {
     var menu: [MenuItem] = []
     /// Drawn in the leading column in place of the symbol: a person's photo.
     var leading: AnyView? = nil
+    /// What a press and hold shows of where the row goes (``sessionsPeek``):
+    /// the class's details, an instructor's face. Its menu, if any, under it.
+    var peek: AnyView? = nil
+    /// What the peek's one action says, when the row's own title would read
+    /// wrong over it: the About peek's is the class's name, never "About this
+    /// show" over a class.
+    var peekActionTitle: String? = nil
     /// A receipt the row opens (host-relative, fetched with the viewer's
     /// session and shown in Quick Look), with "View receipt" at its end.
     var receiptLink: String? = nil
@@ -101,7 +108,25 @@ private struct SessionFactRow: View {
     }
 
     @ViewBuilder private var plain: some View {
-        if fact.menu.isEmpty {
+        if let peek = fact.peek {
+            tappable.sessionsPeek {
+                // The row's own tap leads, then its other ways to act.
+                if let action = fact.action {
+                    Button(action: action) {
+                        Label {
+                            if let title = fact.peekActionTitle { Text(title) } else { fact.title }
+                        } icon: {
+                            Image(systemName: fact.systemImage)
+                        }
+                    }
+                }
+                ForEach(fact.menu) { item in
+                    Button(action: item.action) { Label(item.title, systemImage: item.systemImage) }
+                }
+            } preview: {
+                peek
+            }
+        } else if fact.menu.isEmpty {
             tappable
         } else {
             tappable.contextMenu {

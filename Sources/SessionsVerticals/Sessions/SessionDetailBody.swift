@@ -764,7 +764,9 @@ public struct SessionDetailBody: View {
                     business: business,
                     bookMore: content.isPreview ? nil : bookMore,
                     onOpenAllDates: onOpenAllDates,
-                    onOpenInstructor: onOpenInstructorSchedule ?? onOpenInstructor
+                    onOpenInstructor: onOpenInstructorSchedule ?? onOpenInstructor,
+                    sessionId: content.id,
+                    timeZone: content.timeZone ?? .autoupdatingCurrent
                 )
             } else if content.isPreview, content.previewReservesDatesLink {
                 SessionFactList(facts: [SessionFact(
@@ -867,7 +869,8 @@ public struct SessionDetailBody: View {
             overPhoto: leadsWithPhoto,
             headingBarBottom: headingBarBottom,
             onOpenStaff: openStaff,
-            onVisibilityChange: onHeadingVisibilityChange
+            onVisibilityChange: onHeadingVisibilityChange,
+            onPeekInstructor: onOpenInstructor
         )
     }
 
@@ -905,7 +908,17 @@ public struct SessionDetailBody: View {
             subtitle: SessionFact.timeLine(start: content.startAt, end: content.endAt, timeZone: content.timeZone),
             // Drawn from the preview on (inert until it loads), so the
             // description never swaps for the row under the buyer.
-            action: content.isPreview ? nil : { showsDetails = true }
+            action: content.isPreview ? nil : { showsDetails = true },
+            peek: content.isPreview ? nil : AnyView(SessionAboutPeek(
+                title: content.title,
+                when: SessionDetailHeading.dateLine(content),
+                description: content.description,
+                coverURL: content.isLeagueFixture ? nil : content.coverImageURL?.resolvingAsset(against: host.webOrigin),
+                coverThumbHash: content.coverThumbHash
+            )),
+            // The peek shows the class itself; its action says what a tap
+            // does ("See more"), never "About this show" over a class.
+            peekActionTitle: L10n.string("sessionDetail.seeMore")
         )]
         facts += detailFacts.filter { fact in
             switch fact.id {
@@ -1026,6 +1039,10 @@ struct SessionDetailHeading: View {
     /// The staff chip: one leader's profile, or all of them.
     let onOpenStaff: () -> Void
     var onVisibilityChange: ((Bool) -> Void)? = nil
+    /// A press and hold on the staff chip peeks at who leads it
+    /// (``StaffPeekModifier``), each one's profile a tap of its menu away;
+    /// nil leaves the chip with its tap alone.
+    var onPeekInstructor: ((SessionDetailContent.Instructor) -> Void)? = nil
 
     @Environment(\.brandTheme) private var brand
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1106,7 +1123,10 @@ struct SessionDetailHeading: View {
     /// The day and the start time ("Thursday, December 10 · 7:00 PM"), so
     /// the hour is in view beside Book however tall the photo; a one-off's
     /// own date line as it is.
-    private var dateLineText: String? {
+    private var dateLineText: String? { Self.dateLine(content) }
+
+    /// ``dateLineText`` for a content, for the About peek beside the page.
+    static func dateLine(_ content: SessionDetailContent) -> String? {
         guard let startAt = content.startAt else { return nil }
         if let line = content.eventDateLine { return line }
         let zone = content.timeZone ?? .autoupdatingCurrent
@@ -1137,6 +1157,13 @@ struct SessionDetailHeading: View {
         if !content.instructors.isEmpty {
             SessionStaffCompactChip(instructors: content.instructors, onOpen: onOpenStaff)
                 .disabled(content.isPreview && content.instructors.isEmpty)
+                .modifier(StaffPeekModifier(
+                    instructors: content.instructors,
+                    sessionId: content.id,
+                    timeZone: content.timeZone ?? .autoupdatingCurrent,
+                    isEnabled: !content.isPreview && onPeekInstructor != nil,
+                    onOpen: { onPeekInstructor?($0) }
+                ))
         } else if content.isPreview, !content.previewKnowsDetails {
             SessionStaffCompactChip.placeholder
         }
@@ -1185,6 +1212,10 @@ private struct SessionMoreSection: View {
     var bookMore: SessionDetailBody.BookMore? = nil
     let onOpenAllDates: (() -> Void)?
     let onOpenInstructor: (SessionDetailContent.Instructor) -> Void
+    /// The session the page is about, and its clock: an instructor row's
+    /// peek lists their sessions after this one.
+    let sessionId: ID
+    let timeZone: TimeZone
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
@@ -1230,7 +1261,8 @@ private struct SessionMoreSection: View {
                 action: { onOpenInstructor(instructor) },
                 leading: AnyView(
                     Avatar(name: instructor.name, url: instructor.photoURL, thumbHash: instructor.photoThumbHash, size: Self.faceSize)
-                )
+                ),
+                peek: AnyView(StaffPeek(instructors: [instructor], sessionId: sessionId, timeZone: timeZone, host: host))
             ))
         }
         if let bookMore {

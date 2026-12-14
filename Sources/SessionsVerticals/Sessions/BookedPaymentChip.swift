@@ -18,11 +18,21 @@ struct BookedPaymentChip: View {
 
     @Environment(\.brandTheme) private var brand
     @Environment(\.toastCenter) private var toasts
+    /// The business's mark on each pass card, handed on to the peek, which
+    /// is drawn apart from the page.
+    @Environment(\.productCardIssuer) private var issuer
     @State private var receipt = ReceiptOpener()
 
     var body: some View {
         if !lines.isEmpty || code != nil {
-            card.receiptPreview(receipt)
+            card
+                .sessionsPeek(isEnabled: receiptLink != nil || code != nil) {
+                    menuItems
+                } preview: {
+                    BookedPaymentPeek(lines: lines, code: code)
+                        .environment(\.productCardIssuer, issuer)
+                }
+                .receiptPreview(receipt)
         }
     }
 
@@ -130,21 +140,7 @@ struct BookedPaymentChip: View {
 
     private var menu: some View {
         Menu {
-            if let receiptLink {
-                Button { receipt.open(receiptLink) } label: {
-                    Label(L10n.string("orders.viewReceipt", table: .account), systemImage: "doc.text")
-                }
-            }
-            #if canImport(UIKit)
-            if let code {
-                Button {
-                    UIPasteboard.general.string = code
-                    toasts.show(L10n.string("booking.confirmationCode.copied"))
-                } label: {
-                    Label(L10n.string("booking.confirmationCode.copy"), systemImage: "doc.on.doc")
-                }
-            }
-            #endif
+            menuItems
         } label: {
             Group {
                 if receipt.isOpening {
@@ -160,6 +156,26 @@ struct BookedPaymentChip: View {
         }
         .disabled(receipt.isOpening)
         .accessibilityLabel(L10n.string("booking.payment.actions"))
+    }
+
+    /// The ⋯'s items, and the press-and-hold peek's: View receipt, Copy
+    /// confirmation code.
+    @ViewBuilder private var menuItems: some View {
+        if let receiptLink {
+            Button { receipt.open(receiptLink) } label: {
+                Label(L10n.string("orders.viewReceipt", table: .account), systemImage: "doc.text")
+            }
+        }
+        #if canImport(UIKit)
+        if let code {
+            Button {
+                UIPasteboard.general.string = code
+                toasts.show(L10n.string("booking.confirmationCode.copied"))
+            } label: {
+                Label(L10n.string("booking.confirmationCode.copy"), systemImage: "doc.on.doc")
+            }
+        }
+        #endif
     }
 }
 

@@ -70,6 +70,12 @@ public struct SpotMapPartyPreview: View {
     private var openLabel: String?
     /// The card's height; ``height`` unless the host draws the room larger.
     private var cardHeight: CGFloat = Self.height
+    /// The room fills the card, its long side cut around the party
+    /// (``filling()``), rather than the whole of it fitting inside.
+    private var fills = false
+    /// No corners or hairline of its own: the host's surface is the card
+    /// (``flush()``).
+    private var flushes = false
     /// Stands in for the card while its room is read (``placeholder()``).
     private var isPlaceholder = false
 
@@ -113,16 +119,17 @@ public struct SpotMapPartyPreview: View {
 
     @ViewBuilder private var card: some View {
         let layout = layout()
-        let inset = layout?.zoomed == true ? 0 : Self.inset
+        let inset = layout?.zoomed == true || fills ? 0 : Self.inset
+        let corner = flushes ? 0 : brand.radii.card
         // One quiet surface and a hairline, as the booked map card settled
         // on: the lit spots are the only accent on the card. A placeholder's
         // surface carries the skeleton's sweep under the room's spots.
-        RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
             .fill(brand.surfacePrimaryText.opacity(0.05))
             .modifier(PlaceholderSweep(active: isPlaceholder))
             .overlay {
-                RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
-                    .strokeBorder(brand.surfacePrimaryText.opacity(0.1), lineWidth: 1)
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(brand.surfacePrimaryText.opacity(flushes ? 0 : 0.1), lineWidth: 1)
             }
             .overlay(alignment: .topLeading) {
                 if let layout {
@@ -138,9 +145,9 @@ public struct SpotMapPartyPreview: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: cardHeight)
-            .clipShape(RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
-            .contentShape(RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .onTapGesture { onOpen?() }
             .allowsHitTesting(onOpen != nil)
             .accessibilityElement(children: .ignore)
@@ -154,6 +161,9 @@ public struct SpotMapPartyPreview: View {
     /// inside the card's inset.
     private func layout() -> SpotMapPartyLayout? {
         guard width > 0 else { return nil }
+        if fills {
+            return SpotMapPartyLayout(room: room, party: party, box: CGSize(width: width, height: cardHeight), turns: false, fill: true)
+        }
         if closeUp {
             let full = SpotMapPartyLayout(room: room, party: party, box: CGSize(width: width, height: cardHeight), closeUp: true, turns: turns)
             if full.zoomed { return full }
@@ -204,6 +214,30 @@ public struct SpotMapPartyPreview: View {
         return copy
     }
 
+    /// The room filling the card edge to edge, upright: whole when it is
+    /// the card's shape, its long side cut around the party when it isn't —
+    /// a press-and-hold peek, where the room should be large, not banded.
+    public func filling() -> SpotMapPartyPreview {
+        var copy = self
+        copy.fills = true
+        copy.turns = false
+        return copy
+    }
+
+    /// The same picture with no corners or hairline of its own, for a host
+    /// whose own surface is the card (a peek).
+    public func flush() -> SpotMapPartyPreview {
+        var copy = self
+        copy.flushes = true
+        return copy
+    }
+
+    /// The upright room's height over its width, framed as the card frames
+    /// it: what a host sizes its box by to draw it whole without bands.
+    public static func aspect(of room: Room) -> CGFloat? {
+        SpotMapPartyLayout.uprightWindow(room).map { CGFloat($0.height / max($0.width, 1)) }
+    }
+
     private func picture(_ layout: SpotMapPartyLayout) -> some View {
         let scale = layout.scale
         return SpotMapCanvas(
@@ -217,7 +251,10 @@ public struct SpotMapPartyPreview: View {
         )
         .allowsHitTesting(false)
         .frame(width: layout.box.width, height: layout.box.height, alignment: .top)
-        .clipped()
+        // Cut only where the picture is cut from the room (a close-up, a
+        // filled card): the whole room fits its box, and clipping it there
+        // only cut a stage label longer than its stage ("INSTRUCTO").
+        .clipShape(Rectangle().inset(by: layout.zoomed || fills ? 0 : -Self.inset))
         .overlay(alignment: .topLeading) {
             // Each member's face on their spot, in the picture's own units.
             ZStack(alignment: .topLeading) {
@@ -357,7 +394,10 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
     ///   barely bigger.
     /// - Parameter turns: Whether the room may turn a quarter when that fills
     ///   the box better; false keeps it as authored.
-    public init(room: SpotMapPartyPreview.Room, party: Set<String>, box: CGSize, closeUp: Bool = false, turns: Bool = true) {
+    /// - Parameter fill: Cover the box rather than fit in it: the window
+    ///   takes the box's shape inside the room, centred on the party, so a
+    ///   room wider than the box is cut at its sides, never banded.
+    public init(room: SpotMapPartyPreview.Room, party: Set<String>, box: CGSize, closeUp: Bool = false, turns: Bool = true, fill: Bool = false) {
         self.box = box
         let upright = Self.frame(room, turned: false)
         let turnedFrame = Self.frame(room, turned: true)
@@ -396,6 +436,8 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
             : nil
         let window = if let close {
             close
+        } else if fill, box.width > 0, box.height > 0 {
+            Self.cover(whole, aspect: Double(box.height / box.width), focus: focus)
         } else if box.width > 0 {
             SpotMapFraming.crop(whole, aspect: Double(box.height / box.width), focus: focus)
         } else {
@@ -404,6 +446,31 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         self.zoomed = close != nil
         self.window = window
         self.capsuleCorner = Self.capsuleCorner(window: window, party: Self.mean(mine))
+    }
+
+    /// The window of `whole` in the box's shape that the box is filled by:
+    /// as much of the room as fits, centred on `focus`, inside the room.
+    static func cover(_ whole: CGRect, aspect: Double, focus: CGPoint) -> CGRect {
+        var width = whole.width
+        var height = width * aspect
+        if height > whole.height {
+            height = whole.height
+            width = height / aspect
+        }
+        func fit(_ center: Double, _ size: Double, _ start: Double, _ length: Double) -> Double {
+            min(max(center - size / 2, start), start + length - size)
+        }
+        return CGRect(
+            x: fit(focus.x, width, whole.minX, whole.width),
+            y: fit(focus.y, height, whole.minY, whole.height),
+            width: width,
+            height: height
+        )
+    }
+
+    /// The upright room's window, as the card frames it.
+    static func uprightWindow(_ room: SpotMapPartyPreview.Room) -> CGRect? {
+        frame(room, turned: false)?.window
     }
 
     /// The corner the capsule takes: across from the half the party sits in,

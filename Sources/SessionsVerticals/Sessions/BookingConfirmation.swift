@@ -550,6 +550,17 @@ public struct BookingTimelineView: View {
                     // the spot on it; a bare code is the heading's button.
                     if row.kind == .checkIn, let checkInCode, checkInCode.doorAction == .checkIn, checkInCode.booking?.spotLabel != nil {
                         CheckInStub(model: checkInCode)
+                            .sessionsPeek(isEnabled: checkInCode.checkInURL() != nil) {
+                                Button {
+                                    checkInCode.sheet = .checkIn
+                                } label: {
+                                    Label(L10n.string(checkInCode.hasGuestCodes ? "checkIn.menuPlural" : "checkIn.menu"), systemImage: "qrcode")
+                                }
+                            } preview: {
+                                if let url = checkInCode.checkInURL() {
+                                    CheckInCodePeek(model: checkInCode, url: url)
+                                }
+                            }
                             .padding(.top, SessionsSpacing.md)
                     }
                     // A ticket order's tickets, a stub each: what the buyer
@@ -561,6 +572,7 @@ public struct BookingTimelineView: View {
                     }
                     if row.kind == .checkIn, let place {
                         CheckInPlaceCard(place: place)
+                            .modifier(CheckInPlacePeekModifier(place: place))
                             .padding(.top, SessionsSpacing.md)
                     }
                     }
