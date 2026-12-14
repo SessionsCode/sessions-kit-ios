@@ -52,52 +52,6 @@
         }
       }
     },
-    "about.appleCalendar": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Subscribe to calendar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "S’abonner au calendrier"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suscribirse al calendario"
-          }
-        }
-      }
-    },
-    "about.googleCalendar": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Subscribe in Google Calendar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "S’abonner dans Google Agenda"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suscribirse en Google Calendar"
-          }
-        }
-      }
-    },
     "about.policies": {
       "extractionState": "manual",
       "localizations": {
@@ -111,6 +65,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Politiques"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Políticas"
           }
         }
       }
@@ -1903,6 +1863,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Equipos competitivos"
+          }
+        }
+      }
+    },
+    "about.partOf %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fait partie de %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte de %@"
+          }
+        }
+      }
+    },
+    "about.allLocations": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See all locations"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir tous les emplacements"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver todas las ubicaciones"
           }
         }
       }

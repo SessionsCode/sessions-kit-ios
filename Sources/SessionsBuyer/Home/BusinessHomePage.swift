@@ -15,25 +15,19 @@ public struct BusinessHomeContent: Hashable, Sendable {
     public let activities: [HomeActivity]
     public let context: HomeContext
     public let policies: [BusinessPolicyBlock]
-    public let calendarURL: URL?
-    public let googleCalendarURL: URL?
 
     public init(
         blocks: [HomePageBlock],
         staff: [HomeStaffMember],
         activities: [HomeActivity],
         context: HomeContext,
-        policies: [BusinessPolicyBlock],
-        calendarURL: URL?,
-        googleCalendarURL: URL?
+        policies: [BusinessPolicyBlock]
     ) {
         self.blocks = blocks
         self.staff = staff
         self.activities = activities
         self.context = context
         self.policies = policies
-        self.calendarURL = calendarURL
-        self.googleCalendarURL = googleCalendarURL
     }
 }
 
@@ -129,7 +123,7 @@ public struct BusinessHomeHost {
 ///
 /// The host themes it (the business's brand) and attaches its navigation
 /// destinations around it.
-public struct BusinessHomePage<Corner: View, FooterExtras: View>: View {
+public struct BusinessHomePage<Corner: View>: View {
     private let status: BusinessHomeStatus
     private let identity: BusinessHomeIdentity?
     /// The header as the skeleton draws it while the page first loads.
@@ -144,7 +138,8 @@ public struct BusinessHomePage<Corner: View, FooterExtras: View>: View {
     private let assetBaseURL: URL
     private let host: BusinessHomeHost
     private let corner: ((HeroCornerPlacement) -> Corner)?
-    private let footerExtras: () -> FooterExtras
+    /// The brand the business is part of, linked from the footer (Go's).
+    private let footerBrand: BusinessHomeFooter.Brand?
 
     @Environment(\.brandTheme) private var brand
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -177,7 +172,7 @@ public struct BusinessHomePage<Corner: View, FooterExtras: View>: View {
         assetBaseURL: URL,
         host: BusinessHomeHost,
         corner: ((HeroCornerPlacement) -> Corner)?,
-        @ViewBuilder footerExtras: @escaping () -> FooterExtras
+        footerBrand: BusinessHomeFooter.Brand? = nil
     ) {
         self.status = status
         self.identity = identity
@@ -192,7 +187,7 @@ public struct BusinessHomePage<Corner: View, FooterExtras: View>: View {
         self.assetBaseURL = assetBaseURL
         self.host = host
         self.corner = corner
-        self.footerExtras = footerExtras
+        self.footerBrand = footerBrand
     }
 
     public var body: some View {
@@ -356,29 +351,22 @@ public struct BusinessHomePage<Corner: View, FooterExtras: View>: View {
         }
     }
 
-    /// The foot of the page: Redeem a gift card over the footer, then the
-    /// policies and links, the host's own rows (Go's brand page) and the
-    /// socials, in the web footer's order.
+    /// The foot of the page, as an inset grouped list in the web footer's
+    /// order: Redeem a gift card, the policies, the brand's page (the host's)
+    /// and the socials.
     private func footer(_ content: BusinessHomeContent) -> some View {
         BusinessHomeFooter(
             handle: identity?.handle ?? content.context.businessHandle ?? "",
             socialLinks: content.context.socialLinks,
             policies: content.policies,
-            calendarURL: content.calendarURL,
-            googleCalendarURL: content.googleCalendarURL
-        ) {
             // A business that sells no gift cards has none to redeem.
-            if verticals.isSignedIn, identity?.hasGiftCards == true {
-                Button {
+            lead: verticals.isSignedIn && identity?.hasGiftCards == true
+                ? .init(title: L10n.string("giftcard.redeem.title"), systemImage: "giftcard") {
                     redeemingGiftCard = true
-                } label: {
-                    Label(L10n.string("giftcard.redeem.title"), systemImage: "giftcard")
                 }
-                .buttonStyle(.sessions(.secondary))
-            }
-        } brand: {
-            footerExtras()
-        }
+                : nil,
+            brand: footerBrand
+        )
     }
 }
 
@@ -396,8 +384,7 @@ public extension BusinessHomePage where Corner == EmptyView {
         showtimes: ShowtimesSectionModel? = nil,
         client: GraphQLClient,
         assetBaseURL: URL,
-        host: BusinessHomeHost,
-        @ViewBuilder footerExtras: @escaping () -> FooterExtras
+        host: BusinessHomeHost
     ) {
         self.init(
             status: status,
@@ -412,8 +399,7 @@ public extension BusinessHomePage where Corner == EmptyView {
             client: client,
             assetBaseURL: assetBaseURL,
             host: host,
-            corner: nil,
-            footerExtras: footerExtras
+            corner: nil
         )
     }
 }
