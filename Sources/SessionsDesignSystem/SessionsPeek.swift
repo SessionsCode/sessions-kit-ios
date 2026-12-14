@@ -33,7 +33,10 @@ private struct SessionsPeekModifier<Preview: View, Menu: View>: ViewModifier {
             content
                 // The lifted card in the brand's own corners, as Android's
                 // peek and every card on the page draw them.
+                // (A Mac's context menu has no lifted preview to shape.)
+                #if !os(macOS)
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+                #endif
                 .contextMenu {
                 menu()
             } preview: {
