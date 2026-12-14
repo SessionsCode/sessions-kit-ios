@@ -186,11 +186,12 @@ enum TicketPdfFile {
 
 // MARK: - Check-in code
 
-/// "Check-in code": the booking's one code, its spot, and the wallet. The web's
-/// `CheckInQRSheet`. With the viewer's guests booked too, "Check-in codes"
-/// with a switcher at the top — You, then each guest — swapping the code,
-/// whose it is and their spot; it opens on the viewer's own. Booked only for
-/// guests, the first guest's booking leads the switcher in the viewer's place.
+/// "Check-in code": the booking's one code, its spot, and the wallet. The
+/// web's `CheckInQRSheet`. With the viewer's guests booked too, "Check-in
+/// codes" with a switcher at the top — You, then each guest — swapping the
+/// code, whose it is and their spot; it opens on the viewer's own. Booked only for guests, the first guest's booking leads the
+/// switcher in the viewer's place. The sheet is as tall as what it holds, so
+/// the code sits in the middle of it rather than over an empty foot.
 struct CheckInCodeSheet: View {
     let model: BookingManagementModel
 
@@ -198,6 +199,14 @@ struct CheckInCodeSheet: View {
     @Environment(\.brandTheme) private var brand
     /// The guest whose code is showing; nil is the viewer's own.
     @State private var selection: ID?
+    /// Everything under the bar at its tallest yet, so the sheet stands as
+    /// tall as its content and holds still as the switcher swaps a code with
+    /// a wallet button for a guest's without one; a usual height until one
+    /// has been measured.
+    @State private var contentHeight: CGFloat?
+
+    /// The inline navigation bar above the content.
+    private static let barHeight: CGFloat = 64
 
     private var guest: GuestCheckInCode? {
         selection.flatMap { id in model.guestCodes.first { $0.bookingId == id } }
@@ -205,7 +214,7 @@ struct CheckInCodeSheet: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: SessionsSpacing.lg) {
+            VStack(spacing: SessionsSpacing.xl) {
                 if model.hasGuestCodes {
                     Picker(L10n.string("checkIn.headingPlural"), selection: $selection) {
                         Text(model.guestName.map(GuestCheckInCode.shortName) ?? L10n.string("checkIn.you")).tag(ID?.none)
@@ -215,39 +224,22 @@ struct CheckInCodeSheet: View {
                     }
                     .pickerStyle(.segmented)
                 }
-                // Whose code it is, once there's more than one — or the guest
-                // whose own booking this is.
-                if let name = guest?.name ?? model.guestName ?? (model.hasGuestCodes ? (model.booking?.bookerName ?? L10n.string("checkIn.you")) : nil) {
-                    Text(name)
-                        .font(SessionsTypography.rowTitleStrong)
-                        .multilineTextAlignment(.center)
-                }
-                Text(L10n.string(guest == nil && model.guestName == nil ? "checkIn.subheading" : "checkIn.subheadingGuest"))
-                    .font(SessionsTypography.rowSubtitle)
-                    .foregroundStyle(Color.sessionsSubduedText)
-                    .multilineTextAlignment(.center)
-                if let url = guest.map({ model.checkInURL(guest: $0) }) ?? model.checkInURL() {
-                    CheckInQRCode(url: url, booking: model.booking)
-                        .accessibilityLabel(L10n.string("checkIn.qrAriaLabel"))
-                        .id(url)
-                }
-                if let label = guest.map(\.spotLabel) ?? model.booking?.spotLabel {
-                    HStack(spacing: SessionsSpacing.xs) {
-                        Text(L10n.string(model.spotIsSeat ? "tickets.seat" : "manage.spot"))
-                            .foregroundStyle(Color.sessionsSubduedText)
-                        Text(label).fontWeight(.semibold)
-                    }
-                    .font(SessionsTypography.rowTitle)
-                }
+                code
                 // The wallet pass is the viewer's own booking's.
                 if guest == nil, model.guestName == nil {
                     AppleWalletButton(url: model.booking?.appleWalletURL)
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(SessionsSpacing.lg)
+            .padding(.horizontal, SessionsSpacing.lg)
+            .padding(.top, SessionsSpacing.md)
+            .padding(.bottom, SessionsSpacing.lg)
             .sessionsAnimation(value: selection)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                contentHeight = max(contentHeight ?? 0, height)
+            }
         }
+        .scrollBounceBehavior(.basedOnSize)
         .brandedSheetSurface(brand)
         .navigationTitle(L10n.string(model.hasGuestCodes ? "checkIn.headingPlural" : "checkIn.heading"))
         #if os(iOS)
@@ -257,7 +249,41 @@ struct CheckInCodeSheet: View {
             SessionsCloseToolbarItem()
         }
         .fullBrightness()
-        .presentationDetents([.large])
+        // As tall as the code, its spot and the wallet — up to full height to
+        // scroll — as the tickets sheet stands.
+        .presentationDetents([.height((contentHeight ?? 640) + Self.barHeight), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    /// The code at the sheet's centre: whose it is over it once there's more
+    /// than one (or the guest whose own booking this is), and the spot under
+    /// it the way a pass prints its seat.
+    private var code: some View {
+        VStack(spacing: SessionsSpacing.md) {
+            if let name = guest?.name ?? model.guestName ?? (model.hasGuestCodes ? (model.booking?.bookerName ?? L10n.string("checkIn.you")) : nil) {
+                Text(name)
+                    .font(SessionsTypography.rowTitleStrong)
+                    .multilineTextAlignment(.center)
+            }
+            if let url = guest.map({ model.checkInURL(guest: $0) }) ?? model.checkInURL() {
+                CheckInQRCode(url: url, booking: model.booking, size: 280)
+                    .accessibilityLabel(L10n.string("checkIn.qrAriaLabel"))
+                    .id(url)
+            }
+            if let label = guest.map(\.spotLabel) ?? model.booking?.spotLabel {
+                HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.sm) {
+                    Text(L10n.string(model.spotIsSeat ? "tickets.seat" : "manage.spot"))
+                        .textCase(.uppercase)
+                        .font(SessionsTypography.caption.weight(.semibold))
+                        .tracking(0.8)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                    Text(label)
+                        .font(SessionsTypography.heroTitle)
+                        .monospacedDigit()
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 
