@@ -258,8 +258,12 @@ private struct BusinessNavTitle: ViewModifier {
     /// The page has started to leave the screen (see `onPageLeaving`).
     @State private var leaving = false
     @State private var pageWidth: CGFloat = 0
-    /// Where the pill is on screen, for the menu to grow out of.
-    @State private var pillFrame: CGRect = .zero
+    /// Where the pill is on screen, for the menu to grow out of, read at
+    /// the tap. Not its `.global`
+    /// frame: the bar builds the item more than once, and a copy out of any
+    /// window reports (0, 0) — after a long scroll that report came last, and
+    /// the card opened in the corner, behind the bar.
+    @State private var pillProbe = WindowFrameProbe()
 
     private var cap: CGFloat? {
         guard pageWidth > 0 else { return nil }
@@ -319,9 +323,9 @@ private struct BusinessNavTitle: ViewModifier {
                             subtitle: subtitle
                         ) {
                             // The name is right above the card: no business row.
-                            menu.toggle(from: pillFrame, current: current, showsBusiness: false, onReselect: onReselect)
+                            menu.toggle(from: pillProbe.frame ?? .zero, current: current, showsBusiness: false, onReselect: onReselect)
                         }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pillFrame = $0 }
+                        .background { WindowFrameReader(probe: pillProbe) }
                         .navBrand(nav.brand)
                         // Showing the page, it still opens the business's
                         // pages: VoiceOver hears whose.
@@ -386,6 +390,45 @@ private struct PageLeavingObserver: UIViewControllerRepresentable {
             action?(true)
         }
     }
+}
+
+/// A view's frame in its window, read when asked rather than tracked. The
+/// bar can build a toolbar item more than once, a copy kept out of any
+/// window among them: the one in a window is the one on screen.
+@MainActor
+final class WindowFrameProbe {
+    private final class Weak {
+        weak var view: UIView?
+        init(_ view: UIView) { self.view = view }
+    }
+
+    private var views: [Weak] = []
+
+    fileprivate func add(_ view: UIView) {
+        views.removeAll { $0.view == nil || $0.view === view }
+        views.append(Weak(view))
+    }
+
+    /// Nil while no copy is on screen.
+    var frame: CGRect? {
+        guard let view = views.last(where: { $0.view?.window != nil })?.view else { return nil }
+        return view.convert(view.bounds, to: nil)
+    }
+}
+
+/// Puts a ``WindowFrameProbe`` on the view it's the background of.
+private struct WindowFrameReader: UIViewRepresentable {
+    let probe: WindowFrameProbe
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        probe.add(view)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 /// The pill's spoken name, when what it shows doesn't say the business.
