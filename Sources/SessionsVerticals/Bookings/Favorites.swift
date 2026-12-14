@@ -269,6 +269,11 @@ public struct FavoriteBusinessButton: View {
         case toolbar
         /// On a business's cover; `dark` is whether the cover's text is dark.
         case hero(dark: Bool)
+        /// On the page beside a profile header's mark, after its demo or
+        /// test mode tag: a soft round in the tag's accent tint, the heart
+        /// in the accent's text colour — outlined at rest, filled once
+        /// favourited. The web's `.ProfileMarkActions .FavoriteHeart`.
+        case profile
     }
 
     let businessId: ID
@@ -277,6 +282,8 @@ public struct FavoriteBusinessButton: View {
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(businessId: ID, name: String, style: Style = .toolbar) {
         self.businessId = businessId
@@ -313,6 +320,27 @@ public struct FavoriteBusinessButton: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                         .symbolEffect(.bounce, value: on)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+            case .profile:
+                Button {
+                    toggle(favorites)
+                } label: {
+                    Image(systemName: symbol)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(brand.accentTextColor)
+                        // The pop, not under Reduce Motion.
+                        .symbolEffect(.bounce, value: reduceMotion ? false : on)
+                        // The size of the tag beside it, in its tint (a
+                        // touch more on a near-black page, as the tag).
+                        .frame(width: 30, height: 30)
+                        .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Circle())
+                        // A 44 pt target around the 30 pt button, without
+                        // moving it off the mark's foot.
+                        .padding(7)
+                        .contentShape(Rectangle())
+                        .padding(-7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(label)

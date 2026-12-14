@@ -18,29 +18,6 @@
         }
       }
     },
-    "about.openPublicPage": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open public page"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvrir la page publique"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir la página pública"
-          }
-        }
-      }
-    },
     "about.publicSchedule": {
       "extractionState": "manual",
       "localizations": {
@@ -81,19 +58,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add to Apple Calendar"
+            "value": "Subscribe to calendar"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajouter au calendrier Apple"
+            "value": "S’abonner au calendrier"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Añadir al Calendario de Apple"
+            "value": "Suscribirse al calendario"
           }
         }
       }
@@ -104,19 +81,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open Google Calendar"
+            "value": "Subscribe in Google Calendar"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrir Google Agenda"
+            "value": "S’abonner dans Google Agenda"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir Google Calendar"
+            "value": "Suscribirse en Google Calendar"
           }
         }
       }

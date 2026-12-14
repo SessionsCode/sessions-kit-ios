@@ -713,7 +713,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réserver un moment"
+            "value": "Réserver une plage horaire"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reservar un horario"
           }
         }
       }
@@ -2562,6 +2568,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ligues"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligas"
           }
         }
       }
@@ -22853,6 +22865,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ver reserva"
+          }
+        }
+      }
+    },
+    "leagues.subtitle": {
+      "comment": "Under the Leagues heading on a business's home and Schedule, as the web's.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browse leagues open for sign-ups and sign up your team."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parcourez les ligues ouvertes aux inscriptions et inscrivez votre équipe."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explora las ligas abiertas para inscripción e inscribe a tu equipo."
+          }
+        }
+      }
+    },
+    "booking.subtitle": {
+      "comment": "Under the Book a time heading on a business's home and Schedule, as the web's.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a service, then choose an open time."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un service, puis un horaire libre."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un servicio y luego un horario libre."
           }
         }
       }

@@ -2,21 +2,21 @@ import SwiftUI
 import SessionsDesignSystem
 import SessionsModels
 
-/// The quiet foot of a business's home page, where what the old About page
-/// carried beyond its blocks now lives: the business's social links as a row
-/// of icons, then its policies (each opening the hosted policy, or the
-/// business's own page), its calendar subscriptions and its page on the web
-/// as plain links. A host
-/// puts its own rows above them in `extra` (Go: Redeem a gift card, the
-/// brand's page). It relies on the caller's `NavigationStack`.
-public struct BusinessHomeFooter<Extra: View>: View {
+/// The quiet foot of a business's home page, in the web footer's order: its
+/// policies (each opening the hosted policy, or the business's own page) with
+/// its calendar subscriptions as plain links, then the
+/// brand it's part of (`brand`, Go's link to the brand's page), then its
+/// social links as a row of icons. A host's own action sits over the hairline
+/// in `lead` (Redeem a gift card). It relies on the caller's
+/// `NavigationStack`.
+public struct BusinessHomeFooter<Lead: View, Brand: View>: View {
     private let handle: String
     private let socialLinks: [SocialLink]
     private let policies: [PolicyLink]
     private let calendarURL: URL?
     private let googleCalendarURL: URL?
-    private let publicURL: URL?
-    private let extra: Extra
+    private let lead: Lead
+    private let brand: Brand
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.displayScale) private var displayScale
@@ -27,41 +27,36 @@ public struct BusinessHomeFooter<Extra: View>: View {
         policies: [BusinessPolicyBlock],
         calendarURL: URL?,
         googleCalendarURL: URL? = nil,
-        publicURL: URL? = nil,
-        @ViewBuilder extra: () -> Extra
+        @ViewBuilder lead: () -> Lead,
+        @ViewBuilder brand: () -> Brand
     ) {
         self.handle = handle
         self.socialLinks = socialLinks
         self.policies = PolicyLink.links(from: policies)
         self.calendarURL = calendarURL
         self.googleCalendarURL = googleCalendarURL
-        self.publicURL = publicURL
-        self.extra = extra()
+        self.lead = lead()
+        self.brand = brand()
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
+            lead
             // A hairline sets the foot apart from the page's last block, as
             // the web's and Android's footers do.
             Rectangle()
                 .fill(Color.sessionsSeparator)
                 .frame(height: 1 / displayScale)
                 .accessibilityHidden(true)
-            extra
-            if !socialLinks.isEmpty {
-                SocialIconRow(links: socialLinks, origin: host.webOrigin)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(L10n.string("about.followAlong", table: .about))
-            }
-            if !policies.isEmpty || calendarURL != nil || googleCalendarURL != nil || publicURL != nil {
+            if !policies.isEmpty || calendarURL != nil || googleCalendarURL != nil {
                 // One compact list: each row keeps a 44 pt target through
                 // its own height, never through gaps between rows.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(policies) { policy in
                         PolicyFooterLink(handle: handle, policy: policy)
                     }
-                    // Subscribing to the business's calendar, and its page on
-                    // the web, as the old About page offered them.
+                    // Subscribing to the business's calendar, as the old About
+                    // page offered it.
                     if let calendarURL {
                         Link(destination: calendarURL) {
                             FooterLinkLabel(title: L10n.string("about.appleCalendar", table: .about))
@@ -72,12 +67,13 @@ public struct BusinessHomeFooter<Extra: View>: View {
                             FooterLinkLabel(title: L10n.string("about.googleCalendar", table: .about))
                         }
                     }
-                    if let publicURL {
-                        Link(destination: publicURL) {
-                            FooterLinkLabel(title: L10n.string("about.openPublicPage", table: .about))
-                        }
-                    }
                 }
+            }
+            brand
+            if !socialLinks.isEmpty {
+                SocialIconRow(links: socialLinks, origin: host.webOrigin)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(L10n.string("about.followAlong", table: .about))
             }
         }
         .padding(.horizontal, SessionsSpacing.lg)
@@ -85,14 +81,13 @@ public struct BusinessHomeFooter<Extra: View>: View {
     }
 }
 
-public extension BusinessHomeFooter where Extra == EmptyView {
+public extension BusinessHomeFooter where Lead == EmptyView, Brand == EmptyView {
     init(
         handle: String,
         socialLinks: [SocialLink],
         policies: [BusinessPolicyBlock],
         calendarURL: URL?,
-        googleCalendarURL: URL? = nil,
-        publicURL: URL? = nil
+        googleCalendarURL: URL? = nil
     ) {
         self.init(
             handle: handle,
@@ -100,8 +95,9 @@ public extension BusinessHomeFooter where Extra == EmptyView {
             policies: policies,
             calendarURL: calendarURL,
             googleCalendarURL: googleCalendarURL,
-            publicURL: publicURL
-        ) { EmptyView() }
+            lead: { EmptyView() },
+            brand: { EmptyView() }
+        )
     }
 }
 

@@ -21,12 +21,14 @@ import SwiftUI
 public final class BrandFonts: @unchecked Sendable {
     public static let shared = BrandFonts()
 
-    /// One loaded face: its descriptor, the weights it covers, and whether
-    /// it has a `wght` axis to set.
+    /// One loaded face: its descriptor, the weights it covers, whether it
+    /// has a `wght` axis to set, and the widths of its `wdth` axis if it has
+    /// one.
     struct Face: @unchecked Sendable {
         let descriptor: CTFontDescriptor
         let weights: ClosedRange<Double>
         let variable: Bool
+        var widths: ClosedRange<Double>? = nil
     }
 
     private let lock = NSLock()
@@ -59,8 +61,15 @@ public final class BrandFonts: @unchecked Sendable {
 
     /// The loaded `family` at `size` and `weight`, or nil when it isn't
     /// loaded (yet). A variable face is set on its `wght` axis; a family of
-    /// static faces gives the nearest weight it has.
-    public func font(family: String, size: CGFloat, weight: Font.Weight) -> Font? {
+    /// static faces gives the nearest weight it has. `width` is a CSS
+    /// `font-stretch` percentage, set on a face's `wdth` axis when it has one
+    /// and otherwise ignored, as a browser does.
+    ///
+    /// The font is final: SwiftUI's `.weight(_:)`, `.width(_:)` and
+    /// `.fontWidth(_:)` re-resolve a font made from a Core Text descriptor by
+    /// name, which drops this face for the system font at its regular
+    /// weight. Ask for the weight and width here instead.
+    public func font(family: String, size: CGFloat, weight: Font.Weight, width: Double? = nil) -> Font? {
         guard let faces = lock.withLock({ families[family.lowercased()] }), !faces.isEmpty else { return nil }
         let target = Self.cssWeight(weight)
         let face = faces.min { lhs, rhs in
@@ -71,10 +80,15 @@ public final class BrandFonts: @unchecked Sendable {
             let clamped = min(max(target, face.weights.lowerBound), face.weights.upperBound)
             descriptor = CTFontDescriptorCreateCopyWithVariation(descriptor, Self.wghtAxis as CFNumber, clamped)
         }
+        if let width, let widths = face.widths {
+            let clamped = min(max(width, widths.lowerBound), widths.upperBound)
+            descriptor = CTFontDescriptorCreateCopyWithVariation(descriptor, Self.wdthAxis as CFNumber, clamped)
+        }
         return Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
     }
 
     private static let wghtAxis: UInt32 = 0x7767_6874 // 'wght'
+    private static let wdthAxis: UInt32 = 0x7764_7468 // 'wdth'
 
 
     // MARK: Loading
@@ -85,7 +99,7 @@ public final class BrandFonts: @unchecked Sendable {
             let isNew = lock.withLock { loadedStylesheets.insert(url).inserted }
             guard isNew else { continue }
             if await load(stylesheet: url) {
-                await MainActor.run { BrandFontGeneration.shared.value += 1 }
+                await MainActor.run { BrandFontGeneration.shared.bump() }
             } else {
                 // Let a later refresh try again.
                 _ = lock.withLock { loadedStylesheets.remove(url) }
@@ -124,7 +138,15 @@ public final class BrandFonts: @unchecked Sendable {
            low <= high {
             range = low...high
         }
-        let face = Face(descriptor: descriptor, weights: range, variable: variable)
+        let widths = axes.first { ($0[kCTFontVariationAxisIdentifierKey as String] as? NSNumber)?.uint32Value == Self.wdthAxis }
+            .flatMap { axis -> ClosedRange<Double>? in
+                guard let low = (axis[kCTFontVariationAxisMinimumValueKey as String] as? NSNumber)?.doubleValue,
+                      let high = (axis[kCTFontVariationAxisMaximumValueKey as String] as? NSNumber)?.doubleValue,
+                      low <= high
+                else { return nil }
+                return low...high
+            }
+        let face = Face(descriptor: descriptor, weights: range, variable: variable, widths: widths)
         lock.withLock {
             registeredFiles.insert(key)
             families[family.lowercased(), default: []].append(face)
@@ -301,11 +323,16 @@ public final class BrandFonts: @unchecked Sendable {
 
 /// Bumped whenever a brand family finishes loading: read `value` in a
 /// view body so text redraws in the brand's face once it arrives.
-@MainActor
+/// ``BrandTheme``'s font helpers read it, so any view that sets its text in
+/// the brand's type redraws by itself. Not main-actor bound, so those
+/// helpers can read it from anywhere; it is only bumped on the main actor.
 @Observable
-public final class BrandFontGeneration {
+public final class BrandFontGeneration: @unchecked Sendable {
     public static let shared = BrandFontGeneration()
-    public fileprivate(set) var value = 0
+    public private(set) var value = 0
+
+    @MainActor
+    func bump() { value += 1 }
 }
 
 private extension URL {

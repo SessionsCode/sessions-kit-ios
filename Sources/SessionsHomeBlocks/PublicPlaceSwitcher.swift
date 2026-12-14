@@ -53,7 +53,7 @@ public struct PublicPlaceSwitcher: View {
         }
         .buttonStyle(.plain)
         .sessionsAnimation(value: data.currentName)
-        .accessibilityLabel(Text(verbatim: "\(data.currentName), \(data.label)"))
+        .accessibilityLabel(Text(verbatim: data.currentName == data.label ? data.label : "\(data.currentName), \(data.label)"))
         .sheet(isPresented: $isPresented) {
             PublicPlaceSheet(data: data) { place in
                 isPresented = false

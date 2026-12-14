@@ -124,6 +124,30 @@ public struct PublicLocationPages: Sendable, Hashable {
         return shared > 0 ? words.dropFirst(shared).joined(separator: " ") : locationName
     }
 
+    /// Whether a place or headline line only says what the business's name
+    /// already does, so it can be left out under the name: true when every
+    /// word of `line` appears in `name` as a run of whole words, ignoring
+    /// case and accents. "Ottawa" under "TREMBLE Ottawa" adds nothing;
+    /// "Ottawa · 100 Bank St", "Kanata" or "Otta" all do. An empty line adds
+    /// nothing either. The web's `repeatsName`, the same on Android.
+    public static func repeatsName(_ line: String?, name: String?) -> Bool {
+        let words = nameWords(line ?? "")
+        if words.isEmpty { return true }
+        let named = nameWords(name ?? "")
+        guard named.count >= words.count else { return false }
+        for start in 0...(named.count - words.count)
+        where named[start..<(start + words.count)].elementsEqual(words) {
+            return true
+        }
+        return false
+    }
+
+    private static func nameWords(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
     /// What the home blocks follow for `selectedId`.
     public func scope(_ selectedId: ID?) -> HomeLocationScope {
         HomeLocationScope(
@@ -149,14 +173,22 @@ public struct PublicLocationPages: Sendable, Hashable {
         guard isEnabled else { return nil }
         let current = current(selectedId)
         let allLabel = L10n.string("locationSwitcher.all")
+        let switcherLabel = L10n.string("locationSwitcher.label")
         return PublicPlaceSwitcherData(
-            label: L10n.string("locationSwitcher.label"),
+            label: switcherLabel,
             // The business's name is already on screen, so the trigger and the
             // rows drop its brand word ("Downtown"); a row's second line is
             // the street — what tells two studios apart and gets someone
             // there — rather than a city that often repeats the name. The
             // web's `buildPlaceSwitcher` does the same.
-            currentName: current.map { Self.shortLocationName($0.name, businessName: businessName ?? "") } ?? allLabel,
+            // A place whose name is only the business's ("TREMBLE Ottawa"
+            // at TREMBLE Ottawa) would just echo the heading: the trigger
+            // stays — there are other places to pick — but says what it
+            // does, and the street beside it says where this one is.
+            currentName: current.map { place in
+                let short = Self.shortLocationName(place.name, businessName: businessName ?? "")
+                return Self.repeatsName(short, name: businessName) ? switcherLabel : short
+            } ?? allLabel,
             currentMarker: marker(for: current?.id),
             all: .init(id: nil, name: allLabel, detail: L10n.locationCount(locations.count), isCurrent: current == nil),
             places: locations.enumerated().map { index, location in

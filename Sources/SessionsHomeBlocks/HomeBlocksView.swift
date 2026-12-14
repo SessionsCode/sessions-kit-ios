@@ -28,15 +28,17 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
     /// The page's place switcher, drawn in the hero's secondary line given
     /// whether the hero's text is dark.
     private var heroPlaceContent: ((Bool) -> AnyView)? = nil
-    /// Drawn at the opening hero's top-trailing corner (Go's favourite
-    /// heart, as the web's hero carries it), given whether the hero's text
-    /// is dark.
-    private var heroCornerContent: ((Bool) -> AnyView)? = nil
+    /// The opening hero's control (Go's favourite heart, as the web's hero
+    /// carries it): beside a profile header's mark, else on the cover's
+    /// top-trailing corner.
+    private var heroCornerContent: ((HeroCornerPlacement) -> AnyView)? = nil
     /// How a `locationFinder` block draws: the brand page's own picker.
     private var locationFinderContent: ((HomePageBlock) -> AnyView)? = nil
     /// The business's mark and name, drawn large on the opening cover.
     private var identity: HeroIdentity? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Staggers blocks that scroll into view together (``HomeBlockRiseIn``).
+    @State private var revealClock = HomeBlockRevealClock()
 
     /// Puts the page's place switcher (`PublicPlaceSwitcher` with the
     /// `.hero(dark:)` style) in the hero's secondary line, followed by the
@@ -56,11 +58,12 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
         return copy
     }
 
-    /// Puts `content` at the top-trailing corner of the page's opening hero,
-    /// just under the bar — where the web's hero carries the favourite
-    /// heart. `darkText` is whether the hero's text is dark, so the control
-    /// can take the hero's own foreground.
-    public func heroCorner<Content: View>(@ViewBuilder _ content: @escaping (_ darkText: Bool) -> Content) -> Self {
+    /// Puts `content` on the page's opening hero where the web's hero
+    /// carries the favourite heart: on a profile header, beside the mark
+    /// after its status tag (`.profileHeader`); else at the cover's
+    /// top-trailing corner, just under the bar (`.cover(darkText:)`, so the
+    /// control can take the hero's own foreground).
+    public func heroCorner<Content: View>(@ViewBuilder _ content: @escaping (_ placement: HeroCornerPlacement) -> Content) -> Self {
         var copy = self
         copy.heroCornerContent = { AnyView(content($0)) }
         return copy
@@ -163,9 +166,9 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
             VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
                 ForEach(renderedBlocks) { block in
                     view(for: block, actions: actions)
-                        // Every block after the cover rises into place as it
-                        // comes up from the foot of the screen.
-                        .modifier(BlockRiseIn(enabled: block.kind != .hero && !reduceMotion))
+                        // Every block after the cover rises into place once,
+                        // as it comes up from the foot of the screen.
+                        .modifier(HomeBlockRiseIn(enabled: block.kind != .hero, clock: revealClock))
                         .id(block.id)
                         .transition(.sessionsCollapse)
                     // Anything the host injects sits directly beneath the hero.
@@ -204,18 +207,35 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
 
     /// The host's actions, with `block` CTAs handled here: they scroll to a
     /// sibling block rather than navigating, so no host has to know the ids.
+    /// A `scheduleToday` CTA scrolls to the page's own schedule surface too,
+    /// and a `products` CTA to the page's price board, as the web's do; each
+    /// falls through to the host's page only when this one has none.
     private func resolvedActions(_ proxy: ScrollViewProxy) -> HomeBlockActions {
         var resolved = actions
         let hostCta = actions.onCta
         let reduceMotion = reduceMotion
+        let scheduleBlock = scheduleTodayBlockID
+        let productsBlock = renderedBlocks.first { $0.kind == .productsGrid }?.id.rawValue
         resolved.onCta = { cta in
-            guard cta.targetKind == .block else { return hostCta(cta) }
-            guard let target = cta.targetValue else { return }
+            let target: String?
+            switch cta.targetKind {
+            case .block: target = cta.targetValue
+            case .scheduleToday where scheduleBlock != nil: target = scheduleBlock
+            case .products where productsBlock != nil: target = productsBlock
+            default: return hostCta(cta)
+            }
+            guard let target else { return }
             withAnimation(reduceMotion ? nil : .default) {
                 proxy.scrollTo(ID(target), anchor: .top)
             }
         }
         return resolved
+    }
+
+    /// The first schedule surface on the page (the web's
+    /// `scheduleTodayBlockId`): a schedule, booking or showtimes block.
+    private var scheduleTodayBlockID: String? {
+        renderedBlocks.first { [.schedule, .booking, .showtimes].contains($0.kind) }?.id.rawValue
     }
 
     @ViewBuilder
@@ -427,37 +447,85 @@ struct HeroIdentity {
     let collapsed: Binding<Bool>
 }
 
-/// A block coming up from the foot of the screen rises a few points and
-/// fades in over its first stretch on screen, then sits still: measured
-/// from the block's top edge, so a block taller than the screen still
-/// settles as soon as its top is well in, and a short one once it's all on
-/// screen.
-private struct BlockRiseIn: ViewModifier {
+/// The home page's scroll reveal, the same on web (`HomeBlockScrollReveal`)
+/// and Android (`Modifier.homeBlockRiseIn`): a block below the fold when the
+/// page opens waits, hidden, until its top edge comes up over the foot of the
+/// screen, then fades and rises ``rise`` points into place over
+/// ``duration`` on an ease-out — once. Blocks on screen when the page opens
+/// never animate, and a revealed block never animates again, not on
+/// scrolling back and not when its data reloads.
+///
+/// Time-based, not scrubbed by the scroll offset: the geometry read only
+/// flips a `Bool` (so the body is invalidated twice per block, not every
+/// scroll frame), and the motion is `opacity` + `offset`, which never move
+/// layout. Reduce Motion keeps a short fade and drops the rise.
+private struct HomeBlockRiseIn: ViewModifier {
     let enabled: Bool
-    /// How far the block's top travels into the screen before it settles.
-    nonisolated private static let distance: CGFloat = 140
+    let clock: HomeBlockRevealClock
+
+    /// Web 14px, Android 14dp.
+    nonisolated static let rise: CGFloat = 14
+    /// Web and Android 360 ms.
+    static let duration: Double = 0.36
+    /// `--qui-motion-ease-out`, cubic-bezier(0.22, 1, 0.36, 1).
+    static let easeOut = Animation.timingCurve(0.22, 1, 0.36, 1, duration: duration)
+
+    private enum Phase { case undecided, waiting, shown }
+    @State private var phase = Phase.undecided
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// SwiftUI leaves a view at zero opacity out of the accessibility tree,
+    /// so a waiting block would end VoiceOver's swipe through the page at the
+    /// last block on screen. Under VoiceOver every block shows as is.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     func body(content: Content) -> some View {
         if enabled {
-            content.visualEffect { content, proxy in
-                let frame = proxy.frame(in: .scrollView(axis: .vertical))
-                let viewport = proxy.bounds(of: .scrollView(axis: .vertical))?.height ?? .infinity
-                let entered = viewport - frame.minY
-                // Settled once it has risen `distance`, or once the whole of
-                // a shorter block is on screen — so a short last block (the
-                // footer) never stays faded at the end of the page.
-                let span = max(1, min(Self.distance, frame.height))
-                let progress = min(max(entered / span, 0), 1)
-                let eased = 1 - pow(1 - progress, 3)
-                return content
-                    // Never fainter than readable while it comes in.
-                    .opacity(0.6 + 0.4 * eased)
-                    .scaleEffect(0.96 + 0.04 * eased, anchor: .top)
-                    .offset(y: (1 - eased) * 28)
-            }
+            let hidden = phase == .waiting && !voiceOverEnabled
+            content
+                .opacity(hidden ? 0 : 1)
+                .offset(y: hidden && !reduceMotion ? Self.rise : 0)
+                .onGeometryChange(for: Bool.self) { proxy in
+                    // Whether the block's top edge is above the screen's foot.
+                    let top = proxy.frame(in: .scrollView(axis: .vertical)).minY
+                    let viewport = proxy.bounds(of: .scrollView(axis: .vertical))?.height ?? .infinity
+                    return top < viewport
+                } action: { inView in
+                    switch phase {
+                    case .undecided:
+                        // The first reading: on screen as the page opens
+                        // shows as is; below the fold waits.
+                        phase = inView ? .shown : .waiting
+                    case .waiting where inView:
+                        let animation = reduceMotion
+                            ? SessionsMotion.animation(Self.easeOut, reduceMotion: true)
+                            : Self.easeOut.delay(clock.nextDelay())
+                        withAnimation(animation) { phase = .shown }
+                    default:
+                        break
+                    }
+                }
         } else {
             content
         }
+    }
+}
+
+/// Spaces out blocks that come into view in the same moment (a fling, a jump
+/// to a block): 50 ms apart, at most three steps, as on web and Android.
+@MainActor
+final class HomeBlockRevealClock {
+    private var batchStart = Date.distantPast
+    private var index = 0
+
+    func nextDelay() -> Double {
+        let now = Date()
+        if now.timeIntervalSince(batchStart) > 0.032 {
+            batchStart = now
+            index = 0
+        } else {
+            index += 1
+        }
+        return Double(min(index, 3)) * 0.05
     }
 }
 

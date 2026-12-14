@@ -15,6 +15,16 @@ final class BusinessCatalogModel {
         let header: Header
         let products: [ProductRow]
         let locations: [LocationRow]
+        /// The photos the price list's section headings sit on (root-relative
+        /// or absolute), in section order (`Business.shopSectionImages`).
+        var sectionImages: [SectionImage] = []
+        /// The home products block's heading style (`Business.shopHeadingStyle`).
+        var headingStyle: PriceBoard.HeadingStyle = .standard
+    }
+
+    struct SectionImage: Sendable, Hashable {
+        let url: String
+        let thumbHash: String?
     }
 
     struct Header: Sendable, Hashable {
@@ -129,7 +139,9 @@ final class BusinessCatalogModel {
                 from: business.products.nodes,
                 introOfferEligible: business.viewerEligibleForIntroOffers ?? true
             ),
-            locations: Self.locations(from: business.locations.nodes)
+            locations: Self.locations(from: business.locations.nodes),
+            sectionImages: (business.shopSectionImages ?? []).map { SectionImage(url: $0.url, thumbHash: $0.thumbhash) },
+            headingStyle: business.shopHeadingStyle == "display" ? .display : .standard
         )
         if case .loaded(let current) = status, current == payload { return }
         status = .loaded(payload)

@@ -148,6 +148,18 @@ public struct HomeContext: Sendable, Hashable {
     /// `Business.taxAddedAtCheckout`: the products block's prices read
     /// "+ tax" when checkout adds it.
     public var taxAddedAtCheckout = false
+    /// `Business.kind` is `showcase`: a live demo, where nothing is charged.
+    /// The profile header says so in a "Demo" tag beside the mark.
+    public var isDemo = false
+    /// `Business.stripe.paymentsMode` is `test`: the header's "Test mode"
+    /// tag, unless the business is a demo (which is always in test mode).
+    public var isTestMode = false
+
+    /// The profile header's tag beside the mark, which explains itself in a
+    /// sheet. The web's `HeroHelpTag`.
+    public var statusTag: HomeStatusTag? {
+        HomeStatusTag(isDemo: isDemo, isTestMode: isTestMode)
+    }
 
     public init(
         businessName: String,
@@ -181,6 +193,56 @@ public struct HomeContext: Sendable, Hashable {
         self.botChallengeSiteKey = botChallengeSiteKey
         self.businessHandle = businessHandle
         self.timeZone = timeZone
+    }
+}
+
+/// The profile header's self-explaining tag: a live demo, or a business
+/// whose payments are in test mode. A demo wins (it is always in test mode,
+/// and "Demo" says more); neither, no tag.
+public enum HomeStatusTag: Sendable, Hashable {
+    case demo
+    case testMode
+
+    public init?(isDemo: Bool, isTestMode: Bool) {
+        if isDemo {
+            self = .demo
+        } else if isTestMode {
+            self = .testMode
+        } else {
+            return nil
+        }
+    }
+
+    /// `Business.kind` as the wire sends it: a demo is a `showcase`.
+    public static func isDemo(kind: String?) -> Bool { kind == "showcase" }
+
+    /// `BusinessStripe.paymentsMode` as the wire sends it.
+    public static func isTestMode(paymentsMode: String?) -> Bool { paymentsMode == "test" }
+
+    var label: String {
+        switch self {
+        case .demo: L10n.string("statusTag.demo.label")
+        case .testMode: L10n.string("statusTag.testMode.label")
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .demo: L10n.string("statusTag.demo.title")
+        case .testMode: L10n.string("statusTag.testMode.title")
+        }
+    }
+
+    var body: String {
+        switch self {
+        case .demo: L10n.string("statusTag.demo.body")
+        case .testMode: L10n.string("statusTag.testMode.body")
+        }
+    }
+
+    /// "Demo: what this means", the tag's VoiceOver label.
+    var accessibilityLabel: String {
+        String(localized: "statusTag.help \(label)", table: "HomeBlocks", bundle: .module)
     }
 }
 
@@ -250,5 +312,22 @@ public struct HomeReviewEntry: Sendable {
         self.emptyHeading = emptyHeading
         self.emptyMessage = emptyMessage
         self.perform = perform
+    }
+}
+
+/// The businesses the signed-in viewer works at (`me { businesses { id } }`):
+/// the home's "Test mode" tag is for the business's own team only, as the
+/// web's public page shows it (a customer reads it as "not real", and
+/// checkout explains test cards where it matters).
+public struct ViewerBusinesses: Decodable, Sendable, Hashable {
+    public struct Business: Decodable, Sendable, Hashable {
+        public let id: ID
+    }
+
+    public let businesses: [Business]
+
+    /// Whether `viewer` (nil signed out) works at `businessID`.
+    public static func isOnTeam(_ viewer: ViewerBusinesses?, businessID: ID) -> Bool {
+        viewer?.businesses.contains { $0.id == businessID } ?? false
     }
 }

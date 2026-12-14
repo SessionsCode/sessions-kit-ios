@@ -9,10 +9,10 @@ import SessionsVerticals
 /// page. This runs against the root `https://go.sessions.*/api/graphql`
 /// endpoint, the public Go API the web's public business pages use.
 ///
-/// The document is byte for byte the one Android's buyer apps send (the
-/// server registers it by hash), so it still selects the first schedule page;
-/// the Schedule screen reads its own `BusinessSchedule` and this one leaves
-/// those rows undecoded.
+/// It shares its operation name with the document Android's buyer apps send
+/// (the server registers each by hash); it still selects the first schedule
+/// page, which the Schedule screen reads through its own `BusinessSchedule`,
+/// so this one leaves those rows undecoded.
 struct BlueprintBusinessQuery: CachedGraphQLOperation {
     // Wire name predates the Blueprint rename; Sessions Go on Android sends it too.
     static let operationName = "WhiteLabelBusiness"
@@ -55,6 +55,10 @@ struct BlueprintBusinessQuery: CachedGraphQLOperation {
         # Every product, intro offers too: one the viewer can no longer buy is
         # still listed, marked for first-time visitors.
         viewerEligibleForIntroOffers
+        # The price list's section headings sit on these, and look like the
+        # home products block's headings, as the web's board does.
+        shopSectionImages { url thumbhash }
+        shopHeadingStyle
         products(first: 50, availability: all) {
           nodes {
             __typename
@@ -205,6 +209,14 @@ struct BlueprintBusinessQuery: CachedGraphQLOperation {
             /// a kept answer from before the field still decodes.
             let viewerEligibleForIntroOffers: Bool?
             let locations: GraphQLConnection<Location>
+            /// Optional, so a kept answer from before these fields still decodes.
+            let shopSectionImages: [SectionImage]?
+            let shopHeadingStyle: String?
+
+            struct SectionImage: Decodable, Sendable {
+                let url: String
+                let thumbhash: String?
+            }
         }
 
         let services: BotChallengeServices?
@@ -212,16 +224,5 @@ struct BlueprintBusinessQuery: CachedGraphQLOperation {
     }
 
     let variables: Variables
-}
-
-/// What other screens read from the catalog the products page loads.
-public enum BuyerCatalog {
-    /// Whether the business adds tax at checkout, from the catalog once the
-    /// products page has loaded it; false before then. Home's products block
-    /// reads it to say "+ tax".
-    public static func taxAddedAtCheckout(client: GraphQLClient, handle: String) -> Bool {
-        client.cached(BlueprintBusinessQuery(variables: .init(handle: handle)))?
-            .business?.taxAddedAtCheckout ?? false
-    }
 }
 #endif

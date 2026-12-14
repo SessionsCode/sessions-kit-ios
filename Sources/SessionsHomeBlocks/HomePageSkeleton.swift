@@ -178,9 +178,12 @@ public extension BusinessPagePreview {
         }
         let headline = hero?.headline?.trimmingCharacters(in: .whitespacesAndNewlines)
         let tagline = headline.flatMap {
-            $0.isEmpty || $0.localizedCaseInsensitiveCompare(context.businessName) == .orderedSame ? nil : $0
+            PublicLocationPages.repeatsName($0, name: context.businessName) ? nil : $0
         }
-        let subheadline = hero?.subheadline.flatMap { $0.isEmpty ? nil : $0 } ?? context.primaryLocationName
+        let subheadline = hero?.subheadline.flatMap { $0.isEmpty ? nil : $0 }
+            ?? context.primaryLocationName.flatMap {
+                PublicLocationPages.repeatsName($0, name: context.businessName) ? nil : $0
+            }
         return BusinessPagePreview(
             name: context.businessName,
             iconURL: iconURL,

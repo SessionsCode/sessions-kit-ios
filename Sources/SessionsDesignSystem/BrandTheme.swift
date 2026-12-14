@@ -209,12 +209,28 @@ public struct BrandTheme: Sendable, Hashable {
         Self.font(stack: typographyHeadingFamily, size: size, weight: weight)
     }
 
+    /// The brand's heading font, condensed the way the web's
+    /// `font-stretch: 75%` is: a loaded webfont with a `wdth` axis is set on
+    /// it, one without keeps its own width (as a browser draws it), and the
+    /// system fallback takes its condensed width. Use this, never
+    /// `.fontWidth(.condensed)` on ``headingFont(size:weight:)``, which
+    /// drops a loaded webfont for the regular system font.
+    public func condensedHeadingFont(size: CGFloat, weight: Font.Weight) -> Font {
+        Self.font(stack: typographyHeadingFamily, size: size, weight: weight, width: 75)
+    }
+
     /// The first family of `stack` this device can draw: a brand webfont
     /// loaded by ``BrandFonts`` (set at the exact weight, on a variable
     /// face's axis), else an installed family, else the system font.
-    private static func font(stack: String?, size: CGFloat, weight: Font.Weight) -> Font {
-        guard let family = firstFamily(stack) else { return .system(size: size, weight: weight) }
-        if let loaded = BrandFonts.shared.font(family: family, size: size, weight: weight) {
+    private static func font(stack: String?, size: CGFloat, weight: Font.Weight, width: Double? = nil) -> Font {
+        // Read so the text redraws in the brand's webfont once it arrives
+        // (a page drawn before it loaded otherwise keeps the fallback).
+        _ = BrandFontGeneration.shared.value
+        let condensed = width.map { $0 < 100 } ?? false
+        guard let family = firstFamily(stack) else {
+            return condensed ? .system(size: size, weight: weight).width(.condensed) : .system(size: size, weight: weight)
+        }
+        if let loaded = BrandFonts.shared.font(family: family, size: size, weight: weight, width: width) {
             return loaded
         }
         return .custom(family, size: size).weight(weight)

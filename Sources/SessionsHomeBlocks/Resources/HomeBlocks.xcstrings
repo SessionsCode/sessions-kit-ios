@@ -25,6 +25,174 @@
         }
       }
     },
+    "statusTag.demo.label" : {
+      "comment" : "The profile header's tag beside the business's mark on a live demo business (web businessPublic.demo.tagLabel)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démo"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demo"
+          }
+        }
+      }
+    },
+    "statusTag.demo.title" : {
+      "comment" : "Title of the sheet the Demo tag opens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is a live demo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceci est une démo en direct"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto es una demo en vivo"
+          }
+        }
+      }
+    },
+    "statusTag.demo.body" : {
+      "comment" : "Body of the sheet the Demo tag opens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explore and book just like a real customer — bookings and purchases here are free, won't charge you, and won't appear in your Sessions account."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explorez et réservez comme un vrai client — les réservations et les achats ici sont gratuits, ne vous seront pas facturés et n’apparaîtront pas dans votre compte Sessions."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explora y reserva como lo haría un cliente real: las reservas y compras aquí son gratis, no te cobrarán nada y no aparecerán en tu cuenta de Sessions."
+          }
+        }
+      }
+    },
+    "statusTag.testMode.label" : {
+      "comment" : "The profile header's tag beside the business's mark when its payments are in test mode (web businessPublic.testMode.tagLabel)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test mode"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode test"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo de prueba"
+          }
+        }
+      }
+    },
+    "statusTag.testMode.title" : {
+      "comment" : "Title of the sheet the Test mode tag opens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payments here are in test mode"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les paiements sont en mode test"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los pagos están en modo de prueba"
+          }
+        }
+      }
+    },
+    "statusTag.testMode.body" : {
+      "comment" : "Body of the sheet the Test mode tag opens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only your team sees this tag. Until an admin turns on payments in Settings › Payments, people book and check out with test cards: nothing real is charged, and nothing bought is kept."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seule votre équipe voit cette étiquette. Tant qu’un administrateur n’active pas les paiements dans Paramètres › Paiements, on réserve et on paie avec des cartes de test : rien n’est réellement facturé, et rien de ce qui est acheté n’est conservé."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo tu equipo ve esta etiqueta. Hasta que un administrador active los pagos en Configuración › Pagos, las reservas y los pagos se hacen con tarjetas de prueba: no se cobra nada real y nada de lo que se compra se conserva."
+          }
+        }
+      }
+    },
+    "statusTag.help %@" : {
+      "comment" : "VoiceOver label of the profile header's Demo / Test mode tag; the argument is the tag's label",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: what this means"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ : ce que ça veut dire"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: qué significa"
+          }
+        }
+      }
+    },
     "challenge.dateRange %@ %@" : {
       "extractionState" : "manual",
       "localizations" : {

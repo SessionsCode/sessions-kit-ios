@@ -34,7 +34,7 @@ public struct LeaguesSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if let model = provided ?? owned, !model.leagues.isEmpty {
                 VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                    SectionHeader(L10n.string("leagues.title"))
+                    SectionHeader(L10n.string("leagues.title"), subtitle: L10n.string("leagues.subtitle"))
                     ForEach(model.leagues) { league in
                         VerticalsLink(.league(id: league.id, name: league.name)) {
                             LeagueCard(league: league)

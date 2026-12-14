@@ -14,7 +14,8 @@ public extension View {
 }
 
 /// Loads the business's catalog once a product is asked for, then presents
-/// its sheet. An id the business doesn't sell clears the binding.
+/// its sheet. An id the business doesn't sell clears the binding and opens
+/// the products page instead, as Sessions Go's page does.
 private struct BuyerProductSheet: ViewModifier {
     @Environment(BuyerHost.self) private var session
     @Environment(BusinessChromeModel.self) private var chrome
@@ -35,6 +36,7 @@ private struct BuyerProductSheet: ViewModifier {
                 if case .loaded(let payload) = catalog.status,
                    !payload.products.contains(where: { Self.matches($0.id, productID) }) {
                     productID = nil
+                    router.showProducts()
                 } else if case .failed = catalog.status {
                     productID = nil
                 }

@@ -41,11 +41,12 @@ public struct HomeScheduleSlot: View {
     public var body: some View {
         // A VStack, not a Group: `.task` on an empty Group never runs.
         VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
-            if let booking, !booking.activities.isEmpty {
-                BookingSection(model: booking)
-            }
+            // Leagues, then bookable times, then Up next: the web's order.
             if let leagues, !leagues.leagues.isEmpty {
                 LeaguesSection(model: leagues)
+            }
+            if let booking, !booking.activities.isEmpty {
+                BookingSection(model: booking)
             }
             upNext
         }

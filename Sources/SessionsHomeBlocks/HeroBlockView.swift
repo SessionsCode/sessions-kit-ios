@@ -18,9 +18,9 @@ struct HeroBlockView: View {
     var placeSwitcher: ((Bool) -> AnyView)? = nil
     /// The chosen location's street, after the switcher on its line.
     var placeStreet: String? = nil
-    /// The host's control for the hero's top-trailing corner (Go's heart),
-    /// given whether the hero's text is dark.
-    var corner: ((Bool) -> AnyView)? = nil
+    /// The host's control (Go's heart): beside a profile header's mark,
+    /// after its status tag, else on the cover's top-trailing corner.
+    var corner: ((HeroCornerPlacement) -> AnyView)? = nil
     /// The business's mark and name, large above the headline — set on the
     /// page's opening cover only, which then also takes the scroll effects.
     var identity: HeroIdentity? = nil
@@ -112,12 +112,12 @@ struct HeroBlockView: View {
     private func cover<Foreground: View>(_ foreground: Foreground) -> some View {
         foreground
             .overlay(alignment: .topTrailing) {
-                if let corner {
+                // A profile header carries it beside its mark instead.
+                if let corner, !isProfile {
                     // The host places it clear of any bars over the cover
                     // (it knows their height; the hero, under them, doesn't).
-                    // On the photo, so in the photo's own text colour (a
-                    // profile header's words follow the page instead).
-                    corner(config?.resolvedTextIsDark ?? false)
+                    // On the photo, so in the photo's own text colour.
+                    corner(.cover(darkText: config?.resolvedTextIsDark ?? false))
                         .padding(SessionsSpacing.sm)
                 }
             }
@@ -346,17 +346,31 @@ struct HeroBlockView: View {
             style: .continuous
         )
         return VStack(alignment: .leading, spacing: SessionsSpacing.xs + 2) {
-            Avatar(
-                name: context.businessName,
-                url: identity.iconURL,
-                thumbHash: identity.thumbHash,
-                size: size,
-                rounded: true,
-                brandFill: true
-            )
-            .overlay { shape.strokeBorder(brand.surfaceSecondaryBackground, lineWidth: 4) }
-            .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
-            .accessibilityHidden(true)
+            // The demo or test mode tag and the host's control (Go's heart)
+            // sit beside the mark, level with its foot (on the page, clear
+            // of the photo), as on the web.
+            HStack(alignment: .bottom, spacing: SessionsSpacing.sm + 2) {
+                Avatar(
+                    name: context.businessName,
+                    url: identity.iconURL,
+                    thumbHash: identity.thumbHash,
+                    size: size,
+                    rounded: true,
+                    brandFill: true
+                )
+                .overlay { shape.strokeBorder(brand.surfaceSecondaryBackground, lineWidth: 4) }
+                .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
+                .accessibilityHidden(true)
+                if context.statusTag != nil || corner != nil {
+                    HStack(spacing: 6) {
+                        if let tag = context.statusTag {
+                            HeroStatusTagButton(tag: tag)
+                        }
+                        corner?(.profileHeader)
+                    }
+                    .padding(.bottom, 4)
+                }
+            }
             headerName
         }
     }
@@ -404,11 +418,11 @@ struct HeroBlockView: View {
     }
 
     /// With the name on the cover, the operator's own headline reads as its
-    /// tagline — unless it only repeats the name.
+    /// tagline — unless it only repeats (part of) the name: "OTTAWA" under
+    /// "TREMBLE Ottawa" adds nothing (`PublicLocationPages.repeatsName`).
     private var tagline: String? {
         guard let value = config?.headline?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !value.isEmpty,
-              value.localizedCaseInsensitiveCompare(context.businessName) != .orderedSame
+              !PublicLocationPages.repeatsName(value, name: context.businessName)
         else { return nil }
         return value
     }
@@ -446,9 +460,15 @@ struct HeroBlockView: View {
         return context.businessName
     }
 
+    /// The operator's subheadline, else the location's name — left out when
+    /// it only repeats the name already on screen ("TREMBLE Ottawa" again).
     private var subheadline: String? {
         if let value = config?.subheadline { return value.isEmpty ? nil : value }
-        return context.primaryLocationName
+        let shownName = isProfile ? context.businessName : headline
+        guard let place = context.primaryLocationName,
+              !PublicLocationPages.repeatsName(place, name: shownName)
+        else { return nil }
+        return place
     }
 
     /// Side by side while they fit; stacked when they don't (long labels,
@@ -504,6 +524,106 @@ struct HeroBlockView: View {
         case .trailing: return .trailing
         default: return .leading
         }
+    }
+}
+
+// MARK: - Corner placement
+
+/// Where the host's hero control (Go's favourite heart) is drawn.
+public enum HeroCornerPlacement: Equatable, Sendable {
+    /// On the cover's top-trailing corner, over the photo; `darkText` is
+    /// whether the cover's text is dark.
+    case cover(darkText: Bool)
+    /// On the page beside a profile header's mark, after its status tag.
+    case profileHeader
+
+    public var isCover: Bool {
+        if case .cover = self { return true }
+        return false
+    }
+}
+
+// MARK: - Demo / test mode tag
+
+/// The profile header's "Demo" or "Test mode" tag: a soft pill in the
+/// brand's accent with a quiet "?", opening a sheet that says what it means.
+/// The web's `HeroHelpTag`.
+private struct HeroStatusTagButton: View {
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.colorScheme) private var colorScheme
+    let tag: HomeStatusTag
+    @State private var explains = false
+
+    var body: some View {
+        Button {
+            explains = true
+        } label: {
+            HStack(spacing: SessionsSpacing.xs) {
+                Text(tag.label)
+                    .font(SessionsTypography.caption.weight(.semibold))
+                    .lineLimit(1)
+                Image(systemName: "questionmark.circle")
+                    .font(.system(size: 15, weight: .medium))
+                    .opacity(0.85)
+            }
+            .foregroundStyle(brand.accentTextColor)
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .frame(minHeight: 30)
+            // A 12% tint all but vanishes on a near-black page; a touch more
+            // keeps it reading as a pill.
+            .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
+            // A 44 pt target around the 30 pt pill, without moving it off
+            // the mark's foot.
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+            .padding(.vertical, -7)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tag.accessibilityLabel)
+        .sheet(isPresented: $explains) {
+            HeroStatusTagSheet(tag: tag)
+        }
+    }
+}
+
+/// What the tag means: its title over a short paragraph, closed with Done.
+private struct HeroStatusTagSheet: View {
+    @Environment(\.brandTheme) private var brand
+    let tag: HomeStatusTag
+    /// The words' height, so the sheet rises only as far as they need.
+    @State private var textHeight: CGFloat = 120
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                // The title as the sheet's heading rather than the bar's,
+                // where "Payments here are in test mode" would truncate.
+                VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+                    Text(tag.title)
+                        .font(SessionsTypography.sectionTitle)
+                        .foregroundStyle(brand.surfacePrimaryText)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(tag.body)
+                        .font(SessionsTypography.body)
+                        .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, SessionsSpacing.xl)
+                .padding(.bottom, SessionsSpacing.lg)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .background(brand.surfacePrimaryBackground)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                SessionsConfirmToolbarItem(.done)
+            }
+        }
+        // Fitted to the words under the bar (its Done), never a half-empty
+        // medium sheet; a long translation or large text still scrolls.
+        .presentationDetents([.height(textHeight + 72), .large])
+        .presentationDragIndicator(.visible)
     }
 }
 

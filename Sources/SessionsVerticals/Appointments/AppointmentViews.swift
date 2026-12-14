@@ -58,7 +58,7 @@ private struct BookingList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-            SectionHeader(L10n.string("booking.title"))
+            SectionHeader(L10n.string("booking.title"), subtitle: L10n.string("booking.subtitle"))
             if model.practitioners.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: SessionsSpacing.sm) {

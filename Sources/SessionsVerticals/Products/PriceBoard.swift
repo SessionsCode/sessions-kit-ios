@@ -489,8 +489,10 @@ private struct ShopSectionHeading: View {
         switch style {
         case .display:
             Text(title)
-                .font(brand.headingFont(size: displaySize, weight: .heavy))
-                .fontWidth(.condensed)
+                // Condensed through the brand's font, never `.fontWidth`,
+                // which drops a loaded webfont (TREMBLE's Archivo) for the
+                // regular system font.
+                .font(brand.condensedHeadingFont(size: displaySize, weight: .heavy))
                 .textCase(.uppercase)
                 .foregroundStyle(ink)
         case .standard:

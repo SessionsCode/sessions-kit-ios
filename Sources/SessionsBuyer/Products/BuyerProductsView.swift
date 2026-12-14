@@ -14,12 +14,8 @@ public struct BuyerProductsView: View {
     @Environment(VerticalsHost.self) private var host
     @Environment(BuyerRouter.self) private var router
     @Environment(\.brandTheme) private var brand
-    @Environment(\.buyerShopBlock) private var shopBlockLoader
     @State private var model: BusinessCatalogModel?
     @State private var selectedProduct: ProductSheetRequest?
-    /// The home page's products block, whose photos head the board's
-    /// sections and whose heading style it takes, as the web's page does.
-    @State private var shopBlock: ProductsGridBlockConfig?
     /// Pushed inside another tab's stack (Home's "See all"), rather than a
     /// tab with a stack of its own.
     private let embedded: Bool
@@ -57,7 +53,6 @@ public struct BuyerProductsView: View {
                 self.model = model
                 await model.load()
             }
-            .task(id: session.handle) { await loadShopBlock() }
             .onChange(of: router.pendingProduct, initial: true) { _, _ in applyPendingProduct() }
             .onChange(of: catalogLoaded) { _, _ in applyPendingProduct() }
             .sheet(item: $selectedProduct) { request in
@@ -103,9 +98,10 @@ public struct BuyerProductsView: View {
         .scrollDisabled(true)
     }
 
-    /// The products block from the home page, when the host can load it.
-    private func loadShopBlock() async {
-        shopBlock = await shopBlockLoader?(session.handle)
+    /// A root-relative (uploaded) or absolute section photo's URL.
+    private static func assetURL(_ raw: String, base: URL) -> URL? {
+        if let url = URL(string: raw), url.scheme != nil { return url }
+        return URL(string: raw, relativeTo: base)?.absoluteURL
     }
 
     /// Opens a product's sheet — its price, terms and Buy — for anyone, as the
@@ -126,8 +122,12 @@ public struct BuyerProductsView: View {
             ScrollView {
                 PriceBoard(
                     items: ShopItem.catalogue(payload.products),
-                    sectionPhotos: shopBlock?.sectionPhotos(base: session.origin) ?? [],
-                    headingStyle: shopBlock?.boardHeadingStyle ?? .standard,
+                    // Headed on the business's photos, in the home products
+                    // block's heading style, as the web's board is.
+                    sectionPhotos: payload.sectionImages.map {
+                        ShopItem.Image(url: Self.assetURL($0.url, base: session.origin), thumbHash: $0.thumbHash)
+                    },
+                    headingStyle: payload.headingStyle,
                     currencyCode: payload.header.currency,
                     timeZone: TimeZone(identifier: payload.header.timezone) ?? .current,
                     taxAddedAtCheckout: payload.header.taxAddedAtCheckout
