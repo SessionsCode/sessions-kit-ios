@@ -154,11 +154,15 @@ public struct HomeContext: Sendable, Hashable {
     public var isDemo = false
     /// `Business.stripe.paymentsMode` is `test`: the header's "Test mode"
     /// tag, unless the business is a demo (which is always in test mode).
+    /// Everyone sees it, as everyone sees "Demo": a customer sent a test-mode
+    /// link has to know that what they book isn't real.
     public var isTestMode = false
-    /// `Business.kind` is `agentSandbox` or `endToEndTest`: a throwaway test
-    /// business the daily sweep deletes once it is a day old, which its Test
-    /// mode sheet says instead of "test bookings stay".
-    public var isThrowawayTestBusiness = false
+    /// The viewer is on the business's team: its Test mode sheet adds how to
+    /// go live, which only the team can act on.
+    public var viewerIsOnTeam = false
+    /// What happens to the business's test bookings, from
+    /// `BusinessStripe.testRecordClearing`, which its Test mode sheet says.
+    public var testModeClearing: TestModeClearing = .kept
 
     /// The profile header's tag beside the mark, which explains itself in a
     /// sheet. The web's `HeroHelpTag`.
@@ -201,6 +205,40 @@ public struct HomeContext: Sendable, Hashable {
     }
 }
 
+/// What happens to the test bookings at a business in test mode, which its
+/// Test mode sheet says: `BusinessStripe.testRecordClearing`, the rule the
+/// `testMode.clear` job follows. The web's `testModeClearingOf`.
+public enum TestModeClearing: Sendable, Hashable {
+    /// An agent sandbox or end-to-end fixture, deleted whole a day or two
+    /// after it was made.
+    case deleted
+    /// Nothing clears them: a sample, or a business that has never started
+    /// payments setup (it may only run free classes, for real).
+    case kept
+    /// A customer's own business that has started payments setup: test
+    /// bookings, sign-ups and purchases are cleared a week after they're made.
+    case cleared
+
+    /// The Test mode sheet's line saying it, led by its symbol.
+    var point: (symbol: String, text: String) {
+        switch self {
+        case .deleted: ("trash", L10n.string("statusTag.testMode.throwaway"))
+        case .kept: ("clock", L10n.string("statusTag.testMode.kept"))
+        case .cleared: ("clock", L10n.string("statusTag.testMode.cleared"))
+        }
+    }
+
+    /// From `BusinessStripe.testRecordClearing` as the wire sends it. An
+    /// answer without it says the records stay, which the job never breaks.
+    public init(testRecordClearing: String?) {
+        switch testRecordClearing {
+        case "deleted": self = .deleted
+        case "cleared": self = .cleared
+        default: self = .kept
+        }
+    }
+}
+
 /// The profile header's self-explaining tag: a live demo, or a business
 /// whose payments are in test mode. A demo wins (it is always in test mode,
 /// and "Demo" says more); neither, no tag.
@@ -224,13 +262,6 @@ public enum HomeStatusTag: Sendable, Hashable {
     /// `BusinessStripe.paymentsMode` as the wire sends it.
     public static func isTestMode(paymentsMode: String?) -> Bool { paymentsMode == "test" }
 
-    /// `Business.kind` as the wire sends it: an agent sandbox or an end-to-end
-    /// fixture, which `sessions-tempo`'s daily sweeps delete once a day old.
-    /// The web's `isThrowawayTestBusinessKind`.
-    public static func isThrowaway(kind: String?) -> Bool {
-        kind == "agentSandbox" || kind == "endToEndTest"
-    }
-
     /// The sheet's picture, from the shared spot illustration set.
     var illustration: ConfirmIllustrationKind {
         switch self {
@@ -239,10 +270,10 @@ public enum HomeStatusTag: Sendable, Hashable {
         }
     }
 
-    /// The sheet's points, each led by its symbol, as the web lists them. A
-    /// throwaway test business says it is deleted after a day; a real one
-    /// that its test bookings stay until they are cancelled.
-    func points(throwaway: Bool) -> [(symbol: String, text: String)] {
+    /// The sheet's points, each led by its symbol, as the web lists them. The
+    /// middle one says what happens to test bookings: deleted with a throwaway
+    /// test business, cleared after a week, or kept until cancelled.
+    func points(clearing: TestModeClearing, viewerIsOnTeam: Bool = false) -> [(symbol: String, text: String)] {
         switch self {
         case .demo:
             [
@@ -253,11 +284,8 @@ public enum HomeStatusTag: Sendable, Hashable {
         case .testMode:
             [
                 ("creditcard", L10n.string("statusTag.testMode.noCharge")),
-                throwaway
-                    ? ("trash", L10n.string("statusTag.testMode.throwaway"))
-                    : ("clock", L10n.string("statusTag.testMode.kept")),
-                ("gearshape", L10n.string("statusTag.testMode.goLive")),
-            ]
+                clearing.point,
+            ] + (viewerIsOnTeam ? [("gearshape", L10n.string("statusTag.testMode.goLive"))] : [])
         }
     }
 

@@ -378,7 +378,7 @@ struct HeroBlockView: View {
                 if context.statusTag != nil || corner != nil {
                     HStack(spacing: 6) {
                         if let tag = context.statusTag {
-                            HeroStatusTagButton(tag: tag, throwaway: context.isThrowawayTestBusiness)
+                            HeroStatusTagButton(tag: tag, clearing: context.testModeClearing, viewerIsOnTeam: context.viewerIsOnTeam)
                         }
                         corner?(.profileHeader)
                     }
@@ -582,7 +582,8 @@ private struct HeroStatusTagButton: View {
     @Environment(\.brandTheme) private var brand
     @Environment(\.colorScheme) private var colorScheme
     let tag: HomeStatusTag
-    let throwaway: Bool
+    let clearing: TestModeClearing
+    let viewerIsOnTeam: Bool
     @State private var explains = false
 
     var body: some View {
@@ -613,7 +614,7 @@ private struct HeroStatusTagButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(tag.accessibilityLabel)
         .sheet(isPresented: $explains) {
-            HeroStatusTagSheet(tag: tag, throwaway: throwaway)
+            HeroStatusTagSheet(tag: tag, clearing: clearing, viewerIsOnTeam: viewerIsOnTeam)
         }
     }
 }
@@ -626,7 +627,8 @@ private struct HeroStatusTagSheet: View {
     @Environment(\.brandTheme) private var brand
     @Environment(\.colorScheme) private var colorScheme
     let tag: HomeStatusTag
-    let throwaway: Bool
+    let clearing: TestModeClearing
+    let viewerIsOnTeam: Bool
     /// The words' height, so the sheet rises only as far as they need.
     @State private var contentHeight: CGFloat = 420
 
@@ -654,7 +656,7 @@ private struct HeroStatusTagSheet: View {
                             .foregroundStyle(brand.surfacePrimaryTextSubdued)
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                    ForEach(tag.points(throwaway: throwaway), id: \.text) { point in
+                    ForEach(tag.points(clearing: clearing, viewerIsOnTeam: viewerIsOnTeam), id: \.text) { point in
                         HStack(alignment: .center, spacing: SessionsSpacing.md) {
                             Image(systemName: point.symbol)
                                 .font(.body.weight(.medium))

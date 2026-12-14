@@ -224,19 +224,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Everything works as it will once you go live: customers can book, register and buy. Only your team sees this tag."
+            "value" : "Booking, signing up and buying all work here, but none of it is real yet."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tout fonctionne comme une fois en ligne : les clients peuvent réserver, s’inscrire et acheter. Seule votre équipe voit cette étiquette."
+            "value" : "Réserver, s’inscrire et acheter fonctionnent ici, mais rien n’est encore réel."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Todo funciona como funcionará en vivo: los clientes pueden reservar, inscribirse y comprar. Solo tu equipo ve esta etiqueta."
+            "value" : "Reservar, inscribirse y comprar funcionan aquí, pero nada es real todavía."
           }
         }
       }
@@ -248,43 +248,67 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No real money changes hands. Customers check out with test cards, and nothing is charged."
+            "value" : "Checkout takes test cards only, so nothing is charged."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun argent réel ne change de mains. Les clients paient avec des cartes de test, et rien n’est facturé."
+            "value" : "Le paiement n’accepte que des cartes de test : rien n’est facturé."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se mueve dinero real. Los clientes pagan con tarjetas de prueba y no se cobra nada."
+            "value" : "El pago solo acepta tarjetas de prueba, así que no se cobra nada."
           }
         }
       }
     },
     "statusTag.testMode.kept" : {
-      "comment" : "Test mode sheet point on a real business: nothing sweeps its test bookings (web businessPublic.testMode.kept)",
+      "comment" : "Test mode sheet point at a business whose test records nothing clears: a sample, or one that never started payments setup (web businessPublic.testMode.kept)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Test bookings and registrations aren’t cleared for you. They stay on your schedule until you cancel them."
+            "value" : "Bookings, sign-ups and purchases here stay until they’re cancelled."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les réservations et inscriptions de test ne sont pas effacées pour vous. Elles restent à votre horaire jusqu’à ce que vous les annuliez."
+            "value" : "Les réservations, inscriptions et achats faits ici restent jusqu’à leur annulation."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las reservas e inscripciones de prueba no se borran solas. Se quedan en tu horario hasta que las canceles."
+            "value" : "Las reservas, inscripciones y compras hechas aquí se quedan hasta que se cancelan."
+          }
+        }
+      }
+    },
+    "statusTag.testMode.cleared" : {
+      "comment" : "Test mode sheet point at a customer's own business that started payments setup: the daily testMode.clear sweep clears test bookings, sign-ups and purchases once 7 days old (web businessPublic.testMode.cleared)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bookings, sign-ups and purchases here are cleared a week after they’re made."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les réservations, inscriptions et achats faits ici sont effacés une semaine après leur création."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las reservas, inscripciones y compras hechas aquí se borran una semana después de hacerse."
           }
         }
       }
@@ -314,7 +338,7 @@
       }
     },
     "statusTag.testMode.goLive" : {
-      "comment" : "Test mode sheet point: how to take real payments (web businessPublic.testMode.goLive)",
+      "comment" : "Test mode sheet point, shown only to the business's team: how to take real payments (web businessPublic.testMode.goLive)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
