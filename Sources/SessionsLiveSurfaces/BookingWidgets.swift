@@ -738,12 +738,18 @@ struct SessionsSignature: View {
 }
 
 /// The Sessions S: on Sessions Go's icon field, or bare in the foreground
-/// style. Drawn from ``SessionsMarkArt``, the widget's own copy.
-struct SessionsMark: View {
+/// style. Drawn from ``SessionsMarkArt``, the widget's own copy. Cue's Live
+/// Activity draws it bare, in the plan's colours.
+public struct SessionsMark: View {
     var size: CGFloat
     var field = true
 
-    var body: some View {
+    public init(size: CGFloat, field: Bool = true) {
+        self.size = size
+        self.field = field
+    }
+
+    public var body: some View {
         if field {
             ZStack {
                 LinearGradient(colors: SessionsMarkArt.fieldStops, startPoint: .topLeading, endPoint: .bottomTrailing)
