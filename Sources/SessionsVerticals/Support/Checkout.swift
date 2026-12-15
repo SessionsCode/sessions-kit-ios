@@ -262,8 +262,9 @@ struct CheckoutInput: Encodable, Sendable {
 public struct BuyerInput: Encodable, Sendable, Equatable {
     public let email: String
     public var name: String? = nil
-    /// Makes the guest a Sessions account they can sign in to later, as the
-    /// web's guest checkout does.
+    /// Ignored by the server (deprecated): the confirmation offers a guest
+    /// their account instead (`GuestAccountOffer`). Still part of
+    /// `BuyerInput`, so older apps keep working.
     public var createAccount: Bool? = true
     public var botChallengeToken: String? = nil
 

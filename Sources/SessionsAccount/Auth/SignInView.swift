@@ -79,8 +79,14 @@ public struct SignInView: View {
                 dismiss()
             }
             self.model = model
-            // The QuickType bar offers this site's passkeys on the email field.
-            model.startAutoFill()
+            if let start = purpose?.accountStart {
+                // A confirmation's "Create account" already sent the code:
+                // straight to it, in create-account mode.
+                model.startCreatingAccount(email: start.email, name: start.name, error: start.error)
+            } else {
+                // The QuickType bar offers this site's passkeys on the email field.
+                model.startAutoFill()
+            }
         }
         .onDisappear { model?.stopAutoFill() }
         // On the offer the account is already signed in: a swipe away would
@@ -110,6 +116,9 @@ public struct SignInView: View {
                 .transition(.signInStep)
             case .createAccount:
                 SignInCreateAccountStep(
+                    // Opened from a confirmation's offer: "Create a Sessions
+                    // account to continue with Harbour Yoga."
+                    message: purpose?.accountStart != nil ? purpose?.reason : nil,
                     name: $model.name,
                     email: $model.email,
                     error: model.error,
@@ -136,7 +145,9 @@ public struct SignInView: View {
                             onCreate: { Task { await model.createSignUpPasskey() } },
                             onDismissProblem: { model.signUpPasskeyProblem = nil }
                         )
-                        : nil
+                        : nil,
+                    creatingAccount: model.creatingAccount,
+                    holdsCompleteCode: model.holdsCompleteCode
                 )
                 .transition(.signInStep)
             case .offerPasskey:

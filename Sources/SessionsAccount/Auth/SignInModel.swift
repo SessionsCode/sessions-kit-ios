@@ -68,7 +68,13 @@ final class SignInModel {
 
     /// Whether the code being entered creates an account (resend asks for
     /// another create-account code, not a sign-in one).
-    private var creatingAccount = false
+    private(set) var creatingAccount = false
+    /// The address `startCreatingAccount` was handed: a guest's checkout may
+    /// not have asked for a name, and the account doesn't need one. It holds
+    /// while that is still the address, so a refused code can be retried from
+    /// the form without a name the guest was never asked for; an address typed
+    /// by hand asks for one as usual. The web's `#nameOptionalFor`.
+    private var nameOptionalFor: String?
     private let auth: AuthClient
     private let ceremonies: SignInPasskeyCeremonies?
     private let onSignedIn: @MainActor () async -> Void
@@ -96,6 +102,14 @@ final class SignInModel {
     /// run it on (a build without passkeys goes to the code alone).
     var offersSignUpPasskey: Bool {
         creatingAccount && ceremonies != nil
+    }
+
+    /// A full code waits for "Create" instead of submitting itself: while the
+    /// sign-up's passkey card is on offer and no passkey is made yet, so the
+    /// passkey can come first. Everywhere else — signing in, a build with no
+    /// card, a passkey already made — the code submits itself.
+    var holdsCompleteCode: Bool {
+        offersSignUpPasskey && signUpPasskeyToken == nil
     }
 
     // MARK: Sign in
@@ -245,6 +259,7 @@ final class SignInModel {
         error = nil
         nameError = nil
         creatingAccount = false
+        nameOptionalFor = nil
         step = .email
         startAutoFill()
     }
@@ -253,7 +268,9 @@ final class SignInModel {
     func createAccount() async {
         guard !isSending else { return }
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmedName.isEmpty else {
+        let nameOptional = nameOptionalFor != nil
+            && nameOptionalFor == email.trimmingCharacters(in: .whitespaces)
+        guard !trimmedName.isEmpty || nameOptional else {
             nameError = SignInCopy.nameRequired
             return
         }
@@ -303,6 +320,35 @@ final class SignInModel {
                 .passkeyCreateFailed,
                 message: (error as? AuthError)?.userFacingMessage
             )
+        }
+    }
+
+    /// Opens on an account a confirmation already asked for: a guest who has
+    /// just paid with `email` tapped "Create account", and the app sent the
+    /// code before raising the sheet (`SignInAccountStart`). Sent, the sheet
+    /// lands on the code step, in create-account mode, rather than a form
+    /// asking again for what the guest typed a minute ago. Refused (`error`),
+    /// it lands on the create-account form with the reason, to fix or retry
+    /// from there. An address that already has an account got a sign-in code
+    /// instead; the step is the same either way.
+    func startCreatingAccount(email: String, name: String?, error: String?) {
+        stopAutoFill()
+        let trimmed = email.trimmingCharacters(in: .whitespaces)
+        self.email = trimmed
+        self.name = name?.trimmingCharacters(in: .whitespaces) ?? ""
+        nameOptionalFor = trimmed
+        creatingAccount = true
+        signUpPasskeyToken = nil
+        signUpPasskeyProblem = nil
+        passkeyProblem = nil
+        nameError = nil
+        code = ""
+        if let error {
+            step = .createAccount
+            self.error = error
+        } else {
+            step = .code(email: trimmed)
+            self.error = nil
         }
     }
 

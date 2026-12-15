@@ -421,6 +421,16 @@ public final class AppointmentBookingModel {
         !host.isSignedIn && guest != nil
     }
 
+    /// The Sessions account offered on the booked view, to a buyer who booked
+    /// as a guest: snapshotted as the booking lands. Nil for a signed-in one.
+    public private(set) var guestAccountOffer: GuestAccountOffer?
+
+    /// Whether the booked view offers the buyer their Sessions account:
+    /// booked as a guest, and still signed out.
+    public var showsCreateAccountOffer: Bool {
+        phase.isBooked && guestAccountOffer?.isShown == true
+    }
+
     // MARK: Services
 
     public func toggleAddOn(_ id: ID) {
@@ -598,6 +608,16 @@ public final class AppointmentBookingModel {
                     business: EntityRef(id: activity.businessId)
                 )))
             }
+            guestAccountOffer = checksOutAsGuest
+                ? GuestAccountOffer.make(
+                    host: host,
+                    buyer: guest?.input,
+                    businessName: activity.businessName,
+                    businessIconURL: activity.businessIconURL,
+                    businessIconThumbHash: activity.businessIconThumbHash,
+                    context: .booking
+                )
+                : nil
             phase = .booked(requested: activity.requiresApproval)
         case .canceled:
             phase = .choosing

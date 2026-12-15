@@ -10,10 +10,34 @@ public struct SignInPurpose: Sendable, Hashable {
     public let heading: String
     /// One sentence naming the account, the thing, and the business.
     public let reason: String
+    /// An account a confirmation already asked for: the sheet opens on its
+    /// code step, in create-account mode, for that address (or on its
+    /// create-account form, when the code didn't go). Nil for every other
+    /// sign-in.
+    public let accountStart: SignInAccountStart?
 
-    public init(heading: String, reason: String) {
+    public init(heading: String, reason: String, accountStart: SignInAccountStart? = nil) {
         self.heading = heading
         self.reason = reason
+        self.accountStart = accountStart
+    }
+
+    /// A guest who has just checked out tapped the confirmation's "Create
+    /// account": the code went to the address they paid with (`start`), and
+    /// the sheet says "Create a Sessions account to continue with Harbour
+    /// Yoga." — the web's `continueBusinessCreateAccount`.
+    public static func createAccount(continuingWith business: String?, start: SignInAccountStart) -> SignInPurpose {
+        let reason: String
+        if let business, !business.isEmpty {
+            reason = String(format: L10n.string("signIn.purpose.createAccount %@"), business)
+        } else {
+            reason = L10n.string("signIn.purpose.createAccount")
+        }
+        return SignInPurpose(
+            heading: L10n.string("signIn.purpose.createAccount.heading"),
+            reason: reason,
+            accountStart: start
+        )
     }
 
     /// Booking an appointment, a session, or tickets.
@@ -58,5 +82,22 @@ public struct SignInPurpose: Sendable, Hashable {
             heading: L10n.string("signIn.purpose.buy.heading"),
             reason: String(format: L10n.string("signIn.purpose.buy %@"), subject)
         )
+    }
+}
+
+/// The account a guest asked for from a confirmation, and how asking went:
+/// the address they checked out with, the name they gave (if the checkout
+/// asked; never made up), and why the code didn't go, if it didn't.
+public struct SignInAccountStart: Sendable, Hashable {
+    public let email: String
+    public let name: String?
+    /// The server's (or the network's) reason the code wasn't sent; nil once
+    /// it is on its way.
+    public let error: String?
+
+    public init(email: String, name: String?, error: String? = nil) {
+        self.email = email
+        self.name = name
+        self.error = error
     }
 }

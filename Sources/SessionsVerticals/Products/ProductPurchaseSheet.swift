@@ -253,6 +253,10 @@ struct ProductDetailPage: View {
                     if bought {
                         ProductPurchasedArea(model: model, onBook: onBook.map { book in { dismiss(); book() } })
                             .transition(.sessionsCollapse)
+                        // A guest's Sessions account, offered once they've paid.
+                        if let offer = model.guestAccountOffer {
+                            GuestAccountOfferCard(offer: offer)
+                        }
                         aboutSection
                             .transition(.opacity)
                     } else {
@@ -281,6 +285,7 @@ struct ProductDetailPage: View {
         .scrollEdgeEffectHidden(true, for: .top)
         #endif
         .sessionsAnimation(value: bought)
+        .sessionsAnimation(value: model.guestAccountOffer?.isVisible)
         .overlay(alignment: .top) { topBar }
         .sessionsAnimation(.smooth(duration: 0.3), value: headingVisible)
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }

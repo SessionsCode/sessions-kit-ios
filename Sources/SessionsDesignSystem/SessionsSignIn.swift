@@ -273,8 +273,8 @@ public enum SignInIdentity: Sendable, Hashable {
     /// in Go, ScoreKeep and white label; `EnvironmentValues.sessionsApp`).
     case sessions
     /// A Sessions account used with a business, as in its own app: the
-    /// business's mark with a small Sessions badge on its corner — the web
-    /// sheet's `SignInIdentityHeader`.
+    /// business's mark, large, with the Sessions badge tucked under its
+    /// bottom-right corner — the web sheet's `AccountConnectionMark`.
     case business(name: String, iconURL: URL?)
 }
 
@@ -290,35 +290,72 @@ private struct SignInIdentityMark: View {
                 // Go keeps the theme's accent, as before; another app's mark casts its own colour.
                 .shadow(color: (app == .go ? brand.accentColor : app.markShade).opacity(0.35), radius: 24, y: 10)
         case .business(let name, let iconURL):
-            // The business leads; Sessions is the badge on its corner, in the
-            // brand's gradient or accent where that stands off the sheet and
-            // carries a legible S (`SessionsBadgeFill`, the web's
-            // `brandSessionsBadge`), else in the theme's own ink with the S
-            // knocked out in its surface. Never in Sessions' colours.
-            // Without an icon the avatar is the monogram on that same gradient,
-            // so the badge keeps the default to stand off it.
-            let badge = iconURL == nil ? nil : brand.sessionsBadge
-            Avatar(name: name, url: iconURL, size: 68, rounded: true, brandFill: true)
+            // The business leads; the Sessions badge is tucked under its
+            // bottom-right corner, in the theme's own ink touched with the
+            // business's accent, never Sessions' violet: the web's
+            // `AccountConnectionMark`. A soft ring of the accent leaves the
+            // badge every few seconds, the way a live link pings.
+            Avatar(name: name, url: iconURL, size: 72, rounded: true, brandFill: true)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 72 * 0.22, style: .continuous)
+                        .strokeBorder(brand.surfacePrimaryText.opacity(0.16), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
+                .shadow(color: brand.accentColor.opacity(0.4), radius: 18, y: 10)
                 .overlay(alignment: .bottomTrailing) {
-                    // The S fills only about four fifths of its own box, so
-                    // it's drawn nearly as wide as the disc.
-                    SessionsLanesMark(size: 27, animated: false)
-                        .foregroundStyle(badge?.inkColor ?? brand.surfacePrimaryBackground)
-                        .frame(width: 30, height: 30)
-                        .clipShape(Circle())
-                        .background {
-                            if let badge {
-                                Circle().fill(badge.linearGradient)
-                            } else {
-                                Circle().fill(brand.surfacePrimaryText)
-                            }
-                        }
-                        .padding(2.5)
-                        .background(brand.surfacePrimaryBackground, in: Circle())
+                    SignInSessionsBadge(size: 30)
                         .offset(x: 8, y: 8)
                 }
-                .shadow(color: brand.accentColor.opacity(0.28), radius: 20, y: 8)
-            .accessibilityHidden(true)
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The Sessions S on a disc of the theme's own ink touched with the
+/// business's accent, cut into the icon's corner by a ring of the surface.
+/// The web's `.Badge` in `AccountConnectionMark`. `pings` is off where the
+/// badge is small (an invite card's medallion), as the web's small mark is
+/// still.
+struct SignInSessionsBadge: View {
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let size: CGFloat
+    var pings: Bool = true
+
+    var body: some View {
+        let tint = brand.accentColor
+        SessionsLanesMark(size: size * 0.72, animated: false)
+            .foregroundStyle(brand.surfacePrimaryText.mix(with: tint, by: 0.4))
+            .frame(width: size, height: size)
+            .background(Circle().fill(brand.surfacePrimaryBackground.mix(with: tint, by: 0.14)))
+            .overlay(Circle().strokeBorder(tint.opacity(0.26), lineWidth: 1))
+            .background {
+                if pings && !reduceMotion {
+                    SignInBadgePing(color: tint)
+                }
+            }
+            .padding(3)
+            .background(brand.surfacePrimaryBackground, in: Circle())
+            .shadow(color: .black.opacity(0.2), radius: 5, y: 3)
+    }
+}
+
+/// A ring of the accent that leaves the badge and fades, every 2.8 seconds.
+private struct SignInBadgePing: View {
+    let color: Color
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            let phase = time.truncatingRemainder(dividingBy: 2.8) / 2.8
+            let progress = min(phase / 0.55, 1)
+            // Ease out: fast away from the badge, slowing as it fades.
+            let eased = 1 - pow(1 - progress, 3)
+            Circle()
+                .strokeBorder(color.opacity(0.55), lineWidth: 2)
+                .scaleEffect(1 + 0.9 * eased)
+                .opacity(0.9 * (1 - progress))
         }
     }
 }
@@ -970,7 +1007,10 @@ extension AnyTransition {
 }
 
 /// The second step: the six boxes. The code submits itself when the last digit
-/// lands, so the button is the VoiceOver path and the retry.
+/// lands, so the button is the VoiceOver path and the retry — except while a
+/// sign-up's passkey is still on offer (`holdsCompleteCode`): then a full code
+/// waits for "Create", and the boxes let go of focus so the keyboard drops and
+/// the card and the button are in reach.
 public struct SignInCodeStep: View {
     @Environment(\.brandTheme) private var brand
     @Binding private var code: String
@@ -981,6 +1021,8 @@ public struct SignInCodeStep: View {
     private let onResend: () -> Void
     private let onChangeEmail: () -> Void
     private let signUpPasskey: SignInSignUpPasskey?
+    private let creatingAccount: Bool
+    private let holdsCompleteCode: Bool
 
     /// When the resend link wakes up again, so it can't be hammered.
     @State private var resendAvailableAt = Date.now.addingTimeInterval(Self.resendCooldown)
@@ -996,9 +1038,13 @@ public struct SignInCodeStep: View {
         onVerify: @escaping () -> Void,
         onResend: @escaping () -> Void,
         onChangeEmail: @escaping () -> Void,
-        signUpPasskey: SignInSignUpPasskey? = nil
+        signUpPasskey: SignInSignUpPasskey? = nil,
+        creatingAccount: Bool = false,
+        holdsCompleteCode: Bool = false
     ) {
         self.signUpPasskey = signUpPasskey
+        self.creatingAccount = creatingAccount
+        self.holdsCompleteCode = holdsCompleteCode
         self.email = email
         self._code = code
         self.error = error
@@ -1015,22 +1061,25 @@ public struct SignInCodeStep: View {
                 message: sentTo
             )
             .padding(.bottom, SessionsSpacing.xs)
-            // A sign-up's passkey, offered while the code travels; made, it
-            // folds to one line, and this code is what makes it the account's.
-            if let signUpPasskey {
-                SignInSignUpPasskeyCard(signUpPasskey)
-            }
             VStack(spacing: 0) {
                 SessionsCodeField(
                     text: $code,
                     isError: error != nil,
                     isDisabled: isBusy,
+                    submitsWhenComplete: !holdsCompleteCode,
                     onComplete: onVerify
                 )
                 SignInErrorLine(error)
             }
+            // A sign-up's passkey, between the code and "Create": part of the
+            // step that button finishes, never a second primary beside it.
+            // Made, it turns to "Passkey saved", and this code is what makes
+            // it the account's.
+            if let signUpPasskey {
+                SignInSignUpPasskeyCard(signUpPasskey)
+            }
             Button(action: onVerify) {
-                Text(L10n.string("signIn.verify", table: .signIn))
+                Text(L10n.string(creatingAccount ? "signIn.verify.createAccount" : "signIn.verify", table: .signIn))
             }
             .buttonStyle(SessionsButtonStyle(.primary, isLoading: isBusy))
             // Nothing to check until the code is whole; it then submits itself.
@@ -1042,9 +1091,9 @@ public struct SignInCodeStep: View {
                 .buttonStyle(.plain)
                 .disabled(isBusy)
         }
-        // The card needs the mark's room while it's offered, so the code
-        // boxes clear the keyboard; once it folds to "Passkey saved", the
-        // mark comes back.
+        // The card needs the mark's room while it's offered, so the step
+        // (and "Create" under the card) fits the sheet; once it turns to
+        // "Passkey saved", the mark comes back.
         .preference(key: SignInHidesMarkKey.self, value: signUpPasskey.map { !$0.isSaved } ?? false)
     }
 
@@ -1067,7 +1116,7 @@ public struct SignInCodeStep: View {
                     let digits = SessionsCodeField.digits(in: pasted, limit: 6)
                     guard !digits.isEmpty else { return }
                     code = digits
-                    if digits.count == 6 { onVerify() }
+                    if digits.count == 6 && !holdsCompleteCode { onVerify() }
                 }
                 .labelStyle(.titleAndIcon)
                 .buttonBorderShape(.capsule)
@@ -1107,6 +1156,7 @@ public struct SignInCodeStep: View {
 /// have accounts).
 public struct SignInCreateAccountStep: View {
     @Environment(\.brandTheme) private var brand
+    private let message: String?
     @Binding private var name: String
     @Binding private var email: String
     private let error: String?
@@ -1117,7 +1167,11 @@ public struct SignInCreateAccountStep: View {
     /// Each change moves focus to the email field: the name's "next" key.
     @State private var emailFocusRequest = 0
 
+    /// - Parameter message: The line under the title, when the sheet was
+    ///   raised for something ("Create a Sessions account to continue with
+    ///   Harbour Yoga."); nil for the standard "We'll email you a code".
     public init(
+        message: String? = nil,
         name: Binding<String>,
         email: Binding<String>,
         error: String?,
@@ -1126,6 +1180,7 @@ public struct SignInCreateAccountStep: View {
         onCreate: @escaping () -> Void,
         onSignIn: @escaping () -> Void
     ) {
+        self.message = message
         self._name = name
         self._email = email
         self.error = error
@@ -1142,7 +1197,7 @@ public struct SignInCreateAccountStep: View {
         VStack(spacing: SessionsSpacing.xl) {
             SignInHeading(
                 title: L10n.string("signIn.createAccount.title", table: .signIn),
-                message: L10n.string("signIn.createAccount.message", table: .signIn)
+                message: message ?? L10n.string("signIn.createAccount.message", table: .signIn)
             )
             VStack(spacing: SessionsSpacing.md) {
                 VStack(spacing: SessionsSpacing.sm) {
@@ -1253,18 +1308,22 @@ public struct SignInSignUpPasskey {
     }
 }
 
-/// The passkey, offered at the top of a sign-up's code step. The code is
-/// always what confirms the address; the passkey is what to do while it
-/// travels, so there is never a code to wait for again. It belongs to nobody
-/// until the code is entered — the code attaches it
+/// The passkey, offered on a sign-up's code step between the boxes and
+/// "Create". The code is always what confirms the address and "Create" is the
+/// step's one primary; the passkey is part of what it finishes, to take while
+/// the code travels so there is never a code to wait for again. It belongs to
+/// nobody until the code is entered — the code attaches it
 /// (`server/passkeys/sign-up.ts`). There is no skip: entering the code
-/// without one simply creates the account.
+/// without one simply creates the account. While it is on offer the code
+/// waits for "Create" rather than submitting itself.
 ///
-/// Made, the card folds to one line saying so. A failure takes the card's
-/// place as the sign-in screen's titled callout, with a try-again and a
-/// dismiss that brings the offer back — one card either way, so the code
-/// boxes below never move down under the keyboard. The web's sign-in sheet
-/// and sign-up page, and Android, draw the same card.
+/// The offer is a `SessionsInviteCard`, the same card as the account a guest
+/// is offered on a confirmation: the whole card is the call to action, with a
+/// wide strip along its foot rather than a second filled button. Made, the
+/// card turns to "Passkey saved". A failure takes the card's place as the
+/// sign-in screen's titled callout, with a try-again and a dismiss that
+/// brings the offer back. The web's sign-in sheet and sign-up page
+/// (`PasskeyCard` with `emphasis="subdued"`), and Android, draw the same card.
 struct SignInSignUpPasskeyCard: View {
     @Environment(\.brandTheme) private var brand
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1277,17 +1336,13 @@ struct SignInSignUpPasskeyCard: View {
     var body: some View {
         VStack(spacing: 0) {
             if passkey.isSaved {
-                Label {
-                    Text(L10n.string("signIn.createPasskey.saved", table: .signIn))
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(brand.positiveColor)
+                SessionsInviteCardFace(
+                    heading: L10n.string("signIn.createPasskey.savedTitle", table: .signIn),
+                    description: L10n.string("signIn.createPasskey.savedDescription", table: .signIn),
+                    surface: brand.surfacePrimaryBackground
+                ) {
+                    medallion(systemImage: "checkmark", tone: brand.positiveColor)
                 }
-                .font(SessionsTypography.rowSubtitle)
-                .foregroundStyle(brand.surfacePrimaryTextSubdued)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
                 .transition(.opacity)
             } else if let problem = passkey.problem {
                 SignInProblemCallout(
@@ -1319,43 +1374,35 @@ struct SignInSignUpPasskeyCard: View {
         }
         .onChange(of: passkey.isSaved) { _, saved in
             guard saved else { return }
-            AccessibilityNotification.Announcement(L10n.string("signIn.createPasskey.saved", table: .signIn)).post()
+            AccessibilityNotification.Announcement(
+                "\(L10n.string("signIn.createPasskey.savedTitle", table: .signIn)). \(L10n.string("signIn.createPasskey.savedDescription", table: .signIn))"
+            ).post()
         }
     }
 
     private var offer: some View {
-        let shape = RoundedRectangle(cornerRadius: brand.radii.field, style: .continuous)
-        return VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
-            HStack(alignment: .top, spacing: SessionsSpacing.md) {
-                Image(systemName: "person.badge.key.fill")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(brand.accentTextColor)
-                    .frame(width: 36, height: 36)
-                    .background(brand.accentColor.opacity(0.14), in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                    Text(L10n.string("signIn.createPasskey.title", table: .signIn))
-                        .font(SessionsTypography.rowTitleStrong)
-                        .foregroundStyle(brand.surfacePrimaryText)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(L10n.string("signIn.createPasskey.description", table: .signIn))
-                        .font(SessionsTypography.rowSubtitle)
-                        .foregroundStyle(brand.surfacePrimaryTextSubdued)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Button(action: passkey.onCreate) {
-                Label(L10n.string("signIn.createPasskey.button", table: .signIn), systemImage: "touchid")
-            }
-            .buttonStyle(SessionsButtonStyle(.primary, isLoading: passkey.isBusy))
-            .disabled(passkey.isBusy)
+        SessionsInviteCard(
+            heading: L10n.string("signIn.createPasskey.title", table: .signIn),
+            description: L10n.string("signIn.createPasskey.description", table: .signIn),
+            actionLabel: L10n.string("signIn.createPasskey.button", table: .signIn),
+            actionSystemImage: "touchid",
+            isBusy: passkey.isBusy,
+            surface: brand.surfacePrimaryBackground,
+            action: passkey.onCreate
+        ) {
+            medallion(systemImage: "person.badge.key.fill", tone: brand.accentColor)
         }
-        .padding(SessionsSpacing.lg)
-        .background(brand.surfaceSecondaryBackground, in: shape)
-        .overlay { shape.strokeBorder(brand.surfacePrimaryBorder, lineWidth: 1) }
-        // A breath before the code boxes, so the card reads as its own thing.
-        .padding(.bottom, SessionsSpacing.xs)
+    }
+
+    /// The card's round mark: the key on the accent, or the check on the
+    /// positive tone once it is made.
+    private func medallion(systemImage: String, tone: Color) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(tone.mix(with: brand.surfacePrimaryText, by: 0.3))
+            .frame(width: 40, height: 40)
+            .background(tone.opacity(0.14), in: brand.radii.roundShape)
+            .overlay(brand.radii.roundShape.strokeBorder(tone.opacity(0.26), lineWidth: 1))
     }
 }
 

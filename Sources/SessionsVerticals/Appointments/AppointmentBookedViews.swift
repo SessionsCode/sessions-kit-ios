@@ -49,6 +49,8 @@ struct AppointmentBookedView: View {
     let requested: Bool
     /// What paid for it: "$55.00", "10-session pack · 8 left"; nil for free.
     let payment: String?
+    /// A guest's Sessions account, offered once they've booked.
+    var accountOffer: GuestAccountOffer? = nil
 
     @Environment(\.brandTheme) private var brand
     @ScaledMetric(relativeTo: .caption) private var chipPhoto: CGFloat = 28
@@ -115,9 +117,14 @@ struct AppointmentBookedView: View {
                         )
                     }
                 }
+                // Under what happens next, as on a booked class.
+                if let accountOffer {
+                    GuestAccountOfferCard(offer: accountOffer)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
+            .sessionsAnimation(value: accountOffer?.isVisible)
         }
         // Drawn only as the booking lands: the head, then each step, as a
         // booked class's page arrives, with one tap of the phone.

@@ -18,6 +18,7 @@ public struct SessionsCodeField: View {
     private let isError: Bool
     private let isDisabled: Bool
     private let autoFocus: Bool
+    private let submitsWhenComplete: Bool
     private let onComplete: () -> Void
 
     @FocusState private var focused: Bool
@@ -25,6 +26,12 @@ public struct SessionsCodeField: View {
 
     /// - Parameter isError: The code was refused. Turning it on shakes the
     ///   row, buzzes, and clears the boxes so the next attempt starts clean.
+    /// - Parameter submitsWhenComplete: What a full code does. On (the
+    ///   default), it runs `onComplete`. Off, it waits for the step's own
+    ///   button while something above that button is still on offer (a
+    ///   sign-up's passkey card), and lets go of focus instead, so the
+    ///   keyboard drops and the card and the button are in reach. The web's
+    ///   `ConfirmationCodeField` `completion: 'wait'`.
     /// - Parameter onComplete: The last digit landed, typed or pasted.
     public init(
         text: Binding<String>,
@@ -32,6 +39,7 @@ public struct SessionsCodeField: View {
         isError: Bool = false,
         isDisabled: Bool = false,
         autoFocus: Bool = true,
+        submitsWhenComplete: Bool = true,
         onComplete: @escaping () -> Void = {}
     ) {
         self._text = text
@@ -39,6 +47,7 @@ public struct SessionsCodeField: View {
         self.isError = isError
         self.isDisabled = isDisabled
         self.autoFocus = autoFocus
+        self.submitsWhenComplete = submitsWhenComplete
         self.onComplete = onComplete
     }
 
@@ -116,7 +125,12 @@ public struct SessionsCodeField: View {
                 let completed = next.count == length && text.count < length
                 if next.count > text.count { Haptics.selection() }
                 text = next
-                if completed { onComplete() }
+                guard completed else { return }
+                if submitsWhenComplete {
+                    onComplete()
+                } else {
+                    focused = false
+                }
             }
         )
     }

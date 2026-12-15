@@ -1014,29 +1014,6 @@
         }
       }
     },
-    "signIn.createPasskey.saved": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passkey saved. Enter the code to finish creating your account."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clé d’accès enregistrée. Saisissez le code pour finir de créer votre compte."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clave de acceso guardada. Introduce el código para terminar de crear tu cuenta."
-          }
-        }
-      }
-    },
     "signIn.createPasskey.failed": {
       "extractionState": "manual",
       "localizations": {
@@ -1286,6 +1263,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Añadir una clave de acceso"
+          }
+        }
+      }
+    },
+    "signIn.verify.createAccount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear"
+          }
+        }
+      }
+    },
+    "signIn.createPasskey.savedTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passkey saved"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clé d’accès enregistrée"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clave de acceso guardada"
+          }
+        }
+      }
+    },
+    "signIn.createPasskey.savedDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next time, this device signs you in — no code needed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La prochaine fois, cet appareil vous connectera sans code."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La próxima vez, este dispositivo iniciará tu sesión sin código."
           }
         }
       }

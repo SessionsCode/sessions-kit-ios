@@ -345,6 +345,13 @@ final class KitAccount {
             businessClient: { [weak self] handle in
                 guard let self else { return GraphQLClient(endpoint: SessionsEnvironment.production.graphQLEndpoint) }
                 return self.businessClient(handle: handle)
+            },
+            // A guest's "Create account" on a confirmation. No `signInView`:
+            // the kit raises its sign-in over whatever is on screen, the
+            // confirmation's sheet included, through `requestSignIn`.
+            sendCreateAccountCode: { [weak self] email, name in
+                guard let self else { return SignInAccountStart(email: email, name: name, error: nil) }
+                return await self.session.authClient.sendCreateAccountCode(email: email, name: name)
             }
         )
     }

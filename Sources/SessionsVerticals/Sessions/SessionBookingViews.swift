@@ -2860,14 +2860,21 @@ struct BookingOutcomeView: View {
                         }, ringsCheckIn: true, checkInCode: model.bookedGuestCheckIn, tickets: model.bookedTickets, pendingTickets: model.bookedTickets != nil && (detail?.isPerformance == true || detail?.ticketTypes.isEmpty == false) ? model.bookedAdmissions : 0, turnOnReminders: turnOnReminders, assemblyOrder: guests.isEmpty ? 2 : 3)
                     }
                     .sessionsAnimation(value: reminder)
+                    // A guest's Sessions account, offered once they've
+                    // booked: under what happens next, as on the web.
+                    if let offer = model.guestAccountOffer {
+                        GuestAccountOfferCard(offer: offer)
+                            .bookingAssemblyStep(rows.count + 3)
+                    }
                     if let detail {
                         about(detail)
-                            .bookingAssemblyStep(rows.count + 3)
+                            .bookingAssemblyStep(rows.count + 4)
                     }
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .sessionsAnimation(value: model.confirmationCode)
+                .sessionsAnimation(value: model.guestAccountOffer?.isVisible)
             }
         }
         // The cover runs up under the bar and its Done.
@@ -2964,10 +2971,16 @@ struct BookingOutcomeView: View {
                     .foregroundStyle(Color.sessionsSubduedText)
                     .multilineTextAlignment(.center)
             }
+            // A guest's Sessions account, to manage the waitlist place.
+            if let offer = model.guestAccountOffer {
+                GuestAccountOfferCard(offer: offer)
+                    .padding(.top, SessionsSpacing.sm)
+            }
             Spacer()
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sessionsAnimation(value: model.guestAccountOffer?.isVisible)
     }
 }
 

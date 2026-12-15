@@ -2495,6 +2495,121 @@
           }
         }
       }
+    },
+    "createAccountOffer.heading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create your Sessions account"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créez votre compte Sessions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea tu cuenta de Sessions"
+          }
+        }
+      }
+    },
+    "createAccountOffer.body.purchase": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See this purchase, and everything else you buy or book with Sessions, in one place."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retrouvez cet achat, et tout ce que vous achetez ou réservez avec Sessions, au même endroit."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consulta esta compra, y todo lo que compres o reserves con Sessions, en un solo lugar."
+          }
+        }
+      }
+    },
+    "createAccountOffer.body.booking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage this booking, and book faster next time, anywhere that uses Sessions."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérez cette réservation, et réservez plus vite la prochaine fois, partout où Sessions est utilisé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestiona esta reserva y haz tus próximas reservas más rápido, en cualquier lugar que use Sessions."
+          }
+        }
+      }
+    },
+    "createAccountOffer.body.waitlist": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage your place on the waitlist, and book faster next time, anywhere that uses Sessions."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérez votre place sur la liste d’attente, et réservez plus vite la prochaine fois, partout où Sessions est utilisé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestiona tu lugar en la lista de espera y haz tus próximas reservas más rápido, en cualquier lugar que use Sessions."
+          }
+        }
+      }
+    },
+    "createAccountOffer.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create account"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créer un compte"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear cuenta"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

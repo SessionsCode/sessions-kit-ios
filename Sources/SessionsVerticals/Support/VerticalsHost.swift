@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import SessionsGraphQL
 import SessionsModels
 
@@ -58,12 +59,22 @@ public final class VerticalsHost {
     private let makeBusinessClient: (@MainActor (String) -> GraphQLClient)?
     private let setup: @MainActor (SetupRequest) async -> PaymentPresentation
     private let pushReminders: PushReminders?
+    private let sendCreateAccount: (@MainActor (_ email: String, _ name: String?) async -> SignInAccountStart)?
+    private let makeSignInView: (@MainActor (SignInPurpose) -> AnyView)?
 
     /// `pushReminders` is how the app's notification permission stands, and
     /// the one way to ask for it: the booked page's "Remind me before class"
     /// step reads the one and its Turn on runs the other. Nothing asks on its
     /// own — never at launch, never as a booking lands. Nil (the default, and
     /// the kit's) offers no such step.
+    ///
+    /// `sendCreateAccountCode` sends the code a confirmation's "Create
+    /// account" asks for (`AuthClient.sendCreateAccountCode`): a host without
+    /// it offers a guest no account. `signInView` is the app's sign-in sheet,
+    /// for a confirmation to stack over itself — the app's own sheet hangs off
+    /// its root and can't present while the confirmation's is up. Without it
+    /// (Sessions Kit, which raises its sign-in over whatever is on screen),
+    /// the offer goes through `requestSignIn`.
     public init(
         client: GraphQLClient,
         webOrigin: URL,
@@ -73,7 +84,9 @@ public final class VerticalsHost {
         presentPayment: @escaping @MainActor (PaymentRequest) async -> PaymentPresentation,
         presentSetup: (@MainActor (SetupRequest) async -> PaymentPresentation)? = nil,
         businessClient: (@MainActor (String) -> GraphQLClient)? = nil,
-        pushReminders: PushReminders? = nil
+        pushReminders: PushReminders? = nil,
+        sendCreateAccountCode: (@MainActor (_ email: String, _ name: String?) async -> SignInAccountStart)? = nil,
+        signInView: (@MainActor (SignInPurpose) -> AnyView)? = nil
     ) {
         self.client = client
         self.webOrigin = webOrigin
@@ -84,6 +97,8 @@ public final class VerticalsHost {
         self.setup = presentSetup ?? { _ in .failed(L10n.string("checkout.error.generic")) }
         self.makeBusinessClient = businessClient
         self.pushReminders = pushReminders
+        self.sendCreateAccount = sendCreateAccountCode
+        self.makeSignInView = signInView
     }
 
     /// How the app's notification permission stands; nil in an app that
@@ -119,6 +134,31 @@ public final class VerticalsHost {
     public func requestSignIn(for purpose: SignInPurpose? = nil, then: @escaping @MainActor () -> Void = {}) {
         signIn(purpose, then)
     }
+
+    /// Whether a confirmation can offer a guest their Sessions account: the
+    /// app sends create-account codes.
+    public var offersGuestAccounts: Bool { sendCreateAccount != nil }
+
+    /// A confirmation's "Create account", for a guest who just checked out
+    /// with `email`: sends that address a create-account code (a sign-in code,
+    /// when it already has an account), and answers the sign-in to open,
+    /// already on its code step — or on its create-account form with the
+    /// reason, when the code didn't go. Nil from a host that sends no codes.
+    public func startCreateAccount(email: String, name: String?, business: String?) async -> SignInPurpose? {
+        guard let sendCreateAccount else { return nil }
+        let start = await sendCreateAccount(email, name)
+        return .createAccount(continuingWith: business, start: start)
+    }
+
+    /// The app's sign-in sheet, for a flow to stack over its own sheet; nil
+    /// from a host that raises its sign-in over whatever is on screen.
+    public func signInView(for purpose: SignInPurpose) -> AnyView? {
+        makeSignInView?(purpose)
+    }
+
+    /// Whether a flow stacks the app's sign-in over its own sheet
+    /// (``signInView(for:)``) rather than asking the host to raise it.
+    public var stacksSignIn: Bool { makeSignInView != nil }
 
     /// Runs `action` for a signed-in viewer — straight away, or after the
     /// sign-in sheet for one who isn't. The gate every purchase flow puts in

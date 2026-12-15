@@ -676,7 +676,8 @@ struct AppointmentCheckoutSheet: View {
             activity: model.activity,
             slot: model.selectedSlot,
             requested: requested,
-            payment: paymentFact
+            payment: paymentFact,
+            accountOffer: model.guestAccountOffer
         )
     }
 }

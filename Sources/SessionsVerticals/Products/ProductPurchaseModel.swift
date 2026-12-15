@@ -177,6 +177,10 @@ public final class ProductPurchaseModel {
     /// confirmed with; Stripe's own sheet reports none back), and the order's
     /// confirmation code once the server has said it.
     public private(set) var completed: CompletedProductPurchase?
+    /// The Sessions account offered on the bought view, to a buyer who paid
+    /// as a guest: snapshotted as the purchase lands, so it keeps the address
+    /// they paid with. Nil for a signed-in purchase.
+    public private(set) var guestAccountOffer: GuestAccountOffer?
     /// The confirmation code the order was minted with.
     private var mintedCode: String?
     /// A purchase whose card was charged but whose fulfilment failed: a retry
@@ -214,6 +218,12 @@ public final class ProductPurchaseModel {
 
     /// Buying as a guest: signed out, at a business and product that take them.
     public var checksOutAsGuest: Bool { !host.isSignedIn && guest != nil }
+
+    /// Whether the bought view offers the buyer their Sessions account: they
+    /// paid as a guest, and are still signed out.
+    public var showsCreateAccountOffer: Bool {
+        phase == .completed && guestAccountOffer?.isShown == true
+    }
 
     /// The For me / As a gift choice: shown to a signed-in buyer when gifting
     /// is optional.
@@ -496,6 +506,15 @@ public final class ProductPurchaseModel {
                 confirmationCode: mintedCode,
                 wasGift: isGift
             )
+            guestAccountOffer = asGuest
+                ? GuestAccountOffer.make(
+                    host: host,
+                    buyer: guest?.input,
+                    businessName: seller.name,
+                    businessIconURL: seller.iconURL,
+                    context: .purchase
+                )
+                : nil
             phase = .completed
         case .canceled:
             // The challenge token was spent on the order Stripe was presented

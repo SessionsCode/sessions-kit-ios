@@ -1127,23 +1127,6 @@
         }
       }
     },
-    "guest.accountNote": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "We'll email your confirmation, and make you a Sessions account you can sign in to later."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nous vous enverrons la confirmation par courriel et créerons un compte Sessions auquel vous pourrez vous connecter plus tard."
-          }
-        }
-      }
-    },
     "guest.email": {
       "extractionState": "manual",
       "localizations": {
@@ -23372,6 +23355,75 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "signIn.purpose.createAccount %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a Sessions account to continue with %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créez un compte Sessions pour continuer avec %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea una cuenta de Sessions para continuar con %@."
+          }
+        }
+      }
+    },
+    "signIn.purpose.createAccount": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a Sessions account to continue."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créez un compte Sessions pour continuer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea una cuenta de Sessions para continuar."
+          }
+        }
+      }
+    },
+    "signIn.purpose.createAccount.heading": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create an account"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créer un compte"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear una cuenta"
           }
         }
       }

@@ -107,10 +107,9 @@ public struct GuestBuyerForm: View {
     }
 
     public var body: some View {
-        SessionsFormSection(
-            L10n.string("guest.heading"),
-            footer: L10n.string("guest.accountNote")
-        ) {
+        // No promise of an account here: the confirmation offers one, and
+        // makes it only if the guest asks (`GuestAccountOffer`).
+        SessionsFormSection(L10n.string("guest.heading")) {
             SessionsFieldGroup([
                 SessionsField(id: "guest.name", label: L10n.string("guest.name"), kind: .name, text: $guest.name),
                 SessionsField(id: "guest.email", label: L10n.string("guest.email"), kind: .email, text: $guest.email),

@@ -1060,6 +1060,29 @@ public final class SessionBookingModel {
         !host.isSignedIn && guest != nil
     }
 
+    /// The Sessions account offered on the outcome, to a buyer who booked (or
+    /// joined the waitlist) as a guest: snapshotted as the booking lands, so
+    /// it keeps the address they booked with. Nil for a signed-in booking.
+    public private(set) var guestAccountOffer: GuestAccountOffer?
+
+    /// Whether the outcome offers the buyer their Sessions account: booked
+    /// as a guest, and still signed out.
+    public var showsCreateAccountOffer: Bool {
+        (phase == .booked || phase.isWaitlisted) && guestAccountOffer?.isShown == true
+    }
+
+    /// The offer for a guest's booking that just landed.
+    private func makeGuestAccountOffer(_ detail: BookableSession, waitlisted: Bool) -> GuestAccountOffer? {
+        guard checksOutAsGuest else { return nil }
+        return GuestAccountOffer.make(
+            host: host,
+            buyer: guest?.input,
+            businessName: detail.businessName,
+            businessIconURL: detail.businessIconURL,
+            context: waitlisted ? .waitlist : .booking
+        )
+    }
+
     /// The held seats, in the order they were held.
     public var heldSeats: [Seat] {
         heldSeatIds.compactMap { id in layout.first { $0.bareId == id } }
@@ -2937,6 +2960,7 @@ public final class SessionBookingModel {
             } else {
                 bookedTickets = nil
             }
+            guestAccountOffer = makeGuestAccountOffer(detail, waitlisted: false)
             phase = .booked
             landing = true
             Task { @MainActor [weak self] in
@@ -3234,6 +3258,7 @@ public final class SessionBookingModel {
                 return
             }
             bookedAdmissions = max(1, tickets.partySize)
+            guestAccountOffer = makeGuestAccountOffer(detail, waitlisted: true)
             phase = .waitlisted(position: detail.showsWaitlistPosition ? result.booking?.waitlistPosition : nil)
         } catch {
             self.error = error.userFacingMessage
