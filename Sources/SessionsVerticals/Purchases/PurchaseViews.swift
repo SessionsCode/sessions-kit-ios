@@ -385,7 +385,7 @@ struct PurchaseRemainingCount: View {
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(total.map { String(format: L10n.string("purchases.sessionsOf %lld %lld"), remaining, $0) }
+        .accessibilityLabel(total.map { L10n.string("purchases.sessionsOf \(remaining) \($0)") }
             ?? String(localized: "purchases.sessionsLeft \(remaining)", bundle: .module))
     }
 }
@@ -633,7 +633,7 @@ public struct PurchaseDetailView: View {
                 if let remaining = purchase.sessionsRemaining, let total = purchase.totalSessions, remaining <= total {
                     // The card above punches (or meters) what's left; this
                     // says it in words.
-                    Text(String(format: L10n.string("purchases.sessionsOf %lld %lld"), remaining, total))
+                    Text(L10n.string("purchases.sessionsOf \(remaining) \(total)"))
                         .font(SessionsTypography.rowTitle)
                 } else if let remaining = purchase.sessionsRemaining {
                     // A balance whose product no longer says how many it

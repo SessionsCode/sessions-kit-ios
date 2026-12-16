@@ -4438,6 +4438,24 @@
             }
           }
         },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Queda %lld sesión"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Quedan %lld sesiones"
+                }
+              }
+            }
+          }
+        },
         "fr": {
           "variations": {
             "plural": {
@@ -4467,10 +4485,60 @@
             "value": "%lld of %lld sessions left"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%#@remaining@ de %2$lld"
+          },
+          "substitutions": {
+            "remaining": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Queda %arg sesión"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "Quedan %arg sesiones"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld séances restantes sur %lld"
+            "value": "%#@remaining@ sur %2$lld"
+          },
+          "substitutions": {
+            "remaining": {
+              "argNum": 1,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg séance restante"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg séances restantes"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
