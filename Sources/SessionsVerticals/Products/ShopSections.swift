@@ -326,3 +326,31 @@ public struct ShopSections: Sendable, Hashable {
         return (table, held)
     }
 }
+
+extension ShopItem {
+    /// A product the sheet holds, as the price board would list it — so the
+    /// sheet can word its facts the way the board's row does.
+    init(_ product: ProductOffer) {
+        let kind: Kind = switch product.kind {
+        case .pass: .pass
+        case .membership: .membership
+        case .giftCard: .giftCard
+        case .physical: .physicalProduct
+        case .other: .other
+        }
+        self.init(
+            id: product.id,
+            name: product.name,
+            kind: kind,
+            priceCents: product.price,
+            effectivePriceCents: product.effectivePrice,
+            introOffer: product.introOffer,
+            sessionCount: product.sessionCount,
+            billingCycle: product.billingCycle,
+            minimumBillingIntervals: product.minimumBillingIntervals,
+            expiresAfter: product.expiresAfter,
+            expiresAt: product.expiresAt,
+            soldOut: product.soldOut
+        )
+    }
+}

@@ -226,6 +226,9 @@ public struct BookingTimelineStep<Content: View>: View {
     var face: BookingFace? = nil
     /// The step that is the news: the larger marker and title.
     var leads = false
+    /// The step as a way somewhere (``opens(_:)``): the whole row taps, with
+    /// a chevron on its trailing edge.
+    var action: (() -> Void)? = nil
     let content: Content
 
     @Environment(\.brandTheme) private var brand
@@ -255,6 +258,20 @@ public struct BookingTimelineStep<Content: View>: View {
     private var iconSize: CGFloat { leads ? leadSize : stepSize }
 
     public var body: some View {
+        if let action {
+            // The whole step, marker and words, is the one target, as an
+            // About row is.
+            Button(action: action) {
+                row.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+        } else {
+            row
+        }
+    }
+
+    @ViewBuilder private var row: some View {
         let titleLine = BookingTimelineMetrics.lineHeight(leads ? .title3 : .body, dynamicTypeSize)
         // The title's first line and the marker share one centre: whichever
         // is shorter is let down by half the difference.
@@ -269,11 +286,20 @@ public struct BookingTimelineStep<Content: View>: View {
                 }
             }
             .frame(width: column)
-            content
-                .environment(\.timelineTitleLine, titleLine)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, titleInset)
-                .padding(.bottom, continues ? SessionsSpacing.xl : 0)
+            HStack(alignment: .center, spacing: SessionsSpacing.sm) {
+                content
+                    .environment(\.timelineTitleLine, titleLine)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if action != nil {
+                    // The About row's chevron: this step goes somewhere.
+                    Image(systemName: "chevron.right")
+                        .font(SessionsTypography.caption.weight(.semibold))
+                        .foregroundStyle(Color.sessionsSubduedText)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.top, titleInset)
+            .padding(.bottom, continues ? SessionsSpacing.xl : 0)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -358,6 +384,16 @@ public struct BookingTimelineStep<Content: View>: View {
     /// and a section-sized title (`sectionTitle`) the marker centres on.
     public func lead() -> Self {
         lead(true)
+    }
+
+    /// The step as a way to do what it names: the whole row taps, a
+    /// trailing chevron says so, and `action` runs — the same as the sheet's
+    /// primary button, so the step and the bar never disagree. Nil keeps the
+    /// step a status row.
+    public func opens(_ action: (() -> Void)?) -> Self {
+        var step = self
+        step.action = action
+        return step
     }
 
     /// ``lead()`` when `leads` holds; a plain step otherwise.

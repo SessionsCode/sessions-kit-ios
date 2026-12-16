@@ -806,52 +806,6 @@
         }
       }
     },
-    "purchased.bookDetailMembership": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pick a time on the schedule. Your membership is applied when you book."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elige un horario. Tu membresía se aplica al reservar."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisissez une heure à l'horaire. Votre abonnement s'applique à la réservation."
-          }
-        }
-      }
-    },
-    "purchased.bookDetailPass": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pick a time on the schedule. Your pass is applied when you book."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elige un horario. Tu pase se aplica al reservar."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisissez une heure à l'horaire. Votre forfait s'applique à la réservation."
-          }
-        }
-      }
-    },
     "purchased.confirmationSent": {
       "extractionState": "manual",
       "localizations": {
@@ -940,29 +894,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nous le lui envoyons par courriel au moment prévu"
-          }
-        }
-      }
-    },
-    "purchased.paidOn %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ on"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ con"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ sur"
           }
         }
       }

@@ -251,7 +251,7 @@ struct ProductDetailPage: View {
                 VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
                     header
                     if bought {
-                        ProductPurchasedArea(model: model, onBook: onBook.map { book in { dismiss(); book() } })
+                        ProductPurchasedArea(model: model, onBook: bookAction)
                             .transition(.sessionsCollapse)
                         // A guest's Sessions account, offered once they've paid.
                         if let offer = model.guestAccountOffer {
@@ -437,21 +437,56 @@ struct ProductDetailPage: View {
     }
 
     /// Bought, the details step back behind one row, as a booked class's do
-    /// (`BookingAboutRow`): "About this pass", the start of its description,
-    /// and a chevron into the sheet holding the card, what it includes, the
-    /// whole description and the photos. One VoiceOver stop.
+    /// (`BookingAboutRow`), between hairlines above and below: "About this
+    /// pass", the start of its description under it, and a chevron into the
+    /// sheet holding the card, what it includes, the whole description and
+    /// the photos. One VoiceOver stop.
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-            Rectangle()
-                .fill(Color.primary.opacity(0.1))
-                .frame(height: 1 / 3)
-                .accessibilityHidden(true)
+            hairline
             BookingAboutRow(
                 title: product.kind.aboutHeading,
                 instructor: nil,
-                line: product.description?.nilIfBlank.map(Self.plain),
+                line: Self.aboutLine(product, seller: model.seller, vocabulary: vocabulary),
                 lineLimit: 2
             ) { showsMore = true }
+            hairline
+        }
+    }
+
+    /// The About row's secondary text, as a booked class's About row carries
+    /// its facts — the web's `aboutSubtitle`: the description as one plain
+    /// run, or, without one, the shop's own facts for it ("5 classes · Use
+    /// within 3 months · $2.00/class", a membership's allowance and minimum
+    /// term), else what it is ("Gift card"), so the row is never a bare
+    /// heading. The facts are the price board's (``ShopWording/metaParts(_:)``);
+    /// what each visit comes to is in checkout's money, as the web's is.
+    static func aboutLine(_ product: ProductOffer, seller: ProductSeller, vocabulary: BusinessVocabulary) -> String? {
+        if let text = product.description?.nilIfBlank { return plain(text) }
+        let wording = ShopWording(vocabulary: vocabulary, currencyCode: seller.currencyCode, timeZone: seller.timeZone)
+        var parts = wording.metaParts(ShopItem(product))
+        if product.kind == .pass, let count = product.sessionCount, count > 1, product.effectivePrice > 0 {
+            let each = Int((Double(product.effectivePrice) / Double(count)).rounded())
+            parts.append(vocabulary.productPerSessionPrice(seller.money(each)))
+        }
+        return parts.isEmpty ? product.kind.cardLabel : FactLine.join(parts)
+    }
+
+    private var hairline: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.1))
+            .frame(height: 1 / 3)
+            .accessibilityHidden(true)
+    }
+
+    /// Book with what was just bought — the bar's button, and the What's
+    /// next step that names it: closes the sheet onto the schedule. Nil for
+    /// a gift, or a product nothing is booked with.
+    private var bookAction: (() -> Void)? {
+        guard let onBook, product.kind == .pass || product.kind == .membership, model.completed?.wasGift != true else { return nil }
+        return {
+            dismiss()
+            onBook()
         }
     }
 
@@ -470,11 +505,8 @@ struct ProductDetailPage: View {
     private var actionBar: some View {
         SessionsActionBar {
             if bought {
-                if onBook != nil, product.kind == .pass || product.kind == .membership, model.completed?.wasGift != true {
-                    Button(ProductPurchasedArea.bookLabel(vocabulary)) {
-                        dismiss()
-                        onBook?()
-                    }
+                if let bookAction {
+                    Button(ProductPurchasedArea.bookLabel(vocabulary), action: bookAction)
                     .buttonStyle(.sessions(.primary))
                 } else {
                     Button(L10n.string("common.done")) { dismiss() }
@@ -870,12 +902,14 @@ struct ProductMoreSheet: View {
 }
 
 /// The purchase, where the buyer came from — as a booked session shows its
-/// booking: the check ("Purchase confirmed"), what paid ("$446.35 on VISA
-/// 4242") and the confirmation code as a quiet line, then "What's next" on
-/// the same rail: the confirmation sent, and the one thing to do — book with
-/// it — emphasized, with its own button.
+/// booking: the check ("Purchase confirmed"), then what paid and the
+/// confirmation code on the booked step's payment chip (``BookedPaymentChip``),
+/// then "What's next" on the same rail: the confirmation sent, and the one
+/// thing to do — "Book a class with your pass" — as a row that taps through
+/// to the schedule, the bar's own action, behind a trailing chevron.
 struct ProductPurchasedArea: View {
     let model: ProductPurchaseModel
+    /// The sheet's primary action, which the Book step also runs.
     let onBook: (() -> Void)?
     @Environment(\.businessVocabulary) private var vocabulary
     @Environment(\.brandTheme) private var brand
@@ -892,15 +926,14 @@ struct ProductPurchasedArea: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.string("purchased.title", table: .products))
                         .font(SessionsTypography.sectionTitle)
+                        .accessibilityAddTraits(.isHeader)
                     if let completed {
-                        paidLine(completed)
-                            .font(SessionsTypography.rowSubtitle)
-                            .foregroundStyle(Color.sessionsSubduedText)
-                    }
-                    if let code = completed?.confirmationCode {
-                        ConfirmationCodeLine(code: code)
-                            .padding(.vertical, -SessionsSpacing.sm)
-                            .transition(.opacity)
+                        let lines = paymentLines(completed)
+                        if !lines.isEmpty || completed.confirmationCode != nil {
+                            BookedPaymentChip(lines: lines, code: completed.confirmationCode, receiptLink: nil)
+                                .padding(.top, SessionsSpacing.md)
+                                .transition(.opacity)
+                        }
                     }
                 }
                 .sessionsAnimation(value: completed?.confirmationCode)
@@ -919,20 +952,11 @@ struct ProductPurchasedArea: View {
             .bookingAssemblyStep(2)
             if books {
                 BookingTimelineStep(systemImage: "calendar", continues: false, ringed: true) {
-                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                        Text(Self.bookWithLabel(vocabulary, membership: model.product.isRecurring))
-                            .font(SessionsTypography.rowTitleStrong)
-                        Text(L10n.string(model.product.isRecurring ? "purchased.bookDetailMembership" : "purchased.bookDetailPass", table: .products))
-                            .font(SessionsTypography.caption)
-                            .foregroundStyle(Color.sessionsSubduedText)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let onBook {
-                            Button(Self.bookLabel(vocabulary), action: onBook)
-                                .buttonStyle(.sessions(.secondary, fullWidth: false))
-                                .padding(.top, SessionsSpacing.xs)
-                        }
-                    }
+                    Text(Self.bookWithLabel(vocabulary, membership: model.product.isRecurring))
+                        .font(SessionsTypography.rowTitleStrong)
+                        .foregroundStyle(brand.surfacePrimaryText)
                 }
+                .opens(onBook)
                 .bookingAssemblyStep(3)
             }
         }
@@ -943,21 +967,18 @@ struct ProductPurchasedArea: View {
         .onAppear { landed = true }
     }
 
-    /// "$446.35 on [VISA] •••• 4242", the card's mark in the text's own
-    /// colour, or the amount alone when the card isn't
-    /// known here.
-    @ViewBuilder
-    private func paidLine(_ completed: CompletedProductPurchase) -> some View {
-        let amount = model.seller.moneyOrFree(completed.amount)
-        if let brand = completed.cardBrand, let last4 = completed.cardLast4 {
-            HStack(alignment: .center, spacing: 4) {
-                Text(L10n.string("purchased.paidOn \(amount)", table: .products))
-                PaymentCardLabel(brand: brand, last4: last4)
-            }
-            .accessibilityElement(children: .combine)
-        } else {
-            Text(amount)
+    /// What paid, as the payment chip's one line — the web's
+    /// `purchasedPaymentLines`: the card that paid — its tile, "•••• 4242"
+    /// and what it was charged (gift-card credit came off first) — or, where
+    /// this client doesn't know the card or no card was charged (a gift card
+    /// covered it), one "Paid" line with the order's total; nothing for a
+    /// free purchase, where the chip carries the code alone.
+    private func paymentLines(_ completed: CompletedProductPurchase) -> [BookedPaymentChipLine] {
+        guard completed.total > 0 else { return [] }
+        if completed.amount > 0, let brand = completed.cardBrand, let last4 = completed.cardLast4 {
+            return [.card(brand: brand, last4: last4, wallet: nil, amount: model.seller.money(completed.amount))]
         }
+        return [BookedPaymentChipLine(id: "paid", method: nil, label: L10n.string("booking.payment.paidLabel"), amount: model.seller.money(completed.total))]
     }
 
     /// "Book a class", in the business's own word ("Get tickets" for shows).

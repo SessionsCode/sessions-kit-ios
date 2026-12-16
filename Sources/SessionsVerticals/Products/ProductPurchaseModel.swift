@@ -501,6 +501,7 @@ public final class ProductPurchaseModel {
             paidPurchase = nil
             completed = CompletedProductPurchase(
                 amount: amountDue,
+                total: preview?.total ?? product.effectivePrice,
                 cardBrand: isTestMode && paysByCard ? testCard.brand : nil,
                 cardLast4: isTestMode && paysByCard ? testCard.last4 : nil,
                 confirmationCode: mintedCode,
@@ -536,7 +537,12 @@ public final class ProductPurchaseModel {
 
 /// A product purchase that went through, as its sheet shows it.
 public struct CompletedProductPurchase: Sendable, Hashable {
+    /// What the card was charged: the order's total less any gift card.
     public let amount: Int
+    /// The order's total, which the bought view's "Paid" line shows when no
+    /// card it knows paid (a gift card covered it, or a live card form
+    /// reports none back) — the web's `purchasedPaymentLines`.
+    public var total: Int
     public let cardBrand: String?
     public let cardLast4: String?
     public var confirmationCode: String?
