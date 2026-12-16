@@ -56,7 +56,7 @@ struct SessionBookingQuery: CachedGraphQLOperation {
           coverImage { url(width: 400) thumbhash }
           # The booked confirmation's full-width hero: the wide cover first.
           heroImage: coverImage { url(width: 1200) }
-          business { id name handle guestCheckoutEnabled localization { timezone } brand { icon { url(width: 96, height: 96) thumbhash } } }
+          business { id name handle guestCheckoutEnabled localization { timezone } brand { icon { url(width: 96, height: 96) thumbhash } } stripe { testRecordClearing } }
           \(registrationBlocksSelection)
         }
         registration {
@@ -202,6 +202,12 @@ struct SessionBookingQuery: CachedGraphQLOperation {
                 let brand: Brand?
                 /// Optional so a cached answer from before it was asked still decodes.
                 let handle: String?
+                struct Stripe: Decodable, Sendable {
+                    /// `BusinessTestRecordClearing`: `cleared`, `kept` or `deleted`.
+                    let testRecordClearing: String?
+                }
+                /// Optional so a cached answer from before it was asked still decodes.
+                var stripe: Stripe? = nil
                 let id: ID; let name: String; let guestCheckoutEnabled: Bool }
             let id: ID
             let name: String

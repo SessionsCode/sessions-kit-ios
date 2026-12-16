@@ -2755,7 +2755,8 @@ struct BookingOutcomeView: View {
                 // The sheet has no ··· menu to cancel from; the session
                 // page's booked card does, and says so.
                 cancelsFromMenu: false,
-                reminder: reminder
+                reminder: reminder,
+                testBooking: $0.testBooking
             )
         } ?? []
         return ScrollView {

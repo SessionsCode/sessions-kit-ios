@@ -151,6 +151,10 @@ public struct BookableSession: Sendable {
     public let timeZone: TimeZone
     /// Until when cancelling is free; nil when the policy has no window.
     public let freeCancellationUntil: Date?
+    /// The business is in test mode and this booking goes away
+    /// (`testRecordClearing`): the confirmation says it is a test, since a
+    /// free booking had no checkout to say so.
+    public private(set) var testBooking: TestBookingFate? = nil
     /// The viewer's booking's confirmation code, when they hold one.
     public let myConfirmationCode: String?
     public let businessId: ID
@@ -466,6 +470,7 @@ public struct BookableSession: Sendable {
         viewerName = me?.user?.name?.full?.nilIfBlank
         timeZone = activity.business.localization?.timezone.flatMap(TimeZone.init(identifier:)) ?? .autoupdatingCurrent
         freeCancellationUntil = data.freeCancellationUntil?.date
+        testBooking = TestBookingFate(testRecordClearing: activity.business.stripe?.testRecordClearing)
         myConfirmationCode = data.myBooking?.confirmationCode?.nilIfBlank
         businessId = activity.business.id
         businessName = activity.business.name

@@ -44,6 +44,22 @@ public struct BookingTimelineRow: Identifiable, Sendable, Hashable {
     var timeBesideTitle: Bool { kind == .confirmation }
 }
 
+/// What becomes of a booking at a business in test mode
+/// (`BusinessStripe.testRecordClearing`), when it goes away: the "Test
+/// booking" note on the check-in step says which. A booking that stays (`kept`, or live payments)
+/// has none.
+public enum TestBookingFate: String, Sendable, Hashable {
+    /// Cleared a week after it was made.
+    case cleared
+    /// Deleted with a throwaway test business, a day or two on.
+    case deleted
+
+    public init?(testRecordClearing: String?) {
+        guard let testRecordClearing else { return nil }
+        self.init(rawValue: testRecordClearing)
+    }
+}
+
 /// The rows the booking sheet's confirmation and the session page's status
 /// card list, in the web's order and on the web's conditions, so every buyer
 /// app makes the same decision:
@@ -56,7 +72,9 @@ public struct BookingTimelineRow: Identifiable, Sendable, Hashable {
 ///    still ahead.
 /// 3. "Check in at <place>" ("Check in" with no place; "Show your tickets
 ///    at the door of <place>" for a performance) at the session's start —
-///    only while the session is still ahead.
+///    only while the session is still ahead. At a business in test mode
+///    whose bookings go away (`testBooking`), its detail says this is a test
+///    booking: no real spot or charge, and when it goes.
 ///
 /// `cancelsFromMenu` says whether the screen drawing the rows has the ···
 /// menu that cancels — the session page's booked card does, the just-booked
@@ -72,6 +90,7 @@ public enum BookingTimeline {
         timeZone: TimeZone,
         cancelsFromMenu: Bool = true,
         reminder: ReminderStep? = nil,
+        testBooking: TestBookingFate? = nil,
         now: Date = .now,
         locale: Locale = .current
     ) -> [BookingTimelineRow] {
@@ -125,7 +144,9 @@ public enum BookingTimeline {
                 kind: .checkIn,
                 title: title,
                 time: shortDateTime(startAt, timeZone: timeZone, locale: locale),
-                detail: nil
+                // At a business in test mode, the door's step says the
+                // booking is a test: a free one had no checkout that said so.
+                detail: testBooking.map { L10n.string($0 == .deleted ? "booking.next.testBookingDeleted" : "booking.next.testBookingCleared") }
             ))
         }
         return rows

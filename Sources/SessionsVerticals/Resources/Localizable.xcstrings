@@ -23495,6 +23495,52 @@
           }
         }
       }
+    },
+    "booking.next.testBookingCleared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A test booking: no real spot or charge, and it’s cleared a week after booking"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réservation de test : pas de vraie place ni de vrai paiement, et elle est effacée une semaine après"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reserva de prueba: sin plaza ni cobro reales, y se borra una semana después de reservar"
+          }
+        }
+      }
+    },
+    "booking.next.testBookingDeleted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A test booking: no real spot or charge, and it’s deleted with this test business"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réservation de test : pas de vraie place ni de vrai paiement, et elle est supprimée avec cette entreprise de test"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reserva de prueba: sin plaza ni cobro reales, y se elimina con este negocio de prueba"
+          }
+        }
+      }
     }
   }
 }

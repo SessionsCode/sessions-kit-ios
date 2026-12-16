@@ -749,7 +749,8 @@ public struct SessionDetailView: View {
                 freeCancellationUntil: summary.freeCancellationUntil,
                 startAt: summary.startAt?.date,
                 placeName: summary.locationName,
-                timeZone: summary.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
+                timeZone: summary.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current,
+                testBooking: summary.testBooking
             ) : [],
             payment: booking.payment.flatMap { BookingPaymentLine($0, money: money) },
             cancelDetail: CancellationNotice.entryDetail(

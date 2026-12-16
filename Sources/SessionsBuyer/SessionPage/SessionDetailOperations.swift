@@ -79,6 +79,9 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
               icon { cardUrl: url(width: 160) }
               theming { name value }
             }
+            # Test mode that clears its bookings a week on: the booked
+            # card's "Test booking" step.
+            stripe { testRecordClearing }
           }
         }
         location {
@@ -283,6 +286,12 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                     var name: String? = nil
                     var handle: String? = nil
                     var brand: Brand? = nil
+                    struct Stripe: Decodable, Sendable {
+                        /// `BusinessTestRecordClearing`: `cleared`, `kept` or `deleted`.
+                        let testRecordClearing: String?
+                    }
+                    /// Optional so an older cached answer still decodes.
+                    var stripe: Stripe? = nil
                 }
                 struct ActivityURL: Decodable, Sendable { let go: String? }
                 struct CoverImage: Decodable, Sendable {

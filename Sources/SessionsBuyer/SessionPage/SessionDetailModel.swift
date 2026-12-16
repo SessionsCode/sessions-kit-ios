@@ -114,6 +114,9 @@ final class SessionDetailModel {
         /// Sells a buyer-picked ticket type: with `saysTickets`, the pinned
         /// action reads "Get tickets", as the web sheet's does.
         var sellsTickets = false
+        /// The business is in test mode and the booking goes away: the
+        /// status card's timeline says it is a test.
+        var testBooking: TestBookingFate? = nil
     }
 
     enum BookingStatusKind: String, Sendable, Hashable {
@@ -368,7 +371,8 @@ final class SessionDetailModel {
             metadata: SessionDetailContent.MetadataTile.tiles((session.metadata ?? []).map { (name: $0.name, values: $0.values) }),
             freeCancellationUntil: session.freeCancellationUntil?.date,
             saysTickets: BusinessVocabulary.activitySaysTickets(type: session.activity?.type),
-            sellsTickets: (session.prices ?? []).contains { $0.selection == "chosen" && $0.onSale }
+            sellsTickets: (session.prices ?? []).contains { $0.selection == "chosen" && $0.onSale },
+            testBooking: TestBookingFate(testRecordClearing: session.activity?.business?.stripe?.testRecordClearing)
         )
         // `myBooking` is a held place; a queued or offered one is `myWaitlistBooking`.
         let myBooking = (session.myBooking ?? session.myWaitlistBooking).map {
