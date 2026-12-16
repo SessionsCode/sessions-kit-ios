@@ -112,7 +112,35 @@ public struct SessionsInviteCard<Media: View>: View {
         .foregroundStyle(InviteCardStyle.stripText(brand))
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 48)
+        // The fill is the strip's own background, so it grows with the label
+        // at large text sizes instead of leaving it outside a fixed 48pt band.
+        .background { InviteCardStripFill() }
         .sessionsAnimation(value: isBusy)
+    }
+}
+
+/// The strip's tint. Its own view, inside the button's label, so it reads
+/// the pressed state the card's style puts in the environment there.
+private struct InviteCardStripFill: View {
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.inviteCardPressed) private var isPressed
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: max(brand.radii.card - 6, 0), style: .continuous)
+            .fill(brand.accentColor.opacity(isPressed ? 0.17 : 0.11))
+    }
+}
+
+private struct InviteCardPressedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether the invite card around this view is pressed: a press anywhere
+    /// on the card deepens its strip.
+    fileprivate var inviteCardPressed: Bool {
+        get { self[InviteCardPressedKey.self] }
+        set { self[InviteCardPressedKey.self] = newValue }
     }
 }
 
@@ -129,16 +157,10 @@ private struct InviteCardStyle: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let stripShape = RoundedRectangle(cornerRadius: max(brand.radii.card - 6, 0), style: .continuous)
         configuration.label
-            // The strip's fill, under the label's last row: drawn here so a
-            // press anywhere on the card deepens it.
-            .background(alignment: .bottom) {
-                stripShape
-                    .fill(brand.accentColor.opacity(configuration.isPressed ? 0.17 : 0.11))
-                    .frame(height: 48)
-                    .padding(SessionsSpacing.lg)
-            }
+            // The strip draws its own fill; this tells it the card is pressed,
+            // so a press anywhere on the card deepens it.
+            .environment(\.inviteCardPressed, configuration.isPressed)
             .modifier(InviteCardChrome(surface: surface, emphasized: configuration.isPressed))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.99 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)

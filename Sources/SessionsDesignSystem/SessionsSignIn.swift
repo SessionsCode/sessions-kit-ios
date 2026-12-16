@@ -297,7 +297,8 @@ private struct SignInIdentityMark: View {
             // badge every few seconds, the way a live link pings.
             Avatar(name: name, url: iconURL, size: 72, rounded: true, brandFill: true)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 72 * 0.22, style: .continuous)
+                    // The avatar's own corner, so the hairline sits on its edge.
+                    RoundedRectangle(cornerRadius: Avatar.roundedCornerRadius(size: 72, radii: brand.radii), style: .continuous)
                         .strokeBorder(brand.surfacePrimaryText.opacity(0.16), lineWidth: 1)
                 }
                 .shadow(color: .black.opacity(0.14), radius: 1, y: 1)

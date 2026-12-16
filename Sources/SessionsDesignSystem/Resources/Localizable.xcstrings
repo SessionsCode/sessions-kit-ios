@@ -635,6 +635,12 @@
             "value": "Loading"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargando"
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",
