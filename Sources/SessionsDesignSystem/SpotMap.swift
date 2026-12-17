@@ -682,10 +682,11 @@ public enum SpotMapDrawing {
         }
         // A number squeezed under 8pt reads as noise; the map's own
         // accessibility children still name every spot.
-        if !spot.number.isEmpty, labelRoom * 0.42 >= 8 {
+        // The size rule is `SpotMapFit`'s, shared with Android and the web.
+        if !spot.number.isEmpty, let size = SpotMapFit.seatNumberSize(labelRoom: labelRoom) {
             local.draw(
                 Text(spot.number)
-                    .font(.system(size: min(13, labelRoom * 0.42), weight: .semibold))
+                    .font(.system(size: size, weight: .semibold))
                     .foregroundStyle(ink),
                 at: upright
             )

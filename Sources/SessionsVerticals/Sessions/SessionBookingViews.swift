@@ -330,6 +330,9 @@ public struct SessionBookingView: View {
             isBarShown: paysInline(model, detail),
             isEnabled: !model.joinsWaitlist,
             isBusy: model.showsCheckoutProgress,
+            // A guest's name being typed: the bar sinks under the keyboard
+            // rather than riding up over the party.
+            tucksUnderKeyboard: true,
             trayLabel: L10n.string("booking.orderSummary")
         ) {
             // The total is the bar's, right under it: never said twice.
@@ -345,6 +348,7 @@ public struct SessionBookingView: View {
             // An empty ticket basket has nothing to itemize.
             isEnabled: !model.joinsWaitlist && (detail.ticketTypes.isEmpty || model.tickets.partySize > 0),
             isBusy: model.placeHold.holding,
+            tucksUnderKeyboard: true,
             trayLabel: L10n.string("booking.orderSummary")
         ) {
             // The total is the bar's, right under it: never said twice.
@@ -849,6 +853,13 @@ struct SeatPicker: View {
     @Environment(\.brandTheme) private var brand
     /// Where VoiceOver lands when Try again draws the map.
     @AccessibilityFocusState private var mapFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The map is drawn: live, or the session page's kept read of the room
+    /// while this sheet's own seats load.
+    private var showsMap: Bool {
+        model.seatsLoad == .loaded || (model.seatsLoad == .loading && model.layoutFromKeptAnswer)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
@@ -967,23 +978,49 @@ struct SeatPicker: View {
                     .padding(SessionsSpacing.md)
             }
             Group {
-                switch model.seatsLoad {
-                case .loading:
-                    // The seat map's own minimum footprint, so the legend
-                    // doesn't jump when the map arrives.
-                    SkeletonView(cornerRadius: \.card)
-                        .frame(maxWidth: .infinity, minHeight: 160, maxHeight: 160)
-                        .accessibilityLabel(L10n.string("common.loading"))
-                case .failed:
-                    // Never an empty room with nothing to pick: the seats
-                    // didn't come, so say so and offer them again.
-                    // Kept in place while Try again runs, its button spinning,
-                    // so focus stays on what the buyer pressed.
-                    SessionsErrorState(isRetrying: model.isRetryingSeats, retry: { Task { await model.retrySeats() } })
-                        .frame(maxWidth: .infinity, minHeight: 160)
-                case .loaded:
+                if showsMap {
+                    // One map from the kept read to the live seats: the room
+                    // as the session page read it, still and quieted while
+                    // this sheet's own seats come, then brought up in place —
+                    // the same view, so its zoom and size never jump.
+                    let quieted = model.seatsLoad != .loaded
                     SeatMapView(model: model)
+                        // Lighter than disabled, so a short wait reads as
+                        // waiting; still not tappable.
+                        .opacity(quieted ? 0.6 : 1)
+                        .allowsHitTesting(!quieted)
+                        .accessibilityHidden(quieted)
+                        .overlay {
+                            if quieted {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .accessibilityElement()
+                                    .accessibilityLabel(L10n.string("common.loading"))
+                            }
+                        }
+                        // The dim fades off, never swaps; at once under
+                        // Reduce Motion.
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: quieted)
                         .accessibilityFocused($mapFocused)
+                } else {
+                    switch model.seatsLoad {
+                    case .loading:
+                        // The seat map's own minimum footprint, so the legend
+                        // doesn't jump when the map arrives.
+                        SkeletonView(cornerRadius: \.card)
+                            .frame(maxWidth: .infinity, minHeight: 160, maxHeight: 160)
+                            .accessibilityLabel(L10n.string("common.loading"))
+                    case .failed:
+                        // Never an empty room with nothing to pick: the seats
+                        // didn't come, so say so and offer them again.
+                        // Kept in place while Try again runs, its button spinning,
+                        // so focus stays on what the buyer pressed.
+                        SessionsErrorState(isRetrying: model.isRetryingSeats, retry: { Task { await model.retrySeats() } })
+                            .frame(maxWidth: .infinity, minHeight: 160)
+                    case .loaded:
+                        // Drawn above, with the kept read's map.
+                        EmptyView()
+                    }
                 }
             }
             .padding(SessionsSpacing.md)
@@ -1017,7 +1054,7 @@ struct SeatPicker: View {
                 }
             }
             VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                if model.seatsLoad == .loaded {
+                if model.seatsLoad == .loaded || model.layoutFromKeptAnswer {
                     SeatLegend(
                         showsWithheld: model.layout.contains { $0.state == .withheld },
                         showsAccessible: model.layout.contains { $0.accessible && !$0.wheelchair && $0.kind != "companion" },
@@ -1109,6 +1146,7 @@ struct SeatMapView: View {
     let model: SessionBookingModel
 
     @Environment(\.brandTheme) private var brand
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var width: CGFloat = 320
     /// How far two fingers have drawn the map in: 1 is fitted.
     @State private var zoom: CGFloat = 1
@@ -1189,8 +1227,10 @@ struct SeatMapView: View {
     /// The map fitted to the width, then drawn `zoom` times larger.
     ///
     /// Fitted to what the room draws — the spots' drawings, the row letters
-    /// just past their ends, the stage with its name — with the rows in the
-    /// middle of the card, so a reformer reads at a usable size on a phone.
+    /// just past their leading ends, the stage with its name — with the rows
+    /// in the middle of the card, so a reformer reads at a usable size on a
+    /// phone. The letter's room is kept at both ends, so the rows stay
+    /// centred under the stage.
     /// The letters and the stage's name are sized in points, so the fit
     /// takes them in at the scale it lands on.
     private func layoutGeometry(zoom: CGFloat) -> Geometry {
@@ -1208,7 +1248,7 @@ struct SeatMapView: View {
         func fitted(atScale guess: Double?) -> (bounds: (minX: Double, minY: Double, maxX: Double, maxY: Double), turned: Bool, fit: Double) {
             var bounds = seatBounds
             if !rows.isEmpty {
-                let letter = guess.map { Double(letterPoints(scale: $0)) / $0 } ?? seatRadius * 0.95
+                let letter = guess.map { Double(letterPoints(scale: $0)) / $0 } ?? seatRadius * SpotMapFit.rowLetterSeatShare
                 let room = SpotMapFit.rowLetterRoom(letterSize: letter)
                 for row in rows {
                     guard let first = row.first, let last = row.last else { continue }
@@ -1261,10 +1301,10 @@ struct SeatMapView: View {
         )
     }
 
-    /// A row letter's size in points at `scale`: in step with the spots, but
-    /// never shouting over them nor too small to read.
+    /// A row letter's size in points at `scale`: `SpotMapFit`'s rule,
+    /// shared with Android and the web.
     private func letterPoints(scale: Double) -> CGFloat {
-        CGFloat(min(15, max(9, seatRadius * scale * 0.95)))
+        CGFloat(SpotMapFit.rowLetterSize(seatRadius: seatRadius * scale))
     }
 
     /// The stage's name as the map draws it: in the outline when the stage
@@ -1372,7 +1412,7 @@ struct SeatMapView: View {
                 context.stroke(Path(ellipseIn: rect), with: .color(palette.withheldRing), lineWidth: 1)
             }
         }
-        drawRowLetters(in: &context, geometry: geometry, color: palette.ink.opacity(0.42))
+        drawRowLetters(in: &context, geometry: geometry, color: palette.ink.opacity(SpotMapFit.rowLetterInkOpacity))
     }
 
     private static func spotState(_ state: Seat.State) -> SpotMapSpot.State {
@@ -1385,24 +1425,30 @@ struct SeatMapView: View {
         }
     }
 
-    /// Each row's letter at both its ends, a little past its outer seats and
-    /// in line with the row, so a curved row's letters follow its curve.
+    /// Each row's letter once, at its leading end (its top, on a map turned
+    /// so the rows run down it), a little past its outer seat and in line
+    /// with the row, so a curved row's letter follows its curve.
     private func drawRowLetters(in context: inout GraphicsContext, geometry: Geometry, color: Color) {
         let size = letterPoints(scale: geometry.scale)
         let font = Font.system(size: size, weight: .medium)
         for row in rowsToLetter {
             guard let first = row.first, let last = row.last else { continue }
-            let start = point(first.x, first.y, geometry)
-            let end = point(last.x, last.y, geometry)
-            let length = hypot(end.x - start.x, end.y - start.y)
-            let along = length > 0 ? CGVector(dx: (end.x - start.x) / length, dy: (end.y - start.y) / length) : CGVector(dx: 1, dy: 0)
-            // Just past the end spot's drawn edge, so the letter reads as its
+            let a = point(first.x, first.y, geometry)
+            let b = point(last.x, last.y, geometry)
+            // The end that leads: the reading side across, the top down.
+            let across = abs(b.x - a.x) >= abs(b.y - a.y)
+            let aLeads = across ? (layoutDirection == .rightToLeft ? a.x > b.x : a.x < b.x) : a.y < b.y
+            let (lead, lagging, leadSeat) = aLeads ? (a, b, first) : (b, a, last)
+            let length = hypot(lead.x - lagging.x, lead.y - lagging.y)
+            // Outward from the row, past its leading seat.
+            let outward = length > 0
+                ? CGVector(dx: (lead.x - lagging.x) / length, dy: (lead.y - lagging.y) / length)
+                : CGVector(dx: layoutDirection == .rightToLeft ? 1 : -1, dy: 0)
+            // Just past the spot's drawn edge, so the letter reads as its
             // row's name rather than floating a spot's pitch away.
             let text = context.resolve(Text(first.rowLabel).font(font).foregroundStyle(color))
-            let startGap = SpotMapFit.rowLetterOffset(drawnHalfAlong: drawnHalf(first, along: along, geometry), letterSize: Double(size))
-            let endGap = SpotMapFit.rowLetterOffset(drawnHalfAlong: drawnHalf(last, along: along, geometry), letterSize: Double(size))
-            context.draw(text, at: CGPoint(x: start.x - along.dx * startGap, y: start.y - along.dy * startGap))
-            context.draw(text, at: CGPoint(x: end.x + along.dx * endGap, y: end.y + along.dy * endGap))
+            let gap = SpotMapFit.rowLetterOffset(drawnHalfAlong: drawnHalf(leadSeat, along: outward, geometry), letterSize: Double(size))
+            context.draw(text, at: CGPoint(x: lead.x + outward.dx * gap, y: lead.y + outward.dy * gap))
         }
     }
 
@@ -3037,6 +3083,13 @@ struct BookingPartyList: View {
     @State private var left: Set<String> = []
     /// The field card's first line, for the pill and × beside it.
     @ScaledMetric(relativeTo: .body) private var cardFirstLine: CGFloat = 46
+    #if os(iOS)
+    /// A phone's width stacks a guest's card under their row's header.
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private var stacksGuestCard: Bool { horizontalSizeClass == .compact }
+    #else
+    private var stacksGuestCard: Bool { false }
+    #endif
     /// The guest just taken off, for a few seconds' Undo.
     @State private var removed: RemovedPartyGuest?
 
@@ -3052,11 +3105,19 @@ struct BookingPartyList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            // One list: the party, then "Bring a guest" as its last row —
+            // never a second, outlined control squeezed into the rows'
+            // columns.
             VStack(spacing: 0) {
                 primaryRow
                 ForEach(Array(model.party.guests.enumerated()), id: \.element.id) { index, guest in
                     Divider()
                     guestRow(guest, index: index)
+                        .transition(.sessionsCollapse)
+                }
+                if model.offersPartyGuests {
+                    Divider()
+                    addGuestRow
                         .transition(.sessionsCollapse)
                 }
             }
@@ -3065,47 +3126,6 @@ struct BookingPartyList: View {
             .sessionsCardSurface(padding: 0)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.string("session.party.heading"))
-            if model.offersPartyGuests {
-                // Quiet, never the accent: the booking's one strong action is
-                // Continue in the bar.
-                Button {
-                    Task { await model.addPartyGuest() }
-                } label: {
-                    HStack(spacing: SessionsSpacing.sm) {
-                        Image(systemName: "person.badge.plus")
-                            .font(.body)
-                            .frame(width: Self.avatarSize)
-                        // Counts the party: "Bring a guest", then "Bring
-                        // another guest" ("Add another ticket" for tickets).
-                        Text(L10n.string(model.party.guests.isEmpty
-                            ? "session.party.add"
-                            : detail.saysTicketsForPlaces ? "session.party.addTicket" : "session.party.addAnother"))
-                            .font(SessionsTypography.rowTitle)
-                        Spacer(minLength: 0)
-                        // What one more place costs, as the pass counts it,
-                        // ending in the rows' cost column, before their ×.
-                        if let cost = onePlaceCost {
-                            PlaceCostText(cost)
-                                .padding(.trailing, costEndInset)
-                        }
-                    }
-                    .foregroundStyle(brand.surfacePrimaryText)
-                    .padding(.horizontal, SessionsSpacing.md)
-                    .frame(minHeight: 48)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .background(
-                    brand.radii.roundShape
-                        .strokeBorder(brand.surfacePrimaryBorder, lineWidth: 1)
-                )
-                .opacity(model.isHolding ? 0.45 : 1)
-                .disabled(model.isHolding)
-                // Held as it was while the booking is made: not greyed, just
-                // not tappable.
-                .allowsHitTesting(model.canAddPartyGuest)
-                .transition(.sessionsCollapse)
-            }
             // Undo, for a few seconds after a guest is taken off: quiet, under the list.
             if let removed {
                 HStack {
@@ -3162,11 +3182,50 @@ struct BookingPartyList: View {
         }
     }
 
-    /// How far in from a row's trailing edge its cost ends: past the × column
-    /// (and the spot's, on a map), on every row and on "Bring a guest" alike,
-    /// so the costs line up down the list.
-    private var costEndInset: CGFloat {
-        SessionsSpacing.sm + Self.actionColumn + (model.partySeated ? Self.spotColumn + SessionsSpacing.sm : 0)
+    /// "Bring a guest", the list's last row: a quiet plus in the faces'
+    /// column, the words on one line, and what one more place costs under
+    /// them — never the accent: the booking's one strong action is Continue
+    /// in the bar.
+    private var addGuestRow: some View {
+        Button {
+            Task { await model.addPartyGuest() }
+        } label: {
+            HStack(spacing: SessionsSpacing.sm) {
+                Image(systemName: "plus")
+                    .font(SessionsTypography.caption.weight(.semibold))
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .frame(width: Self.avatarSize, height: Self.avatarSize)
+                    .background(
+                        Circle().strokeBorder(brand.surfacePrimaryText.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    )
+                VStack(alignment: .leading, spacing: 0) {
+                    // Counts the party: "Bring a guest", then "Bring
+                    // another guest" ("Add another ticket" for tickets).
+                    Text(L10n.string(model.party.guests.isEmpty
+                        ? "session.party.add"
+                        : detail.saysTicketsForPlaces ? "session.party.addTicket" : "session.party.addAnother"))
+                        .font(SessionsTypography.rowTitle.weight(.regular))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    // What one more place costs, as the pass counts it.
+                    if let cost = onePlaceCost {
+                        PlaceCostText(cost)
+                            .transition(.opacity)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(brand.surfacePrimaryText)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(model.isHolding ? 0.45 : 1)
+        .disabled(model.isHolding)
+        // Held as it was while the booking is made: not greyed, just
+        // not tappable.
+        .allowsHitTesting(model.canAddPartyGuest)
+        .padding(.vertical, 2)
     }
 
     /// A person's face at the head of their row: the viewer's photo on their
@@ -3205,23 +3264,38 @@ struct BookingPartyList: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                HStack(spacing: SessionsSpacing.xs) {
-                    Text(primaryName)
-                        .font(SessionsTypography.rowTitleStrong)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.caption.weight(.semibold))
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: SessionsSpacing.xs) {
+                        Text(primaryName)
+                            .font(SessionsTypography.rowTitleStrong)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(brand.surfacePrimaryText)
+                    primaryCost
                 }
-                .foregroundStyle(brand.surfacePrimaryText)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(L10n.string("session.attendee.title"))
             .accessibilityValue(primaryName)
         } else {
-            Text(primaryName)
-                .font(SessionsTypography.rowTitleStrong)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(primaryName)
+                    .font(SessionsTypography.rowTitleStrong)
+                    .lineLimit(1)
+                primaryCost
+            }
+        }
+    }
+
+    /// What the buyer's own place costs, under their name.
+    @ViewBuilder
+    private var primaryCost: some View {
+        if let cost = rowCost(1) {
+            PlaceCostText(cost)
+                .transition(.opacity)
         }
     }
 
@@ -3243,65 +3317,109 @@ struct BookingPartyList: View {
                     name: model.attendee == .myself ? (detail.viewerName ?? model.viewerNameSeen) : primaryName,
                     url: model.attendee == .myself ? (detail.viewerAvatarURL ?? model.viewerAvatarSeen) : nil
                 )
+                // The name with what the place costs under it, so the row
+                // keeps its width for the name rather than a cost column.
                 primaryTitle
                     .frame(maxWidth: .infinity, alignment: .leading)
-                // What this place costs, in the column the guests' end in.
-                if let cost = rowCost(1) {
-                    PlaceCostText(cost)
-                        .transition(.opacity)
-                }
                 if model.partySeated {
                     spot(0)
                         .frame(width: Self.spotColumn)
                 }
-                // The × column, kept so this row's pill and cost sit over the
-                // guests'.
-                Color.clear.frame(width: Self.actionColumn, height: 1)
+                // The × column, kept once there are guests so this row's
+                // pill sits over theirs.
+                if reservesActionColumn {
+                    Color.clear.frame(width: Self.actionColumn, height: 1)
+                }
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: 52)
             primaryFields
                 .padding(.leading, Self.avatarSize + SessionsSpacing.sm)
-                .padding(.trailing, (model.partySeated ? Self.spotColumn + SessionsSpacing.sm : 0) + Self.actionColumn + SessionsSpacing.sm)
+                .padding(.trailing, (model.partySeated ? Self.spotColumn + SessionsSpacing.sm : 0) + (reservesActionColumn ? Self.actionColumn + SessionsSpacing.sm : 0))
         }
         .padding(.vertical, 2)
     }
 
-    /// A guest's row: their spot, their card, and × to take them off, the
-    /// spot and the × on the card's first line.
+    /// Guests have a × at their rows' end; the buyer's row keeps that column
+    /// empty only then, so the spots line up down the list.
+    private var reservesActionColumn: Bool { !model.party.guests.isEmpty }
+
+    /// A guest's row. On a phone, a header line like the buyer's — their
+    /// face, who they are with what their place costs, the spot and × at the
+    /// end — and their name and email under it, across every point after the
+    /// face: inline, the card was squeezed between the face and the spot and
+    /// × columns. Wider (an iPad's regular width), the card sits on the line,
+    /// the spot and × on its first row.
+    @ViewBuilder
     private func guestRow(_ guest: PartyGuest, index: Int) -> some View {
-        HStack(alignment: .top, spacing: SessionsSpacing.sm) {
-            personAvatar(name: guest.name.nilIfBlank ?? guestTitle(guest, index: index), url: nil)
-                .frame(height: cardFirstLine)
-            guestFields(guest)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            // What the guest's place costs, level with the card's first line,
-            // under the buyer's own.
-            if let cost = rowCost(index + 2) {
-                PlaceCostText(cost)
-                    .frame(height: cardFirstLine)
-                    .transition(.opacity)
-            }
-            if model.partySeated {
-                spot(index + 1)
-                    .frame(width: Self.spotColumn, height: cardFirstLine)
-            }
-            Button {
-                Task {
-                    if let gone = await model.removePartyGuest(guest.id) { removed = gone }
+        if stacksGuestCard {
+            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                HStack(spacing: SessionsSpacing.sm) {
+                    personAvatar(name: guest.name.nilIfBlank ?? guestTitle(guest, index: index), url: nil)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(guestTitle(guest, index: index))
+                            .font(SessionsTypography.rowTitleStrong)
+                            .foregroundStyle(brand.surfacePrimaryText)
+                            .lineLimit(1)
+                        if let cost = rowCost(index + 2) {
+                            PlaceCostText(cost)
+                                .transition(.opacity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    if model.partySeated {
+                        spot(index + 1)
+                            .frame(width: Self.spotColumn)
+                    }
+                    removeButton(guest, index: index, height: 44)
                 }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.sessionsSubduedText)
-                    // A tap target bigger than the glyph.
-                    .frame(width: Self.actionColumn, height: max(cardFirstLine, 44))
-                    .contentShape(Rectangle())
+                .frame(minHeight: 52)
+                guestFields(guest)
+                    .padding(.leading, Self.avatarSize + SessionsSpacing.sm)
             }
-            .buttonStyle(.plain)
-            .disabled(model.isHolding)
-            .accessibilityLabel(L10n.format("session.party.remove %@", guestTitle(guest, index: index)))
+            .padding(.top, 2)
+        } else {
+            HStack(alignment: .top, spacing: SessionsSpacing.sm) {
+                personAvatar(name: guest.name.nilIfBlank ?? guestTitle(guest, index: index), url: nil)
+                    .frame(height: cardFirstLine)
+                VStack(alignment: .leading, spacing: 0) {
+                    guestFields(guest)
+                    // What the guest's place costs, under their card — the
+                    // buyer's sits under their name.
+                    if let cost = rowCost(index + 2) {
+                        PlaceCostText(cost)
+                            .padding(.bottom, SessionsSpacing.sm)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if model.partySeated {
+                    spot(index + 1)
+                        .frame(width: Self.spotColumn, height: cardFirstLine)
+                }
+                removeButton(guest, index: index, height: max(cardFirstLine, 44))
+            }
+            .padding(.top, SessionsSpacing.sm)
         }
-        .padding(.top, SessionsSpacing.sm)
+    }
+
+    /// × to take a guest off: a quiet glyph on a 44pt target.
+    private func removeButton(_ guest: PartyGuest, index: Int, height: CGFloat) -> some View {
+        Button {
+            Task {
+                if let gone = await model.removePartyGuest(guest.id) { removed = gone }
+            }
+        } label: {
+            Image(systemName: "xmark")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.sessionsSubduedText)
+                // A tap target bigger than the glyph.
+                .frame(width: Self.actionColumn, height: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isHolding)
+        .accessibilityLabel(L10n.format("session.party.remove %@", guestTitle(guest, index: index)))
     }
 
     /// The row's seat: a pill that lets it go, or an empty dashed one the same
@@ -3460,6 +3578,9 @@ struct BookingPaymentSummary: View {
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
     @Environment(\.businessVocabulary) private var vocabulary
+    /// How wide the class line's lead stands, so the pass under it takes the
+    /// same column and the two rows' text starts on one edge.
+    @State private var leadWidth: CGFloat = SummaryLeadMetrics.column
 
     /// The pass or membership paying for the places, when one is.
     private var spending: BookingCreditOption? {
@@ -3493,8 +3614,10 @@ struct BookingPaymentSummary: View {
                         ? nil : L10n.string("booking.creditCount \(model.buyingPassCreditsUsed)")
                     let covered = [L10n.string("booking.covered"), credits].compactMap { $0 }.joined(separator: " · ")
                     classLines(amount: { _ in covered }, subdued: true)
-                } else if let option = spending {
-                    classLines(amount: { _ in covered(option) }, subdued: false)
+                } else if spending != nil {
+                    // The pass's strip below says what it covers, once: the
+                    // class line gives its whole width to what is booked.
+                    classLines(amount: nil, subdued: false)
                 } else {
                     // A class at the server's subtotal once it has quoted, as
                     // the web prints it: before tax, so a business whose
@@ -3521,27 +3644,48 @@ struct BookingPaymentSummary: View {
             }
             if model.buyingPass == nil, let option = spending {
                 rule
-                // What pays: the pass on a lighter strip, marked with its card.
-                HStack(spacing: SessionsSpacing.sm) {
-                    PaymentMethodTile(method: .pass(businessName: detail.businessName, iconURL: detail.businessIconURL, membership: option.kind == .membership))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(option.name)
-                            .font(SessionsTypography.rowTitle)
-                            .foregroundStyle(brand.surfacePrimaryText)
-                        if let balance = creditBalance(option, units: model.placesCount) {
-                            Text(balance)
-                                .font(SessionsTypography.caption)
-                                .foregroundStyle(Color.sessionsSubduedText)
+                // What pays: a plain row of the summary, edge to edge like
+                // the class line, marked with its card. Two lines tall
+                // either way, so an unlimited membership (no balance line)
+                // stands as tall as a counted pass.
+                HStack(alignment: .center, spacing: SessionsSpacing.sm) {
+                    // The card as wide as the class line's avatar, in the
+                    // lead's column: the pass's name starts where the class's
+                    // title does.
+                    PaymentMethodTile(method: .pass(businessName: detail.businessName, iconURL: detail.businessIconURL, membership: option.kind == .membership), width: SummaryLeadMetrics.avatar)
+                        .frame(width: leadWidth, alignment: .leading)
+                    // Two lines' height held by a hidden pair, and the
+                    // name centred in it when there's no balance line, level
+                    // with the value at the end.
+                    ZStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: " ").font(SessionsTypography.rowTitle)
+                            Text(verbatim: " ").font(SessionsTypography.caption)
+                        }
+                        .hidden()
+                        .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.name)
+                                .font(SessionsTypography.rowTitle)
+                                .foregroundStyle(brand.surfacePrimaryText)
+                            if let balance = creditSummaryDetail(option, units: model.placesCount) {
+                                Text(balance)
+                                    .font(SessionsTypography.caption)
+                                    .foregroundStyle(Color.sessionsSubduedText)
+                            }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Spacer(minLength: SessionsSpacing.sm)
+                    // The one place the order says what the pass covers: the
+                    // class line above it carries no value.
                     Text(covered(option))
                         .font(SessionsTypography.rowSubtitle)
-                        .foregroundStyle(Color.sessionsSubduedText)
+                        .monospacedDigit()
+                        .foregroundStyle(brand.surfacePrimaryText)
+                        .fixedSize()
                 }
-                .padding(.horizontal, SessionsSpacing.md)
-                .padding(.vertical, SessionsSpacing.sm)
-                .background(Color.primary.opacity(0.03))
+                .padding(SessionsSpacing.md)
                 .accessibilityElement(children: .combine)
             }
             if showsTotal {
@@ -3594,7 +3738,9 @@ struct BookingPaymentSummary: View {
     /// their photo, and when — the short way — and which spot; ticket types
     /// keep their plain lines.
     @ViewBuilder
-    private func classLines(amount: @escaping (Int) -> String, subdued: Bool, quoted: Int? = nil) -> some View {
+    /// `amount` is `nil` when a pass or membership pays: its own line says
+    /// what it covers, so the class line says no value at all.
+    private func classLines(amount: ((Int) -> String)?, subdued: Bool, quoted: Int? = nil) -> some View {
         if model.tickets.sellsTicketTypes {
             // Once quoted, each band's share of the server's subtotal, so the
             // bands add up to the Subtotal under them — which, at a business
@@ -3605,36 +3751,37 @@ struct BookingPaymentSummary: View {
                 tax > 0 && listed.reduce(0, +) == subtotal + tax ? apportionCents(listed, to: subtotal) : nil
             } ?? listed
             ForEach(Array(lines.enumerated()), id: \.element.label) { index, line in
-                SessionsSummaryRow(line.label, value: amount(amounts[index]))
+                if let amount {
+                    SessionsSummaryRow(line.label, value: amount(amounts[index]))
+                } else {
+                    Text(line.label)
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(Color.sessionsSubduedText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         } else if let line = lines.first {
-            // When — the short way — and which spot, then who runs it with
-            // their photo: the web's summary line, a line each.
-            let when = [
-                detail.relativeWhen(),
-                seatsLabel(model.heldSeatLabels, spots: !detail.saysTicketsForPlaces),
-            ].compactMap { $0 }.joined(separator: " · ")
+            // The class and its count, then when — the short way — and
+            // nothing else: the spots and the party are the sheet's, above.
             HStack(alignment: .top, spacing: SessionsSpacing.sm) {
                 summaryLead
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line.label)
                         .font(SessionsTypography.rowTitle)
                         .foregroundStyle(brand.surfacePrimaryText)
-                    Text(when)
+                    Text(detail.relativeWhen())
                         .font(SessionsTypography.caption)
                         .foregroundStyle(Color.sessionsSubduedText)
-                    // The lead already shows their faces: the line names them.
-                    if !detail.staff.isEmpty {
-                        Text(detail.staff.map(\.name).joined(separator: " · "))
-                            .font(SessionsTypography.caption)
-                            .foregroundStyle(Color.sessionsSubduedText)
-                            .padding(.top, 2)
-                    }
                 }
-                Spacer(minLength: SessionsSpacing.sm)
-                Text(amount(quoted ?? line.amount))
-                    .font(SessionsTypography.rowSubtitle)
-                    .foregroundStyle(subdued ? Color.sessionsSubduedText : brand.surfacePrimaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let amount {
+                    Text(amount(quoted ?? line.amount))
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(subdued ? Color.sessionsSubduedText : brand.surfacePrimaryText)
+                        // The amount never truncates; the line's text wraps instead.
+                        .fixedSize()
+                        .padding(.leading, SessionsSpacing.sm)
+                }
             }
             .accessibilityElement(children: .combine)
         }
@@ -3663,7 +3810,8 @@ struct BookingPaymentSummary: View {
                 ground: brand.surfacePrimaryBackground,
                 size: .compact
             )
-            .frame(minWidth: 40, minHeight: 40, alignment: .leading)
+            .frame(minWidth: SummaryLeadMetrics.column, minHeight: SummaryLeadMetrics.column, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leadWidth = $0 }
         }
     }
 
@@ -3722,6 +3870,13 @@ struct BookingPaymentSummary: View {
 
 /// A production's line picture: its poster, as the web's summary leads a
 /// show's line with it.
+/// The order summary's lead column: the class line's avatar (a compact
+/// `BookingPeopleLead`'s one face) and the column it stands in.
+enum SummaryLeadMetrics {
+    static let avatar: CGFloat = 36
+    static let column: CGFloat = 40
+}
+
 private struct SummaryThumbnail: View {
     let url: URL?
 
@@ -3737,7 +3892,7 @@ private struct SummaryThumbnail: View {
                     }
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: SummaryLeadMetrics.column, height: SummaryLeadMetrics.column)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .accessibilityHidden(true)
     }

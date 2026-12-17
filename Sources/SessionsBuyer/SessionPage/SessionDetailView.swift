@@ -347,6 +347,13 @@ public struct SessionDetailView: View {
                 .brandTheme(brand)
                 .tint(brand.accentTextColor)
         }
+        // Book is on offer: read what its sheet opens on now — the room's
+        // seats and the way to pay — so it opens at its size, on the pass
+        // this page names, rather than growing and flipping as it loads.
+        .task(id: bookablePrefetchId) {
+            guard let bookablePrefetchId else { return }
+            await SessionBookingModel.prefetch(host: host, sessionId: bookablePrefetchId)
+        }
         .task(id: activeBookingId) {
             guard let activeBookingId else {
                 management = nil
@@ -365,6 +372,14 @@ public struct SessionDetailView: View {
             }
         }
         .bookingManagementSheets(management)
+    }
+
+    /// The session, once it has loaded with Book on offer to a signed-in
+    /// viewer; nil otherwise.
+    private var bookablePrefetchId: ID? {
+        guard session.isSignedIn, let model, case .loaded(let payload) = model.status,
+              case .register = model.primaryAction(isSignedIn: true) else { return nil }
+        return payload.summary.id
     }
 
     /// The loaded session as Siri, Spotlight and Shortcuts see it, for an

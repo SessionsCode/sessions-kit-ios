@@ -710,6 +710,9 @@ public final class SessionBookingModel {
     /// error and its button in place, until the try lands, so a screen
     /// reader's focus isn't dropped by a swap to the skeleton.
     public private(set) var isRetryingSeats = false
+    /// The seats on screen are the session page's kept read, drawn while
+    /// this sheet's own are on the way: the map's size, not seats to pick.
+    public private(set) var layoutFromKeptAnswer = false
     /// Bare ids of the seats this buyer holds, in the order they were held:
     /// one seat, or a wheelchair space and the companion seat sold with it.
     public private(set) var heldSeatIds: [String] = [] {
@@ -824,6 +827,9 @@ public final class SessionBookingModel {
     /// lists credits soonest-to-lapse first, so the first is the one to spend
     /// (the web's default too); done once, so a buyer who picks the card keeps it.
     private var preselectedCredit = false
+    /// The kept answer's first credit, put on the first frame in the fresh
+    /// read's place; the fresh read picks again while it is still the pick.
+    @ObservationIgnored private var keptCreditId: ID?
     public var tipPercent = 0 {
         didSet { schedulePreview() }
     }
@@ -980,14 +986,7 @@ public final class SessionBookingModel {
         self.sessionId = sessionId
         self.picksPairs = picksPairs
         self.connectWaitingRoom = connectWaitingRoom
-        let key = "sessions.spotHolder.\(SpotIds.bare(sessionId.rawValue))"
-        let holderKey: String
-        if let stored = defaults.string(forKey: key) {
-            holderKey = stored
-        } else {
-            holderKey = "checkout:\(UUID().uuidString.lowercased())"
-            defaults.set(holderKey, forKey: key)
-        }
+        let holderKey = Self.holderKey(for: sessionId, defaults: defaults)
         self.holderKey = holderKey
         pendingTickets = TicketHandOff.shared.take(for: sessionId)
         let client = host.client, session = EntityRef(id: sessionId)
@@ -1035,7 +1034,79 @@ public final class SessionBookingModel {
             stage = detail.stage
             markings = detail.markings
             status = .loaded(detail)
+            // The room as the session page last read it: drawn, still, in
+            // the skeleton's place, so the sheet opens at the size the map
+            // will be rather than growing round it when the seats land.
+            if !detail.opensSectionFirst, let kept = Self.keptSeats(host: host, sessionId: sessionId, detail: detail) {
+                layout = SeatLayout.resolving(kept, held: [], maxSeats: 1)
+                layoutRadius = SeatLayout(seats: kept).seatRadius
+                layoutFromKeptAnswer = true
+            }
+            // The way to pay the session page already named ("Use your 10
+            // Class Package"), so the total never opens on the card price and
+            // flips to credits when the fresh read lands. The fresh read
+            // picks again unless the buyer has.
+            if let first = BookingCreditOption.offered(detail.creditOptions, units: 1, startsAt: detail.startAt).first {
+                creditId = first.id
+                keptCreditId = first.id
+            }
         }
+    }
+
+    /// The key this device holds a session's places under, made the first
+    /// time and kept, so a sheet opened again finds its holds.
+    static func holderKey(for sessionId: ID, defaults: UserDefaults = .standard) -> String {
+        let key = "sessions.spotHolder.\(SpotIds.bare(sessionId.rawValue))"
+        if let stored = defaults.string(forKey: key) { return stored }
+        let made = "checkout:\(UUID().uuidString.lowercased())"
+        defaults.set(made, forKey: key)
+        return made
+    }
+
+    /// Reads what the booking sheet opens on — the session as this device
+    /// books it, and its room's seats — while the session page is up, so the
+    /// sheet's first frame has the map's size and the way to pay rather
+    /// than a skeleton that grows and a total that flips. Both answers are
+    /// kept by the client; nothing is held. Only a room of a few sections:
+    /// an arena opens section by section anyway.
+    public static func prefetch(host: VerticalsHost, sessionId: ID, defaults: UserDefaults = .standard) async {
+        let client = host.client
+        let query = SessionBookingQuery(variables: .init(id: sessionId, spotHolderKey: holderKey(for: sessionId, defaults: defaults), forGuest: false))
+        guard let data = try? await client.run(query), let session = data.session,
+              let detail = BookableSession(data: session, me: data.me, botChallengeSiteKey: nil),
+              !detail.opensSectionFirst else { return }
+        let sections = detail.sections.filter(\.assigned)
+        guard !sections.isEmpty, sections.count <= bookedSectionReads else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for section in sections {
+                group.addTask { _ = try? await client.run(BookedSectionSpotsQuery(sessionId: sessionId, section: section.id)) }
+            }
+        }
+    }
+
+    /// The seats of every section as last kept with no holder key (the
+    /// session page's ``prefetch(host:sessionId:)``, or a booked room); nil
+    /// unless every section was.
+    private static func keptSeats(host: VerticalsHost, sessionId: ID, detail: BookableSession) -> [Seat]? {
+        let sections = detail.sections.filter(\.assigned)
+        guard !sections.isEmpty else { return nil }
+        var seats: [Seat] = []
+        for section in sections {
+            guard let spotMap = host.client.cached(BookedSectionSpotsQuery(sessionId: sessionId, section: section.id))?.session?.spotMap else { return nil }
+            seats += SeatLayout(
+                spots: spotMap.map.spots,
+                unavailable: spotMap.unavailable,
+                viewerHeld: [],
+                viewerOwned: spotMap.viewerSpotIds,
+                selected: [],
+                pairedCompanions: spotMap.pairedCompanionSpots,
+                maxSeats: 1,
+                sectionName: sections.count > 1 ? section.name : nil,
+                sectionId: section.id,
+                blocks: detail.spotBlocks
+            ).seats
+        }
+        return seats.isEmpty ? nil : seats
     }
 
     /// The session as last loaded for this viewer and holder key, booking
@@ -1274,7 +1345,10 @@ public final class SessionBookingModel {
             syncPartySpots()
             if !preselectedCredit {
                 preselectedCredit = true
-                if creditId == nil { creditId = creditOptions.first?.id }
+                // The kept answer's pick gives way to the fresh one's, unless
+                // the buyer has picked since.
+                if creditId == nil || (keptCreditId != nil && creditId == keptCreditId) { creditId = creditOptions.first?.id }
+                keptCreditId = nil
                 // No pass or membership leads: a gift card held here is next,
                 // as the server orders them (the web's first option).
                 if creditId == nil, buyPassId == nil, giftCardId == nil { giftCardId = offeredGiftCard?.id }
@@ -1428,10 +1502,12 @@ public final class SessionBookingModel {
             heldSeatIds = heldSeatIds.filter { !companions.contains($0) } + heldSeatIds.filter(companions.contains)
             layout = SeatLayout.resolving(seats, held: heldSeatIds, maxSeats: maxSeats)
             layoutRadius = SeatLayout(seats: seats).seatRadius
+            layoutFromKeptAnswer = false
             seatsLoad = .loaded
         } catch {
-            // Cancelled too: nothing else would fetch these seats again.
-            seatsLoad = layout.isEmpty ? .failed : .loaded
+            // Cancelled too: nothing else would fetch these seats again. The
+            // kept read's seats were never this sheet's to pick from.
+            seatsLoad = layout.isEmpty || layoutFromKeptAnswer ? .failed : .loaded
         }
     }
 

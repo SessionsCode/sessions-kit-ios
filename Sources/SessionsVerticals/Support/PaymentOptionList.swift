@@ -177,6 +177,12 @@ struct PaymentRadio: View {
 /// small card (``ProductMiniCard``) — the web's `PaymentMethodArt`.
 struct PaymentMethodTile: View {
     let method: PaymentMethodKind
+    /// The card's width; its height keeps a wallet card's 44 × 28. The order
+    /// summary sets it to its class line's avatar, so the two rows' text
+    /// starts on one edge.
+    var width: CGFloat = 44
+
+    private var height: CGFloat { (width * 28 / 44).rounded() }
 
     @Environment(\.brandTheme) private var brand
 
@@ -186,7 +192,7 @@ struct PaymentMethodTile: View {
             case .card(let cardBrand):
                 // The brand's own art, as the web's `PaymentCardTile`; the
                 // face turns over when the brand changes.
-                SessionsCardBrandTile(brand: cardBrand, width: 44, height: 28)
+                SessionsCardBrandTile(brand: cardBrand, width: width, height: height)
                     .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
                     .animation(.easeInOut(duration: 0.2), value: cardBrand)
             case .pass(let name, let iconURL, let membership, let artURL, let remaining):
@@ -198,7 +204,7 @@ struct PaymentMethodTile: View {
                     artURL: artURL,
                     remaining: remaining
                 )
-                .frame(width: 44, height: 28)
+                .frame(width: width, height: height)
             case .giftCard(let name, let iconURL):
                 ProductMiniCard(
                     kind: .giftCard,
@@ -206,7 +212,7 @@ struct PaymentMethodTile: View {
                     artURL: nil,
                     remaining: nil
                 )
-                .frame(width: 44, height: 28)
+                .frame(width: width, height: height)
             }
         }
         .accessibilityHidden(true)

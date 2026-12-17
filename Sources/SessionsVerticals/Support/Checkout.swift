@@ -369,6 +369,25 @@ func creditBalance(_ option: BookingCreditOption, units: Int = 1) -> String? {
         : L10n.string("booking.credits \(remaining)")
 }
 
+/// The order summary's line under a counted pass or membership, in the
+/// web's words (`usesCreditDetail`): what the booking spends and what is
+/// left once it has — "Uses 2 credits · 8 left after", or "Uses your last
+/// credit". A membership counts guest passes. `nil` when nothing is counted.
+func creditSummaryDetail(_ option: BookingCreditOption, units: Int = 1) -> String? {
+    guard let remaining = option.creditsRemaining, remaining > 0 else { return nil }
+    let used = option.credits(for: units)
+    guard used > 0 else { return nil }
+    let guestPasses = option.kind == .membership
+    if remaining <= used {
+        return guestPasses
+            ? L10n.string("booking.summary.usesLastGuestPasses \(used)")
+            : L10n.string("booking.summary.usesLastCredits \(used)")
+    }
+    return guestPasses
+        ? L10n.string("booking.summary.usesGuestPasses \(used) \(remaining - used)")
+        : L10n.string("booking.summary.usesCredits \(used) \(remaining - used)")
+}
+
 func creditLabel(_ option: BookingCreditOption, units: Int = 1) -> String {
     guard let remaining = option.creditsRemaining else { return option.name }
     let spent = option.credits(for: units)

@@ -11,7 +11,8 @@ import UIKit.UIGestureRecognizerSubclass
 /// upward. The web's `CheckoutBarSummary` over `BookingTotalsDrawer`.
 ///
 /// The tray is the bar's own surface, with no rule between them and a grabber
-/// at its top. Nothing dims: the content above stays as it is, and a tap
+/// at its top — on the bar too while the tray is put away, so it reads as
+/// something to pull up. Nothing dims: the content above stays as it is, and a tap
 /// anywhere on it or on the summary again puts the tray away. It moves as a
 /// sheet does: a finger on the bar or the tray carries it up and down 1:1,
 /// and on letting go it springs open or away by where it was headed (past
@@ -91,6 +92,11 @@ public extension View {
     ///     sweeps end to end along the top edge — the tray's while it is up,
     ///     riding it as it moves, else the bar's. Keep it false while
     ///     Stripe's own sheet stands over the checkout.
+    ///   - tucksUnderKeyboard: While the keyboard is up and the tray put
+    ///     away, the bar sinks under the keyboard, as the web's fixed bar
+    ///     does, rather than riding up over a form being typed in. Off by
+    ///     default, so a checkout's Pay stays in reach while typing; on for a
+    ///     sheet whose fields are a party's names, not what Pay needs.
     ///   - trayLabel: Names the risen itemization for VoiceOver.
     ///   - tray: The itemization.
     ///   - bar: The bar, inset at the bottom edge in place of a
@@ -100,6 +106,7 @@ public extension View {
         isBarShown: Bool = true,
         isEnabled: Bool = true,
         isBusy: Bool = false,
+        tucksUnderKeyboard: Bool = false,
         trayLabel: String? = nil,
         @ViewBuilder tray: @escaping () -> Tray,
         @ViewBuilder bar: @escaping () -> Bar
@@ -109,6 +116,7 @@ public extension View {
             isBarShown: isBarShown,
             isEnabled: isEnabled,
             isBusy: isBusy,
+            tucksUnderKeyboard: tucksUnderKeyboard,
             trayLabel: trayLabel,
             tray: tray,
             bar: bar
@@ -123,7 +131,7 @@ public extension View {
 /// A held place's countdown leads the quiet line (`detailAccessory`), so a
 /// hold never adds a row. A tap raises the order summary; put it in a
 /// ``SessionsActionBar``'s summary under
-/// ``sessionsSummaryTray(isPresented:isBarShown:isEnabled:isBusy:trayLabel:tray:bar:)``.
+/// ``sessionsSummaryTray(isPresented:isBarShown:isEnabled:isBusy:tucksUnderKeyboard:trayLabel:tray:bar:)``.
 /// The session checkout and the product checkout both use it.
 public struct SessionsSummaryToggle<Accessory: View>: View {
     private let label: String
@@ -307,6 +315,7 @@ private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifi
     let isBarShown: Bool
     let isEnabled: Bool
     let isBusy: Bool
+    let tucksUnderKeyboard: Bool
     let trayLabel: String?
     let tray: () -> Tray
     let bar: () -> Bar
@@ -340,6 +349,9 @@ private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifi
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isBarShown {
                     bar()
+                        .overlay(alignment: .top) {
+                            SummaryTrayRestingGrabber(shown: isEnabled && !open && drag == nil)
+                        }
                         .summaryTrayDrag(isPresented: $isPresented, drag: $drag, trayHeight: trayHeight, isEnabled: isEnabled)
                         .background(alignment: .top) {
                             SummaryTrayRoom(
@@ -355,6 +367,7 @@ private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifi
                                 tray: tray
                             )
                         }
+                        .summaryBarTucksUnderKeyboard(tucksUnderKeyboard && !open && drag == nil)
                 }
             }
             .animation(SummaryTrayMotion.animation(open: open, reduceMotion: reduceMotion), value: open)
@@ -366,6 +379,58 @@ private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifi
             }
             .sensoryFeedback(.impact(weight: .light), trigger: open) { _, now in now }
     }
+}
+
+private extension View {
+    /// While the keyboard is up, the bar stays where it stands and goes
+    /// under the keyboard, as the web's fixed bar does, rather than riding up
+    /// over the form being typed in: a tall bar on the keyboard read as the
+    /// tray rising. Only with the tray put away, and only where the caller
+    /// asks (`tucksUnderKeyboard`).
+    func summaryBarTucksUnderKeyboard(_ enabled: Bool) -> some View {
+        modifier(SummaryBarKeyboardTuck(enabled: enabled))
+    }
+}
+
+/// The bar sinking under the keyboard as it rises, and back as it goes.
+/// Its inset stays, so the form above scrolls as it did.
+private struct SummaryBarKeyboardTuck: ViewModifier {
+    let enabled: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var keyboardUp = false
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let tucked = enabled && keyboardUp
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .offset(y: tucked && !reduceMotion ? height : 0)
+            .opacity(tucked ? 0 : 1)
+            .allowsHitTesting(!tucked)
+            .accessibilityHidden(tucked)
+            #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+                let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+                // A hardware keyboard's shortcut bar is no keyboard to tuck under.
+                settle(up: frame.height > 120, note)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+                settle(up: false, note)
+            }
+            #endif
+    }
+
+    #if os(iOS)
+    /// Moves with the keyboard, over its own duration.
+    private func settle(up: Bool, _ note: Notification) {
+        guard up != keyboardUp else { return }
+        let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: duration)) {
+            keyboardUp = up
+        }
+    }
+    #endif
 }
 
 /// The tray's motion, shared by a tap and a finger letting go.
@@ -868,6 +933,9 @@ private struct SessionsSummaryTrayBar<Tray: View, Action: View>: View {
                     .transition(.opacity)
             }
         }
+        .overlay(alignment: .top) {
+            SummaryTrayRestingGrabber(shown: isEnabled && !open && drag == nil)
+        }
         .summaryTrayDrag(isPresented: $isPresented, drag: $drag, trayHeight: trayHeight, isEnabled: isEnabled)
         // Behind the bar, so it rises out of it rather than over it; only
         // what stands above the bar's top edge is drawn.
@@ -948,6 +1016,25 @@ private struct SessionsSummaryTrayBar<Tray: View, Action: View>: View {
     private func close() {
         refocusesSummary = true
         isPresented = false
+    }
+}
+
+/// The grabber on the bar while its tray is put away, in the place the risen
+/// tray's own stands: says the bar can be pulled up before anyone tries.
+/// Gone while the tray is up or under a finger, where the tray's takes over,
+/// and on a bar with nothing to raise.
+struct SummaryTrayRestingGrabber: View {
+    let shown: Bool
+
+    var body: some View {
+        Capsule()
+            .fill(Color.sessionsSubduedText.opacity(0.35))
+            .frame(width: 36, height: 5)
+            .padding(.top, 6)
+            .opacity(shown ? 1 : 0)
+            .animation(.easeOut(duration: 0.15), value: shown)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

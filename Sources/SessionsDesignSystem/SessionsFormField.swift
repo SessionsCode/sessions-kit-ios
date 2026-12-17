@@ -101,8 +101,17 @@ public struct SessionsFieldGroup: View {
                     .strokeBorder(Color.sessionsCriticalText, lineWidth: 1.5)
                     .allowsHitTesting(false)
                     .transition(.opacity)
+            } else if focused != nil {
+                // Typing: the whole block takes the accent's ring, as the
+                // web's field does, and the focused row's label says which.
+                // At rest every edge is the card's one hairline.
+                RoundedRectangle(cornerRadius: brand.radii.field, style: .continuous)
+                    .strokeBorder(brand.accentColor, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
+        .sessionsAnimation(SessionsMotion.swap, value: focused)
     }
 
     @ViewBuilder
@@ -110,7 +119,7 @@ public struct SessionsFieldGroup: View {
         HStack(alignment: .firstTextBaseline, spacing: SessionsSpacing.md) {
             Text(field.label)
                 .font(SessionsTypography.rowSubtitle)
-                .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                .foregroundStyle(focused == field.id ? brand.accentTextColor : brand.surfacePrimaryTextSubdued)
                 .lineLimit(1)
                 .fixedSize()
                 .background(
