@@ -401,7 +401,8 @@ public struct CheckoutCodeForm: View {
 /// on, no autocorrect. Focus lands in it as the sheet opens. A refusal turns
 /// its border critical, shakes it once (not under Reduce Motion) and selects
 /// what was typed, so typing replaces it. A gift card's has Paste inside its
-/// trailing edge, as the code is usually copied from the email.
+/// trailing edge, as the code is usually copied from the email, and Scan
+/// under it for the QR code on the card (``GiftCardScanSheet``).
 struct CheckoutCodeField: View {
     let kind: CheckoutCodeKind
     @Binding var text: String
@@ -413,6 +414,13 @@ struct CheckoutCodeField: View {
     @FocusState private var focused: Bool
     @State private var selection: TextSelection?
     @State private var shake: CGFloat = 0
+    /// The Scan pill's sheet is up.
+    @State private var scanning = false
+    /// A code the scanner read, applied once its sheet has gone.
+    @State private var scanned: String?
+    /// "Type the code instead" closed the scanner: the field takes focus
+    /// once its sheet has gone.
+    @State private var typeInstead = false
 
     private var borderColor: Color {
         if isError { return Color.sessionsCriticalText }
@@ -421,7 +429,7 @@ struct CheckoutCodeField: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: SessionsSpacing.sm) {
+        HStack(alignment: .center, spacing: kind == .giftCard ? SessionsSpacing.xs : SessionsSpacing.sm) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.fieldLabel)
                     .font(SessionsTypography.caption.weight(.medium))
@@ -430,7 +438,9 @@ struct CheckoutCodeField: View {
                 // The label above names the field, so no placeholder repeats it.
                 TextField(kind.fieldLabel, text: $text, selection: $selection, prompt: Text(verbatim: ""))
                     .font(kind == .discount ? SessionsTypography.codeEntry : SessionsTypography.codeEntryCompact)
-                    .kerning(1.4)
+                    // A gift card's code runs to 19 characters beside
+                    // Paste and Scan: set closer, it fits on a phone.
+                    .kerning(kind == .discount ? 1.4 : 0)
                     .foregroundStyle(brand.surfacePrimaryText)
                     .tint(brand.accentTextColor)
                     .focused($focused)
@@ -444,17 +454,52 @@ struct CheckoutCodeField: View {
                     .onSubmit(onSubmit)
             }
             if kind == .giftCard {
-                PasteButton(payloadType: String.self) { strings in
-                    guard let pasted = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-                    Task { @MainActor in text = pasted }
+                // Icon-only and side by side, so a whole 19-character code
+                // still fits beside them.
+                HStack(spacing: SessionsSpacing.xs) {
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let pasted = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+                        // A copied gift card link pastes as its code, as a
+                        // scan of it would.
+                        let code = GiftCardScan.code(from: pasted)?.code ?? pasted
+                        Task { @MainActor in text = code }
+                    }
+                    // The system draws Paste (a 41×34pt capsule, whatever
+                    // size is asked for); Scan is drawn to match it.
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.capsule)
+                    .tint(brand.accentColor)
+                    #if canImport(UIKit)
+                    // The card's QR code, or its email's: an app that can't
+                    // ask for the camera (no usage description, as a
+                    // business's own app through Sessions Kit may be) has
+                    // no Scan, since asking would crash it.
+                    if QRCameraAccess.isDeclared {
+                        Button {
+                            scanning = true
+                        } label: {
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(SessionsTypography.rowTitle.weight(.medium))
+                                .foregroundStyle(brand.accentTextColor)
+                                .frame(width: 41, height: 34)
+                                .background(brand.accentColor.opacity(0.15), in: Capsule())
+                                // The capsule stays small; its target reaches 44pt.
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        // Its target runs into the field's edge, not the code's room.
+                        .padding(.vertical, -5)
+                        .padding(.trailing, -3)
+                        .accessibilityLabel(L10n.string("codes.scan", table: .codes))
+                    }
+                    #endif
                 }
-                .labelStyle(.titleAndIcon)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .tint(brand.accentColor)
             }
         }
-        .padding(.horizontal, SessionsSpacing.lg)
+        .padding(.leading, SessionsSpacing.lg)
+        // Paste and Scan sit nearer the edge than text would.
+        .padding(.trailing, kind == .giftCard ? SessionsSpacing.sm : SessionsSpacing.lg)
         .padding(.vertical, SessionsSpacing.md)
         .background(brand.surfacePrimaryBackground, in: RoundedRectangle(cornerRadius: brand.radii.md, style: .continuous))
         .overlay(
@@ -498,6 +543,33 @@ struct CheckoutCodeField: View {
                 }
             }
         }
+        #if canImport(UIKit)
+        // A scanned code fills the field and applies, as the checkmark
+        // would — once the scanner is down, so a sheet that closes on
+        // success isn't closing under it.
+        .sheet(isPresented: $scanning, onDismiss: {
+            if typeInstead {
+                typeInstead = false
+                // Focus may still read true from before the sheet took
+                // the keyboard: drop it and take it back, so it lands.
+                focused = false
+                Task { @MainActor in
+                    await Task.yield()
+                    focused = true
+                }
+            }
+            guard let code = scanned else { return }
+            scanned = nil
+            text = code
+            Task { @MainActor in
+                // A turn for the binding's owner to see the new code.
+                await Task.yield()
+                onSubmit()
+            }
+        }) {
+            GiftCardScanSheet(onCode: { scanned = $0 }, onTypeInstead: { typeInstead = true })
+        }
+        #endif
         .onChange(of: text) { _, typed in
             // Codes are matched without case: show them as the card and
             // the poster print them, whatever the keyboard sent.

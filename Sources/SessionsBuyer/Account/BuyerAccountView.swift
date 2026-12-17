@@ -40,7 +40,11 @@ public struct BuyerAccountView: View {
     @State private var presentedRoute: AccountRoute?
     @State private var model: AccountModel?
     @State private var path = NavigationPath()
-    @State private var redeemingGiftCard = false
+    /// Redeem gift card, with the code it opens with: a gift card link's,
+    /// else none.
+    @State private var redeeming: RedeemGiftCardRequest?
+    /// The gift card link's sheet has been opened, so it opens once.
+    @State private var openedRedeemLink = false
     @State private var showingDeveloperSettings = false
     /// Bumped by pull to refresh so the balances due reload with the rest.
     @State private var refreshID = 0
@@ -56,10 +60,20 @@ public struct BuyerAccountView: View {
     /// `<sessions-account>` does; the white label keeps them on its Schedule
     /// tab's My sessions instead.
     private let showsUpcoming: Bool
+    /// A gift card link's code (`/@handle/redeem/gift-card/<CODE>`, its QR
+    /// code's): Redeem gift card opens over the account once it has
+    /// loaded, the code filled in for the person to confirm. Sessions Kit's
+    /// link sheet passes it, as Go's business account does.
+    private let redeemGiftCardCode: String?
     @State private var upcoming: AccountScheduleModel?
 
-    public init(showsUpcoming: Bool = false, developerSettings: (() -> AnyView)? = nil) {
+    public init(
+        showsUpcoming: Bool = false,
+        redeemGiftCardCode: String? = nil,
+        developerSettings: (() -> AnyView)? = nil
+    ) {
         self.showsUpcoming = showsUpcoming
+        self.redeemGiftCardCode = redeemGiftCardCode
         self.developerSettings = developerSettings
     }
 
@@ -145,6 +159,13 @@ public struct BuyerAccountView: View {
                 guard let id = router.pendingHoldingID, case .loaded = model?.status else { return }
                 router.pendingHoldingID = nil
                 openHolding(id)
+            }
+            // A gift card link: Redeem gift card, its code filled in, once
+            // the account (and the business it redeems at) has loaded.
+            .onChange(of: redeemLinkReady, initial: true) { _, ready in
+                guard ready, !openedRedeemLink, let code = redeemGiftCardCode else { return }
+                openedRedeemLink = true
+                redeeming = RedeemGiftCardRequest(code: code)
             }
             // An account link the app was opened with: the screen it names,
             // over the account. Each is the person's own, so signed out the
@@ -289,6 +310,11 @@ public struct BuyerAccountView: View {
 
     /// Changes when a pass is waiting to open or the account finishes
     /// loading, so whichever comes second opens it.
+    private var redeemLinkReady: Bool {
+        guard redeemGiftCardCode != nil, chrome.chrome != nil, case .loaded = model?.status else { return false }
+        return true
+    }
+
     private var pendingHoldingKey: String {
         let loaded = if case .loaded = model?.status { true } else { false }
         return "\(router.pendingHoldingID?.rawValue ?? "")-\(loaded)"
@@ -439,7 +465,7 @@ public struct BuyerAccountView: View {
             // A business that sells no gift cards has none to redeem.
             if chrome.chrome?.hasGiftCards == true {
                 Button {
-                    redeemingGiftCard = true
+                    redeeming = RedeemGiftCardRequest()
                 } label: {
                     AccountLinkRow(title: L10n.string("giftcard.redeem.title"), systemImage: "giftcard")
                 }
@@ -457,10 +483,10 @@ public struct BuyerAccountView: View {
             .buttonStyle(.plain)
         }
         .sessionsCardSurface(padding: 0)
-        .sheet(isPresented: $redeemingGiftCard) {
+        .sheet(item: $redeeming) { request in
             if let business = chrome.chrome {
                 RedeemGiftCardSheet(
-                    model: RedeemGiftCardModel(client: session.client, businessId: business.id),
+                    model: RedeemGiftCardModel(client: session.client, businessId: business.id, code: request.code),
                     issuer: ProductCardIssuer(name: business.name, iconURL: business.iconURL),
                     onRedeemed: { await model?.load() }
                 )

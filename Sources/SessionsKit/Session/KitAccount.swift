@@ -256,7 +256,7 @@ final class KitAccount {
         if case .session(let id) = link { TicketHandOff.shared.offer(from: url, for: id) }
         let resolved = resolvedTheme(theme)
         // An account page is the person's own: signed out, the sign-in comes first.
-        if case .account = link, user == nil {
+        if link.isPersonal, user == nil {
             requestSignIn(.mySessions, then: { [weak self] in self?.present(link, theme: resolved) }, theme: resolved)
         } else {
             present(link, theme: resolved)

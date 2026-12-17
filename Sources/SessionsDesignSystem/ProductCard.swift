@@ -959,21 +959,26 @@ public struct GiftCardCodeSlot: View {
 
     /// The typed code's letters and digits in groups of four, the last one
     /// padded with dots, then whole groups of dots up to `minimumGroups`.
+    /// A code longer than those groups (Sessions mints 26 characters) is
+    /// complete as it is: its short last group gets no dots, as on the web.
     public nonisolated static func groups(_ code: String, minimumGroups: Int = 4) -> [(typed: String, rest: String)] {
         let characters = Array(code.uppercased().filter { $0.isLetter || $0.isNumber })
+        let pads = characters.count <= minimumGroups * 4
         var groups: [(typed: String, rest: String)] = stride(from: 0, to: characters.count, by: 4).map { start in
             let typed = String(characters[start..<min(start + 4, characters.count)])
-            return (typed, String(repeating: "·", count: 4 - typed.count))
+            return (typed, pads ? String(repeating: "·", count: 4 - typed.count) : "")
         }
         while groups.count < minimumGroups { groups.append(("", "····")) }
         return groups
     }
 
     public var body: some View {
-        HStack(spacing: SessionsSpacing.sm) {
-            ForEach(Array(Self.groups(code).enumerated()), id: \.offset) { _, group in
-                Text("\(Text(verbatim: group.typed).foregroundStyle(ink))\(Text(verbatim: group.rest).foregroundStyle(ink.opacity(0.4)))")
-            }
+        // One Text, so a code too long for the card shrinks as a whole: as
+        // separate Texts each group scaled on its own, and a 26-character
+        // code's short last group (`X5`) stayed larger than the rest.
+        Self.groups(code).enumerated().reduce(Text(verbatim: "")) { line, item in
+            let (index, group) = item
+            return Text("\(line)\(Text(verbatim: index == 0 ? "" : " "))\(Text(verbatim: group.typed).foregroundStyle(ink))\(Text(verbatim: group.rest).foregroundStyle(ink.opacity(0.4)))")
         }
         .tracking(1.6)
         .lineLimit(1)

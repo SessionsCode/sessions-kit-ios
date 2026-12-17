@@ -500,8 +500,16 @@ enum PurchaseDates {
     }
 }
 
-/// A purchase's detail: what's left on it, its gift-card code, who it was
-/// bought for, and for a membership, its card, cancel and resume.
+/// A gift card's QR sheet, by the link it shows.
+private struct GiftCardQRRoute: Identifiable {
+    let code: String
+    let url: URL
+    var id: URL { url }
+}
+
+/// A purchase's detail: what's left on it, its gift-card code (and, while
+/// it's live and unadded, its QR code), who it was bought for, and for a
+/// membership, its card, cancel and resume.
 public struct PurchaseDetailView: View {
     let initial: OwnedProduct
     let showsBusiness: Bool
@@ -519,6 +527,8 @@ public struct PurchaseDetailView: View {
     @State private var gift: PurchaseGiftModel?
     /// The pages of bookings it has paid for read so far (``PurchaseBookingsSection``).
     @State private var bookings = PurchaseBookingsPage()
+    /// A gift card's "Show QR code" sheet.
+    @State private var showingQR: GiftCardQRRoute?
 
     public init(purchase: OwnedProduct, showsBusiness: Bool = false, onChange: @escaping () async -> Void = {}) {
         self.initial = purchase
@@ -691,7 +701,22 @@ public struct PurchaseDetailView: View {
                     .tint(brand.accentTextColor)
                     #endif
                 }
+                // A live card nobody has added yet hands on as a QR code
+                // another phone scans.
+                if let url = purchase.giftCardRedeemURL(origin: host.webOrigin) {
+                    Button {
+                        showingQR = GiftCardQRRoute(code: code, url: url)
+                    } label: {
+                        Label(L10n.string("codes.qr.show", table: .codes), systemImage: "qrcode")
+                    }
+                    .buttonStyle(.sessions(.secondary))
+                    .padding(.top, SessionsSpacing.xs)
+                    .transition(.sessionsCollapse)
+                }
             }
+        }
+        .sheet(item: $showingQR) { route in
+            GiftCardQRSheet(code: route.code, url: route.url, issuer: purchase.cardIssuer(fallback: appIssuer))
         }
     }
 

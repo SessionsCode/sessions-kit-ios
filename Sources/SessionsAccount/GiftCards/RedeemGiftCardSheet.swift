@@ -60,9 +60,13 @@ public final class RedeemGiftCardModel {
     private let client: GraphQLClient
     private let businessId: ID
 
-    public init(client: GraphQLClient, businessId: ID) {
+    /// - Parameter code: a code to start with — a gift card link's
+    ///   (`/@handle/redeem/gift-card/<CODE>`), filled in for the person to
+    ///   confirm, never redeemed on its own.
+    public init(client: GraphQLClient, businessId: ID, code: String = "") {
         self.client = client
         self.businessId = businessId
+        self.code = code
     }
 
     var canSubmit: Bool {
@@ -85,6 +89,20 @@ public final class RedeemGiftCardModel {
         } catch {
             state = .failed(error.sessionsFriendlyMessage)
         }
+    }
+}
+
+/// A Redeem gift card sheet to put up, with the code it starts with: a
+/// gift card link's, or none from the account's row. The sheet is presented
+/// by this item, not a flag beside a code: a `sheet(isPresented:)` closure
+/// keeps the code from the last time the screen drew, so a link's code set
+/// in the same update as the flag came up empty.
+public struct RedeemGiftCardRequest: Identifiable, Sendable {
+    public let id = UUID()
+    public let code: String
+
+    public init(code: String = "") {
+        self.code = code
     }
 }
 

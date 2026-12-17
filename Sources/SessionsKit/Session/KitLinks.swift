@@ -15,7 +15,22 @@ enum KitLink: Hashable, Sendable {
     #if canImport(UIKit)
     /// A page of the person's account with this business.
     case account(AccountLink)
+    /// A gift card's link (its QR code's): the account, with Redeem gift
+    /// card over it and the code filled in.
+    case redeemGiftCard(code: String)
     #endif
+
+    /// A page of the person's own, which signed out asks them in first.
+    var isPersonal: Bool {
+        #if canImport(UIKit)
+        switch self {
+        case .account, .redeemGiftCard: true
+        default: false
+        }
+        #else
+        false
+        #endif
+    }
 
     /// The link `url` is, for `business` on `host`; nil for anything the
     /// kit doesn't open (another business's page, another site, a poll).
@@ -27,6 +42,12 @@ enum KitLink: Hashable, Sendable {
         case .teamInvite(let token): return .teamInvite(token)
         case .familyInvite(let token): return .familyInvite(token)
         case .groupPoll, nil: break
+        }
+        if let giftCard = GiftCardScan.link(url, hosts: [host]) {
+            // A gift card link (`/@handle/redeem/gift-card/<code>`) is only
+            // ever this business's own.
+            guard giftCard.business.lowercased() == business else { return nil }
+            return .redeemGiftCard(code: giftCard.code ?? "")
         }
         if let page = AccountLink.parse(url, hosts: [host]) {
             // Another business's account is that business's, not this one's.

@@ -35,6 +35,16 @@ struct CheckInQRCode: View {
         self.size = size
     }
 
+    /// A code for something other than a booking (a gift card's link), with
+    /// the business it's at in the middle.
+    init(url: URL, businessName: String?, iconURL: URL?, iconThumbHash: String? = nil, size: CGFloat = 260) {
+        self.url = url
+        self.businessName = businessName
+        self.iconURL = iconURL
+        self.iconThumbHash = iconThumbHash
+        self.size = size
+    }
+
     @Environment(\.brandTheme) private var brand
 
     var body: some View {

@@ -34,6 +34,7 @@ struct BlueprintAccountQuery: CachedGraphQLOperation {
           expiresAt
           currentPeriodEnd
           giftCardCode
+          redeemedBy { id }
           hold { from until }
           subscription {
             cancelsAt
@@ -182,6 +183,10 @@ struct BlueprintAccountQuery: CachedGraphQLOperation {
                 let expiresAt: DateTime?
                 let currentPeriodEnd: DateTime?
                 let giftCardCode: String?
+                /// Someone added this gift card to their account. Optional
+                /// so a cache written before it was asked still decodes.
+                let redeemedBy: RedeemedBy?
+                struct RedeemedBy: Decodable, Sendable { let id: ID }
                 /// A membership's hold, running or still to come.
                 let hold: EntitlementHoldPeriod?
                 let subscription: Subscription?

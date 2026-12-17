@@ -237,11 +237,14 @@ final class AccountModel {
                     billingIssue: entitlement.subscription?.billingIssue,
                     billingInterval: entitlement.product.billingCycle?.interval,
                     card: entitlement.subscription?.card,
+                    // The account's own business: a gift card's QR code links to it.
+                    businessHandle: handle,
                     purchasedAt: entitlement.createdAt,
                     balanceDue: entitlement.purchaseItem?.purchase?.balanceDue,
                     gift: entitlement.purchaseItem?.gift,
                     hold: entitlement.hold,
-                    artURL: entitlement.product.featuredImage?.url.flatMap(URL.init(string:))
+                    artURL: entitlement.product.featuredImage?.url.flatMap(URL.init(string:)),
+                    isRedeemed: entitlement.redeemedBy != nil
                 )
             }
             .sorted {

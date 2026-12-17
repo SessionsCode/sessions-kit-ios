@@ -67,6 +67,9 @@ public struct OwnedProduct: Identifiable, Sendable, Hashable {
     public var artURL: URL?
     /// The issuing business's accent, its card's face where there's no art.
     public var businessAccentHex: String?
+    /// A gift card someone has added to their account (`redeemedBy`): its
+    /// code is spent, so it no longer shows as a QR code to hand on.
+    public var isRedeemed: Bool
 
     public init(
         id: ID,
@@ -93,8 +96,10 @@ public struct OwnedProduct: Identifiable, Sendable, Hashable {
         hold: EntitlementHoldPeriod? = nil,
         sessionsUsed: Int? = nil,
         artURL: URL? = nil,
-        businessAccentHex: String? = nil
+        businessAccentHex: String? = nil,
+        isRedeemed: Bool = false
     ) {
+        self.isRedeemed = isRedeemed
         self.artURL = artURL
         self.businessAccentHex = businessAccentHex
         self.id = id
@@ -195,6 +200,7 @@ struct MyEntitlementsQuery: CachedGraphQLOperation {
           expiresAt
           currentPeriodEnd
           giftCardCode
+          redeemedBy { id }
           hold { from until }
           subscription {
             cancelsAt
@@ -278,6 +284,7 @@ struct MyEntitlementsQuery: CachedGraphQLOperation {
                 let purchase: Purchase?
             }
             struct Booking: Decodable, Sendable { let status: String }
+            struct RedeemedBy: Decodable, Sendable { let id: ID }
             let id: ID
             let status: String
             let createdAt: DateTime?
@@ -286,6 +293,8 @@ struct MyEntitlementsQuery: CachedGraphQLOperation {
             let expiresAt: DateTime?
             let currentPeriodEnd: DateTime?
             let giftCardCode: String?
+            /// Optional so a cache written before it was asked still decodes.
+            let redeemedBy: RedeemedBy?
             let hold: EntitlementHoldPeriod?
             let subscription: Subscription?
             let product: Product
@@ -322,7 +331,8 @@ struct MyEntitlementsQuery: CachedGraphQLOperation {
                     hold: hold,
                     sessionsUsed: bookings.map { $0.filter { $0.status != "cancelled" }.count },
                     artURL: product.featuredImage?.url.flatMap { URL(string: $0, relativeTo: origin)?.absoluteURL },
-                    businessAccentHex: owner.business.brand?.colors?.accent.value
+                    businessAccentHex: owner.business.brand?.colors?.accent.value,
+                    isRedeemed: redeemedBy != nil
                 )
             }
         }

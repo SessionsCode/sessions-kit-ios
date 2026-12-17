@@ -195,6 +195,11 @@ struct KitLinkSheet: View {
                     }
                     .toolbar { SessionsCloseToolbarItem { dismiss() } }
                 }
+            case .redeemGiftCard(let code):
+                NavigationStack {
+                    BuyerAccountView(showsUpcoming: true, redeemGiftCardCode: code)
+                        .toolbar { SessionsCloseToolbarItem { dismiss() } }
+                }
             }
         }
         .presentationBackground(brand.surfaceSecondaryBackground)
