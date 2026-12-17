@@ -1974,7 +1974,7 @@ struct CheckoutPaymentFields: View {
 
             // The web's Payment section: how Pay pays, and in test mode the
             // test card it pays with.
-            if !model.creditOptions.isEmpty || !model.buyablePasses.isEmpty {
+            if !model.creditOptions.isEmpty || !model.buyablePasses.isEmpty || model.offeredGiftCard != nil {
                 CheckoutPaymentSection(
                     testMode: model.isTestMode,
                     testCard: $model.testCard,
@@ -2006,6 +2006,12 @@ struct CheckoutPaymentFields: View {
                                 if chargesCard {
                                     CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
                                 }
+                            }
+                        case .giftCard:
+                            // Short of the order (a party it doesn't cover),
+                            // the card form for the rest sits under it.
+                            if model.giftCardRemainder > 0 {
+                                CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
                             }
                         case .credit:
                             EmptyView()
@@ -2120,6 +2126,8 @@ struct CheckoutPaymentFields: View {
 enum PaymentChoice: Hashable {
     case card
     case credit(ID)
+    /// A gift card the buyer holds here, spent by its code.
+    case giftCard
     case buyPass
 }
 
@@ -2129,6 +2137,7 @@ extension CheckoutPaymentFields {
     var chargesCard: Bool {
         guard !model.joinsWaitlist else { return false }
         if let pass = model.buyingPass { return pass.effectivePrice > 0 }
+        if model.spendingGiftCard != nil { return model.giftCardRemainder > 0 }
         return model.paysByCard && model.subtotal > 0
     }
 
@@ -2138,6 +2147,7 @@ extension CheckoutPaymentFields {
             get: {
                 if model.buyingPass != nil { return .buyPass }
                 if let id = model.creditId { return .credit(id) }
+                if model.spendingGiftCard != nil { return .giftCard }
                 return .card
             },
             set: { choice in
@@ -2145,8 +2155,11 @@ extension CheckoutPaymentFields {
                 case .card:
                     model.buyPassId = nil
                     model.creditId = nil
+                    model.giftCardId = nil
                 case .credit(let id):
                     model.creditId = id
+                case .giftCard:
+                    model.giftCardId = model.offeredGiftCard?.id
                 case .buyPass:
                     model.chooseBuyPass()
                 }
@@ -2167,6 +2180,16 @@ extension CheckoutPaymentFields {
                 primary: option.name,
                 secondary: creditBalance(option, units: model.placesCount)
             )
+        }
+        // A gift card held here, after the passes and memberships and before
+        // buying a pass, as the server orders them. Its last four only.
+        if model.offeredGiftCard != nil {
+            rows.append(PaymentOptionRow(
+                value: .giftCard,
+                method: .giftCard(businessName: model.detail?.businessName ?? "", iconURL: iconURL),
+                primary: L10n.string("checkout.giftCard"),
+                secondary: model.giftCardDetail(money: host.money)
+            ))
         }
         if let shown = model.buyingPass ?? model.buyablePasses.first {
             rows.append(PaymentOptionRow(

@@ -29,6 +29,7 @@ struct BalancePaySheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.brandTheme) private var brand
+    @Environment(AccountHost.self) private var host
     @State private var collection: BalancePayment.Collection
     @State private var preview: BalancePayment.Preview?
     @State private var showsCodeField = false
@@ -38,6 +39,11 @@ struct BalancePaySheet: View {
     @State private var applying = false
     @State private var error: String?
     @State private var testCard: TestCard = .success
+    /// The code of a gift card the buyer holds here, applied for them when
+    /// the sheet opened: shown by its last four only.
+    @State private var heldCode: String?
+    /// The buyer removed the held card: it isn't applied again.
+    @State private var heldDeclined = false
     /// The balance's lines, risen from the bar's total.
     @State private var showsSummary = false
     private let purchaseId: ID
@@ -124,6 +130,9 @@ struct BalancePaySheet: View {
             .onChange(of: error) { _, error in
                 if error != nil { showsSummary = false }
             }
+            // A gift card the buyer holds here pays first, applied through
+            // the same preview a typed code takes.
+            .task { await applyHeldGiftCard() }
             .navigationTitle(L10n.string("balance.sheetTitle", table: .commerce))
             .accountInlineTitle()
             .toolbar {
@@ -153,7 +162,7 @@ struct BalancePaySheet: View {
         if let appliedCode {
             HStack {
                 Label {
-                    Text("\(L10n.string("balance.giftCard", table: .commerce)) · \(appliedCode)")
+                    Text("\(L10n.string("balance.giftCard", table: .commerce)) · \(appliedCodeLabel(appliedCode))")
                         .font(SessionsTypography.rowSubtitle)
                 } icon: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sessionsPositiveText)
@@ -244,7 +253,33 @@ struct BalancePaySheet: View {
         }
     }
 
+    /// An applied code as its row says it: a held card by its last four,
+    /// never drawn whole; a typed one as typed.
+    private func appliedCodeLabel(_ code: String) -> String {
+        guard code == heldCode, let last4 = GiftCardCodeLabel.last4(code) else { return code }
+        return "•••• \(last4)"
+    }
+
+    /// Applies the best gift card the buyer holds at this business, once,
+    /// while nothing else is applied: priced through the settlement preview,
+    /// so the ladder shows its credit. A refused one is left unapplied.
+    private func applyHeldGiftCard() async {
+        guard collection.businessSellsGiftCards, appliedCode == nil, !heldDeclined, heldCode == nil else { return }
+        let cards = await host.heldGiftCards(named: collection.businessName)
+        guard let card = HeldGiftCard.preferred(cards, total: collection.amountCents),
+              appliedCode == nil, !heldDeclined,
+              let priced = try? await payment.preview(purchaseId, giftCardCode: card.code),
+              priced.errors.isEmpty, priced.giftCardCreditCents > 0,
+              appliedCode == nil, !heldDeclined
+        else { return }
+        let code = priced.giftCardCode ?? card.code
+        heldCode = code
+        preview = priced
+        appliedCode = code
+    }
+
     private func remove() {
+        if appliedCode != nil, appliedCode == heldCode { heldDeclined = true }
         appliedCode = nil
         codeError = nil
         preview = nil

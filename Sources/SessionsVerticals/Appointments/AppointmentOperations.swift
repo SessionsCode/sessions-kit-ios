@@ -21,7 +21,8 @@ struct BusinessBookableActivitiesQuery: CachedGraphQLOperation {
           id name description stripePublishableKey bookingMode fulfilledBy
           coverImage { url(width: 800) thumbhash }
           staff { id role staffMember { id name { full } profileImage { url(width: 96) thumbhash } } }
-          registration { acceptsTips }
+          # `paymentCollection: manual` books now and is paid later.
+          registration { acceptsTips paymentCollection }
           slotIncrementMinutes minIncrements maxIncrements bookingPricePerIncrement bookingPricingMode
           bookingServices { id kind sortOrder service { id name description price durationMinutes } }
           bookingPaymentResolution {
@@ -66,6 +67,9 @@ struct BusinessBookableActivitiesQuery: CachedGraphQLOperation {
 
                 struct Registration: Decodable, Sendable {
                     let acceptsTips: Bool
+                    /// `manual` defers payment: nothing is charged at
+                    /// booking. Optional so an answer without it decodes.
+                    var paymentCollection: String? = nil
                 }
 
                 struct ServiceLink: Decodable, Sendable {

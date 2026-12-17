@@ -191,7 +191,8 @@ extension BusinessCatalogModel {
             guestCheckout: payload.header.guestCheckout,
             currencyCode: payload.header.currency,
             taxAddedAtCheckout: payload.header.taxAddedAtCheckout,
-            iconURL: payload.header.iconURL
+            iconURL: payload.header.iconURL,
+            businessId: payload.header.id
         )
     }
 }

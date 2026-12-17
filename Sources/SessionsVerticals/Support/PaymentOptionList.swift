@@ -12,6 +12,8 @@ enum PaymentMethodKind: Hashable {
     /// A pass or membership the business issued, drawn in its colour with
     /// its mark: the business's brand icon, or its monogram without one.
     case pass(businessName: String, iconURL: URL? = nil, membership: Bool = false, artURL: URL? = nil, remaining: Double? = nil)
+    /// A gift card the buyer holds, as the business's small gift card.
+    case giftCard(businessName: String, iconURL: URL? = nil)
 }
 
 struct PaymentOptionRow<Value: Hashable>: Identifiable {
@@ -195,6 +197,14 @@ struct PaymentMethodTile: View {
                     issuer: ProductCardIssuer(name: name, iconURL: iconURL),
                     artURL: artURL,
                     remaining: remaining
+                )
+                .frame(width: 44, height: 28)
+            case .giftCard(let name, let iconURL):
+                ProductMiniCard(
+                    kind: .giftCard,
+                    issuer: ProductCardIssuer(name: name, iconURL: iconURL),
+                    artURL: nil,
+                    remaining: nil
                 )
                 .frame(width: 44, height: 28)
             }

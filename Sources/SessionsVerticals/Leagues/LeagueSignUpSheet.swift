@@ -46,6 +46,9 @@ struct LeagueSignUpSheet: View {
             }
         }
         .interactiveDismissDisabled(model.phase == .submitting)
+        // The gift cards the buyer holds at the league's business: the best
+        // of them is offered first.
+        .task { await model.loadHeldGiftCards() }
     }
 
     private var form: some View {
@@ -121,7 +124,41 @@ struct LeagueSignUpSheet: View {
                     }
                 }
 
-                if let price = model.price, price > 0 {
+                if let held = model.heldGiftCard {
+                    // A gift card the buyer holds here leads the ways to pay,
+                    // as on a product's checkout. Short of the price, it pays
+                    // what it can and the card form for the rest sits under it.
+                    CheckoutPaymentSection(
+                        testMode: model.isTestMode,
+                        testCard: $model.testCard,
+                        cardSelected: model.funding == .card || model.giftCardRemainder > 0,
+                        cardFormInOptions: true
+                    ) {
+                        PaymentOptionList(
+                            rows: [
+                                PaymentOptionRow(
+                                    value: LeagueSignUpModel.Funding.heldGiftCard,
+                                    method: .giftCard(businessName: model.detail.businessName ?? "", iconURL: nil),
+                                    primary: L10n.string("checkout.giftCard"),
+                                    secondary: model.heldGiftCardDetail(money: host.money)
+                                ),
+                                PaymentOptionRow(
+                                    value: LeagueSignUpModel.Funding.card,
+                                    method: .card(brand: model.isTestMode ? model.testCard.brand : nil),
+                                    primary: L10n.string("payment.card")
+                                ),
+                            ],
+                            selection: Binding(get: { model.funding }, set: { model.chooseFunding($0) })
+                        ) { funding in
+                            if funding == .card || model.giftCardRemainder > 0 {
+                                CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                            }
+                        }
+                        .id(held.id)
+                    }
+                    .disabled(model.phase != .editing)
+                    .transition(.sessionsCollapse)
+                } else if let price = model.price, price > 0 {
                     CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard)
                         .disabled(model.phase != .editing)
                         .transition(.sessionsCollapse)
@@ -148,7 +185,9 @@ struct LeagueSignUpSheet: View {
                 if let price = model.price {
                     SessionsSummaryToggle(
                         L10n.string("league.signUp.total"),
-                        value: host.moneyOrFree(price),
+                        // What the card is charged once a held gift card
+                        // pays part; the price when it pays it all.
+                        value: host.moneyOrFree(model.giftCardRemainder > 0 ? model.giftCardRemainder : price),
                         isPresented: $showsSummary,
                         accessibilityHint: L10n.string("booking.orderSummary.hint")
                     )
@@ -177,6 +216,25 @@ struct LeagueSignUpSheet: View {
     /// What is being bought: the league, the division and how they join, at
     /// its price. The total is the bar's, right under it.
     private var orderSummary: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
+            entryLine
+            // The held gift card pays part or all of it: it is paying, not
+            // changing the price, so it sits under the entry.
+            if let card = model.heldGiftCard, model.funding == .heldGiftCard, let price = model.price {
+                Divider()
+                SessionsSummaryRow(
+                    L10n.string("checkout.giftCard"),
+                    value: "−\(host.money(card.split(total: price).covered))",
+                    emphasis: .adjustment
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(SessionsSpacing.md)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+    }
+
+    private var entryLine: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.detail.name).font(SessionsTypography.rowTitleStrong)
@@ -192,9 +250,6 @@ struct LeagueSignUpSheet: View {
                 .font(SessionsTypography.rowTitleStrong)
                 .monospacedDigit()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(SessionsSpacing.md)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

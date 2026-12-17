@@ -949,6 +949,12 @@
             "value": "Gift card"
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarjeta de regalo"
+          }
+        },
         "fr": {
           "stringUnit": {
             "state": "translated",

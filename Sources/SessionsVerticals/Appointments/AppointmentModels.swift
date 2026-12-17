@@ -133,6 +133,9 @@ public struct BookableActivity: Identifiable, Sendable, Hashable {
     /// `request` bookings wait for the business to approve them.
     public let requiresApproval: Bool
     public let acceptsTips: Bool
+    /// The business collects payment later (`paymentCollection: manual`):
+    /// nothing moves at booking, so no gift card is offered.
+    public let defersPayment: Bool
     public let pricingMode: PricingMode
     public let incrementMinutes: Int
     public let minIncrements: Int
@@ -201,6 +204,7 @@ public struct BookableActivity: Identifiable, Sendable, Hashable {
         stripePublishableKey = data.stripePublishableKey
         requiresApproval = data.bookingMode == "request"
         acceptsTips = data.registration.acceptsTips
+        defersPayment = data.registration.paymentCollection == "manual"
         let primary = data.bookingServices.contains { $0.kind == "primary" }
         pricingMode = data.bookingPricingMode == "services" && primary ? .services : .duration
         incrementMinutes = data.slotIncrementMinutes ?? 30
@@ -232,7 +236,8 @@ public struct BookableActivity: Identifiable, Sendable, Hashable {
         locationLatitude = data.availableLocations.first?.latitude
         locationLongitude = data.availableLocations.first?.longitude
         creditOptions = (data.bookingPaymentResolution?.options ?? []).compactMap { option in
-            guard let entitlement = option.entitlement else { return nil }
+            guard option.typename == "PassPaymentOption" || option.typename == "MembershipPaymentOption",
+                  let entitlement = option.entitlement else { return nil }
             let name = option.pass?.name ?? option.membership?.name
             return BookingCreditOption(
                 id: entitlement.id,
@@ -362,9 +367,92 @@ public final class AppointmentBookingModel {
         didSet { if selectedSlot != oldValue { schedulePreview() } }
     }
 
-    /// The pass or membership paying for it, or nil for card.
+    /// The pass or membership paying for it, or nil for card (or a held
+    /// gift card).
     public var creditId: ID? {
         didSet { schedulePreview() }
+    }
+
+    /// One way to pay, as the Pay with list draws it.
+    public enum Payment: Hashable, Sendable {
+        case card
+        case credit(ID)
+        /// A gift card the buyer holds here, spent by its code; the card
+        /// takes what its balance leaves.
+        case heldGiftCard
+    }
+
+    /// The buyer's gift cards here with a balance left, oldest first.
+    public internal(set) var heldGiftCards: [HeldGiftCard] = []
+    /// The buyer picked their card over the held gift card.
+    private var declinedGiftCard = false
+
+    /// Reads the gift cards the buyer holds here, then re-prices with the one
+    /// that pays.
+    public func loadHeldGiftCards() async {
+        heldGiftCards = await host.heldGiftCards(at: activity.businessId)
+        schedulePreview()
+    }
+
+    /// What the booking comes to before any gift card: the quote's total
+    /// (tax and tip in), or the price and tip until it lands.
+    var totalBeforeGiftCard: Int {
+        preview?.total ?? basePrice + (tipAmount ?? 0)
+    }
+
+    /// The gift card the buyer holds here that this booking offers as a way
+    /// to pay, or nil: signed out, none held, nothing to pay, or a booking
+    /// paid later (no money moves at booking).
+    public var heldGiftCard: HeldGiftCard? {
+        guard host.isSignedIn, !checksOutAsGuest, !activity.defersPayment else { return nil }
+        let total = totalBeforeGiftCard
+        guard total > 0 else { return nil }
+        return HeldGiftCard.preferred(heldGiftCards, total: total)
+    }
+
+    /// How the booking is paid right now: a pass or membership picked, else
+    /// a held gift card (chosen until the buyer picks their card), else card.
+    public var payment: Payment {
+        if let creditId, creditOptions.contains(where: { $0.id == creditId }) { return .credit(creditId) }
+        if heldGiftCard != nil, !declinedGiftCard { return .heldGiftCard }
+        return .card
+    }
+
+    public func choosePayment(_ payment: Payment) {
+        switch payment {
+        case .card:
+            declinedGiftCard = true
+            creditId = nil
+        case .credit(let id):
+            creditId = id
+        case .heldGiftCard:
+            declinedGiftCard = false
+            if creditId != nil { creditId = nil } else { schedulePreview() }
+        }
+    }
+
+    /// What the card is charged beside the held gift card paying: the
+    /// total past its balance. 0 while it covers it, or isn't paying.
+    public var giftCardRemainder: Int {
+        guard payment == .heldGiftCard, let card = heldGiftCard else { return 0 }
+        return card.split(total: totalBeforeGiftCard).remainder
+    }
+
+    /// What the held gift card pays of the total while it is paying.
+    public var giftCardCredit: Int {
+        guard payment == .heldGiftCard, let card = heldGiftCard else { return 0 }
+        return card.split(total: totalBeforeGiftCard).covered
+    }
+
+    /// The held gift card's row line: its last four and balance, or what it
+    /// pays and what the card takes.
+    public func heldGiftCardDetail(money: (Int) -> String) -> String? {
+        heldGiftCard?.payDetail(total: totalBeforeGiftCard, money: money)
+    }
+
+    /// The gift card code the booking spends: the held card's, while it pays.
+    var checkoutGiftCardCode: String? {
+        payment == .heldGiftCard ? heldGiftCard?.code : nil
     }
 
     /// The slot increments the booking occupies — what a pass spends its
@@ -561,6 +649,7 @@ public final class AppointmentBookingModel {
                 useEntitlement: creditOptions.contains(where: { $0.id == creditId }) ? creditId : nil
             ))],
             formData: form.formData,
+            giftCardCode: checkoutGiftCardCode,
             tipAmount: tipAmount,
             taxCalculationId: taxCalculationId,
             buyer: checksOutAsGuest ? (preview ? guest?.previewInput : guest?.input) : nil,

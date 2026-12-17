@@ -18,15 +18,20 @@ public struct ProductSeller: Sendable, Hashable {
     public let taxAddedAtCheckout: Bool
     /// The business's icon, drawn bare as the mark on its product cards.
     public var iconURL: URL?
+    /// The business's id, for the gift cards the buyer holds there. Nil
+    /// leaves them unread, and the card the only way to pay.
+    public var businessId: ID?
     public init(
         name: String,
         timeZone: TimeZone = .current,
         guestCheckout: GuestCheckoutPolicy = .disabled,
         currencyCode: String = "CAD",
         taxAddedAtCheckout: Bool = false,
-        iconURL: URL? = nil
+        iconURL: URL? = nil,
+        businessId: ID? = nil
     ) {
         self.iconURL = iconURL
+        self.businessId = businessId
         self.name = name
         self.timeZone = timeZone
         self.guestCheckout = guestCheckout
@@ -333,6 +338,81 @@ public final class ProductPurchaseModel {
         return formatter.string(from: date)
     }
 
+    // MARK: - A gift card the buyer holds
+
+    /// How the buyer pays: a gift card they hold here (the card takes what
+    /// its balance leaves), or their card.
+    public enum Funding: Hashable, Sendable {
+        case heldGiftCard
+        case card
+    }
+
+    /// The buyer's gift cards here with a balance left, oldest first.
+    public internal(set) var heldGiftCards: [HeldGiftCard] = []
+    /// The buyer's pick; nil until they make one.
+    private var fundingChoice: Funding?
+
+    /// Reads the gift cards the buyer holds here, then re-prices with the
+    /// one that pays.
+    public func loadHeldGiftCards() async {
+        heldGiftCards = await host.heldGiftCards(at: seller.businessId)
+        await refreshPreview()
+    }
+
+    /// What the order comes to before any gift card: the preview's total,
+    /// or the price until one has priced it.
+    private var totalBeforeGiftCard: Int { preview?.total ?? product.effectivePrice }
+
+    /// The gift card the buyer holds here that this purchase offers as a way
+    /// to pay, or nil: signed out, none held, a gift card or an intro offer
+    /// the codes don't apply to either (one gift card never pays for
+    /// another), or nothing to pay.
+    public var heldGiftCard: HeldGiftCard? {
+        guard host.isSignedIn, showsCodes, !product.isUnavailable, totalBeforeGiftCard > 0 else { return nil }
+        return HeldGiftCard.preferred(heldGiftCards, total: totalBeforeGiftCard)
+    }
+
+    /// How the buyer pays right now. A held gift card leads, chosen until
+    /// they pick their card or type a gift card code (one order spends one
+    /// gift card).
+    public var funding: Funding {
+        guard heldGiftCard != nil else { return .card }
+        return fundingChoice ?? (appliedGiftCardCode == nil ? .heldGiftCard : .card)
+    }
+
+    /// The gift card code the order spends: the typed one, or the held card's
+    /// while it is the way to pay.
+    var checkoutGiftCardCode: String? {
+        appliedGiftCardCode ?? (funding == .heldGiftCard ? heldGiftCard?.code : nil)
+    }
+
+    /// The Payment section shows: something is due on a card, or a held gift
+    /// card pays (its row stays, chosen, so the buyer can pick their card).
+    public var showsPayment: Bool { paysByCard || heldGiftCard != nil }
+
+    /// The held gift card's row line: its balance when it covers the total,
+    /// else what it pays and what the card takes.
+    public var heldGiftCardDetail: String? {
+        guard let card = heldGiftCard else { return nil }
+        let split = card.split(total: totalBeforeGiftCard)
+        let last4 = card.last4 ?? ""
+        if split.remainder > 0 {
+            return L10n.format("checkout.heldGiftCard.split %@ %@ %@", table: .products, last4, seller.money(split.covered), seller.money(split.remainder))
+        }
+        return L10n.format("checkout.heldGiftCard.balance %@ %@", table: .products, last4, seller.money(card.balance))
+    }
+
+    /// Pay with the held gift card: a typed gift card code is set aside.
+    public func chooseFunding(_ funding: Funding) async {
+        guard funding != self.funding else { return }
+        fundingChoice = funding
+        if funding == .heldGiftCard {
+            appliedGiftCardCode = nil
+            giftCardCodeError = nil
+        }
+        await refreshPreview()
+    }
+
     /// The checkout variables, exactly as `submit` sends them.
     var checkoutInput: CheckoutInput {
         CheckoutInput(
@@ -343,7 +423,7 @@ public final class ProductPurchaseModel {
             ))],
             formData: blocks.formData(),
             discountCode: showsCodes ? appliedDiscountCode : nil,
-            giftCardCode: showsCodes ? appliedGiftCardCode : nil,
+            giftCardCode: showsCodes ? checkoutGiftCardCode : nil,
             // The quote the buyer read, so they're charged the tax they saw.
             taxCalculationId: preview?.taxCalculationId,
             buyer: checksOutAsGuest ? guest?.input : nil,
@@ -415,9 +495,9 @@ public final class ProductPurchaseModel {
         previewVersion += 1
         let version = previewVersion
         let discount = appliedDiscountCode
-        let giftCard = appliedGiftCardCode
+        let giftCard = checkoutGiftCardCode
         let result = await runPreview(discountCode: discount, giftCardCode: giftCard)
-        guard version == previewVersion, discount == appliedDiscountCode, giftCard == appliedGiftCardCode else { return }
+        guard version == previewVersion, discount == appliedDiscountCode, giftCard == checkoutGiftCardCode else { return }
         previewSettled = true
         if case .priced(let priced) = result, priced.errors.isEmpty {
             preview = priced.snapshot
@@ -431,7 +511,7 @@ public final class ProductPurchaseModel {
         discountCodeError = nil
         defer { isApplyingCode = false }
         previewVersion += 1
-        switch await runPreview(discountCode: candidate, giftCardCode: appliedGiftCardCode) {
+        switch await runPreview(discountCode: candidate, giftCardCode: checkoutGiftCardCode) {
         case .priced(let priced) where priced.snapshot.discountApplied:
             appliedDiscountCode = candidate
             discountCode = ""
@@ -453,6 +533,8 @@ public final class ProductPurchaseModel {
         switch await runPreview(discountCode: appliedDiscountCode, giftCardCode: candidate) {
         case .priced(let priced) where priced.snapshot.giftCard > 0:
             appliedGiftCardCode = candidate
+            // The typed card replaces a held one that was paying.
+            if fundingChoice == .heldGiftCard { fundingChoice = .card }
             giftCardCode = ""
             preview = priced.snapshot
         case .priced(let priced):

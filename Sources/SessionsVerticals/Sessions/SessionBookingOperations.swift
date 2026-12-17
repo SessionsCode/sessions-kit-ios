@@ -73,6 +73,8 @@ struct SessionBookingQuery: CachedGraphQLOperation {
           }
           waitlist { enabled automatic countVisibility }
           participants { mode guestDetails }
+          # `manual`: the booking is confirmed now and paid later.
+          paymentCollection
         }
         prices {
           id
@@ -121,6 +123,9 @@ struct SessionBookingQuery: CachedGraphQLOperation {
             ... on PassPaymentOption { creditCost entitlement { id creditsRemaining expiresAt } pass { id name featuredImage { url(width: 480) } } }
             ... on MembershipPaymentOption { creditCost entitlement { id creditsRemaining } membership { id name featuredImage { url(width: 480) } } }
             ... on MembershipGuestPassPaymentOption { creditCost entitlement { id guestCreditsRemaining } membership { id name featuredImage { url(width: 480) } } }
+            # A gift card the buyer holds here whose balance covers one place:
+            # spent by its code, never drawn whole.
+            ... on GiftCardPaymentOption { entitlement { id balanceRemaining giftCardCode } }
             # A pass the buyer can buy here and book with, as the web's
             # "Buy a pass" offers it.
             ... on BuyPassPaymentOption {
@@ -259,6 +264,9 @@ struct SessionBookingQuery: CachedGraphQLOperation {
             let restrictions: Restrictions
             let waitlist: Waitlist
             let participants: Participants
+            /// `manual` defers payment: nothing is charged at booking.
+            /// Optional so an answer without it still decodes.
+            var paymentCollection: String? = nil
         }
         struct Calendar: Decodable, Sendable {
             let url: String?
@@ -376,6 +384,9 @@ struct SessionBookingQuery: CachedGraphQLOperation {
                     let guestCreditsRemaining: Int?
                     /// When a pass runs out; only asked of a pass.
                     let expiresAt: DateTime?
+                    /// A gift card's balance and code; only asked of one.
+                    var balanceRemaining: Int? = nil
+                    var giftCardCode: String? = nil
                 }
                 struct Product: Decodable, Sendable {
                     struct FeaturedImage: Decodable, Sendable { let url: String? }

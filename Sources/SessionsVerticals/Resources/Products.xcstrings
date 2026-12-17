@@ -1081,6 +1081,52 @@
           }
         }
       }
+    },
+    "checkout.heldGiftCard.balance %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "•••• %1$@ · %2$@ available"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "•••• %1$@ · %2$@ disponibles"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "•••• %1$@ · %2$@ disponible"
+          }
+        }
+      }
+    },
+    "checkout.heldGiftCard.split %@ %@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "•••• %1$@ · Pays %2$@, %3$@ by card"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "•••• %1$@ · Paga %2$@, %3$@ con tarjeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "•••• %1$@ · Paie %2$@, %3$@ par carte"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

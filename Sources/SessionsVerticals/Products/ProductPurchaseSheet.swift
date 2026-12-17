@@ -110,6 +110,11 @@ public struct ProductPurchaseSheet: View {
         .onChange(of: model?.giftComplete) { Task { await model?.refreshPreview() } }
         .onChange(of: model?.giftSendTiming) { Task { await model?.refreshPreview() } }
         .task(id: model == nil) { await model?.refreshPreview() }
+        // The gift cards the buyer holds here, read for whoever is signed in
+        // (again after a sign-in from Buy): the best of them is offered first.
+        .task(id: [model != nil, host.isSignedIn]) {
+            await model?.loadHeldGiftCards()
+        }
         .onAppear {
             if model == nil {
                 model = ProductPurchaseModel(host: host, product: product, seller: seller)
@@ -1135,7 +1140,41 @@ struct ProductCheckoutPage: View {
                 .font(SessionsTypography.caption)
                 .foregroundStyle(Color.sessionsSubduedText)
         }
-        if model.paysByCard {
+        if let held = model.heldGiftCard {
+            // A gift card the buyer holds here leads the ways to pay, as on a
+            // session's checkout. Short of the total, it pays what it can and
+            // the card form for the rest sits under it.
+            PaymentOptionList(
+                rows: [
+                    PaymentOptionRow(
+                        value: ProductPurchaseModel.Funding.heldGiftCard,
+                        method: .giftCard(businessName: model.seller.name, iconURL: model.seller.iconURL),
+                        primary: L10n.string("checkout.giftCard"),
+                        secondary: model.heldGiftCardDetail
+                    ),
+                    PaymentOptionRow(
+                        value: ProductPurchaseModel.Funding.card,
+                        method: .card(brand: model.isTestMode ? model.testCard.brand : nil),
+                        primary: L10n.string("payment.card"),
+                        tagsTestMode: model.isTestMode
+                    ),
+                ],
+                selection: Binding(
+                    get: { model.funding },
+                    set: { funding in Task { await model.chooseFunding(funding) } }
+                )
+            ) { funding in
+                VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+                    if funding == .card || model.paysByCard {
+                        CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                    }
+                    if showsCodes { ProductCodesView(model: model) }
+                }
+            }
+            .id(held.id)
+            .disabled(model.phase == .submitting)
+            .transition(.sessionsCollapse)
+        } else if model.paysByCard {
             CheckoutPaymentSection(
                 testMode: model.isTestMode,
                 testCard: $model.testCard,
@@ -1148,7 +1187,7 @@ struct ProductCheckoutPage: View {
         // The codes sit in the card's row, as they take money off what the
         // card pays. A code that covers the whole price takes the card away
         // with it, so then an applied one stays in its place, removable.
-        if showsCodes, !model.paysByCard, model.appliedDiscountCode != nil || model.appliedGiftCardCode != nil {
+        if showsCodes, !model.showsPayment, model.appliedDiscountCode != nil || model.appliedGiftCardCode != nil {
             ProductCodesView(model: model)
                 .transition(.sessionsCollapse)
         }

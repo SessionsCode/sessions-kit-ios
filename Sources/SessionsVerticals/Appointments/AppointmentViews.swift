@@ -498,6 +498,9 @@ struct AppointmentCheckoutSheet: View {
         }
         .interactiveDismissDisabled(model.phase == .submitting)
         .task { model.schedulePreview() }
+        // The gift cards the buyer holds here: the best of them is offered
+        // as a way to pay, chosen unless a pass or membership pays.
+        .task(id: host.isSignedIn) { await model.loadHeldGiftCards() }
     }
 
     private var form: some View {
@@ -517,7 +520,35 @@ struct AppointmentCheckoutSheet: View {
                     RegistrationFormView(form: model.form, businessName: model.activity.businessName)
                 }
 
-                if !model.creditOptions.isEmpty {
+                if model.heldGiftCard != nil {
+                    // A gift card the buyer holds here joins the ways to pay,
+                    // after their passes, as the session checkout orders it.
+                    // Short of the total, it pays what it can and the card
+                    // form for the rest sits under it.
+                    CheckoutPaymentSection(
+                        testMode: model.isTestMode,
+                        testCard: $model.testCard,
+                        cardSelected: model.payment == .card || model.giftCardRemainder > 0,
+                        cardFormInOptions: true
+                    ) {
+                        PaymentOptionList(
+                            rows: paymentRows,
+                            selection: Binding(get: { model.payment }, set: { model.choosePayment($0) })
+                        ) { payment in
+                            switch payment {
+                            case .card:
+                                CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                            case .heldGiftCard:
+                                if model.giftCardRemainder > 0 {
+                                    CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                                }
+                            case .credit:
+                                EmptyView()
+                            }
+                        }
+                    }
+                    .disabled(model.phase == .submitting)
+                } else if !model.creditOptions.isEmpty {
                     CheckoutPaymentSection(
                         testMode: model.isTestMode,
                         testCard: $model.testCard,
@@ -599,6 +630,9 @@ struct AppointmentCheckoutSheet: View {
     /// the pass picked — never a dollar figure the credits cancel out.
     private var totalText: String {
         if let credits = creditsTotal { return credits }
+        // What the card is charged once a held gift card pays part; the
+        // order total when it pays it all.
+        if model.giftCardRemainder > 0 { return host.money(model.giftCardRemainder) }
         if let preview = model.preview { return host.moneyOrFree(preview.total) }
         return host.moneyOrFree(model.basePrice + (model.tipAmount ?? 0))
     }
@@ -629,6 +663,12 @@ struct AppointmentCheckoutSheet: View {
                 }
                 if preview.tipTotal > 0 { totalRow(L10n.string("booking.tip"), preview.tipTotal) }
             }
+            // The held gift card pays part or all of it: it is paying, not
+            // changing the price, so it comes last.
+            if model.giftCardCredit > 0 {
+                Divider()
+                SessionsSummaryRow(L10n.string("checkout.giftCard"), value: "−\(host.money(model.giftCardCredit))", emphasis: .adjustment)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(SessionsSpacing.md)
@@ -641,6 +681,32 @@ struct AppointmentCheckoutSheet: View {
             value: host.moneyOrFree(amount),
             emphasis: isTotal ? .total : .adjustment
         )
+    }
+
+    /// The Pay with list beside a held gift card: each pass or membership
+    /// that covers the booking, the gift card, then the card.
+    private var paymentRows: [PaymentOptionRow<AppointmentBookingModel.Payment>] {
+        let activity = model.activity
+        var rows = model.creditOptions.map { option in
+            PaymentOptionRow(
+                value: AppointmentBookingModel.Payment.credit(option.id),
+                method: .pass(businessName: activity.businessName, iconURL: activity.businessIconURL, membership: option.kind == .membership),
+                primary: option.name,
+                secondary: creditBalance(option, units: model.increments)
+            )
+        }
+        rows.append(PaymentOptionRow(
+            value: .heldGiftCard,
+            method: .giftCard(businessName: activity.businessName, iconURL: activity.businessIconURL),
+            primary: L10n.string("checkout.giftCard"),
+            secondary: model.heldGiftCardDetail(money: host.money)
+        ))
+        rows.append(PaymentOptionRow(
+            value: .card,
+            method: .card(brand: model.isTestMode ? model.testCard.brand : nil),
+            primary: L10n.string("payment.card")
+        ))
+        return rows
     }
 
     /// "Fri, Nov 27 · 10:30–11:15 AM" — the time the summary card books.

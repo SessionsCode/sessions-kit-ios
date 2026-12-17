@@ -1190,6 +1190,63 @@ public final class LeagueSignUpModel {
     /// The test card Sign up pays with in test mode.
     public var testCard: TestCard = .success
 
+    // MARK: A gift card the buyer holds
+
+    /// How the entry is paid: a gift card the buyer holds here (the card
+    /// takes what its balance leaves), or their card.
+    public enum Funding: Hashable, Sendable {
+        case heldGiftCard
+        case card
+    }
+
+    /// The buyer's gift cards at this league's business with a balance
+    /// left, oldest first.
+    public internal(set) var heldGiftCards: [HeldGiftCard] = []
+    /// The buyer's pick; nil until they make one.
+    private var fundingChoice: Funding?
+
+    /// Reads the gift cards the buyer holds at the league's business.
+    public func loadHeldGiftCards() async {
+        heldGiftCards = await host.heldGiftCards(at: detail.businessId)
+    }
+
+    /// The gift card this entry offers as a way to pay, or nil: signed out,
+    /// none held, or a free entry.
+    public var heldGiftCard: HeldGiftCard? {
+        guard host.isSignedIn, let price, price > 0 else { return nil }
+        return HeldGiftCard.preferred(heldGiftCards, total: price)
+    }
+
+    /// How the entry is paid right now: a held gift card leads, chosen
+    /// until the buyer picks their card.
+    public var funding: Funding {
+        guard heldGiftCard != nil else { return .card }
+        return fundingChoice ?? .heldGiftCard
+    }
+
+    public func chooseFunding(_ funding: Funding) {
+        fundingChoice = funding
+    }
+
+    /// What the card is charged beside the held gift card paying: the price
+    /// past its balance. 0 while it covers it, or isn't paying.
+    public var giftCardRemainder: Int {
+        guard funding == .heldGiftCard, let card = heldGiftCard, let price else { return 0 }
+        return card.split(total: price).remainder
+    }
+
+    /// The held gift card's row line: its last four and balance, or what it
+    /// pays and what the card takes.
+    public func heldGiftCardDetail(money: (Int) -> String) -> String? {
+        guard let card = heldGiftCard, let price else { return nil }
+        return card.payDetail(total: price, money: money)
+    }
+
+    /// The gift card code the entry spends: the held card's, while it pays.
+    var checkoutGiftCardCode: String? {
+        funding == .heldGiftCard ? heldGiftCard?.code : nil
+    }
+
     private func reconcileMode() {
         guard let division else { return }
         if mode == .team, !division.acceptsTeams, division.acceptsIndividuals {
@@ -1285,6 +1342,7 @@ public final class LeagueSignUpModel {
             mint: LeagueEntryCheckoutMutation(variables: CheckoutInput(
                 items: [CheckoutItemInput(entry: entry)],
                 formData: form.formData,
+                giftCardCode: checkoutGiftCardCode,
                 attribution: AttributionStore.shared.input()
             )),
             mintPayload: \.checkout,
