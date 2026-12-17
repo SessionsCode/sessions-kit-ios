@@ -1135,23 +1135,6 @@
         }
       }
     },
-    "checkout.addCode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add a discount or gift card code"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajouter un code de réduction ou de carte-cadeau"
-          }
-        }
-      }
-    },
     "checkout.amountDue": {
       "extractionState": "manual",
       "localizations": {
@@ -1165,23 +1148,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Montant dû"
-          }
-        }
-      }
-    },
-    "checkout.applyCode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apply"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appliquer"
           }
         }
       }
@@ -1216,23 +1182,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rabais"
-          }
-        }
-      }
-    },
-    "checkout.discountCode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Discount code"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Code de réduction"
           }
         }
       }
@@ -1358,23 +1307,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Payer %@"
-          }
-        }
-      }
-    },
-    "checkout.removeCode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retirer"
           }
         }
       }
@@ -6473,23 +6405,6 @@
         }
       }
     },
-    "showtimes.addCode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add a discount or gift card code"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajouter un code promo ou de carte-cadeau"
-          }
-        }
-      }
-    },
     "showtimes.all": {
       "extractionState": "manual",
       "localizations": {
@@ -6520,23 +6435,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toutes les sections"
-          }
-        }
-      }
-    },
-    "showtimes.applyCodes": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apply"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appliquer"
           }
         }
       }
@@ -6700,23 +6598,6 @@
         }
       }
     },
-    "showtimes.discountCode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Discount code"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Code promo"
-          }
-        }
-      }
-    },
     "showtimes.format.digital": {
       "extractionState": "manual",
       "localizations": {
@@ -6747,23 +6628,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Admission générale"
-          }
-        }
-      }
-    },
-    "showtimes.giftCardCode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gift card code"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Code de carte-cadeau"
           }
         }
       }

@@ -1556,89 +1556,79 @@ struct ProductTermsCard: View {
     }
 }
 
-/// Optional discount and gift-card codes, folded behind a disclosure so they
-/// don't crowd checkout for the common case. Each applies through the
-/// preview: one the server doesn't credit is refused here, with its message,
-/// before Stripe ever opens.
+/// The discount and gift-card codes in the card's row: a pill for each kind
+/// to add, opening its own sheet, and a row for each applied one with what
+/// it took off. Each applies through the preview: one the server doesn't
+/// credit is refused in its sheet, with its message, before Stripe ever
+/// opens.
 struct ProductCodesView: View {
     @Bindable var model: ProductPurchaseModel
-    @State private var expanded = false
-    @Environment(\.brandTheme) private var brand
+    @State private var adding: CheckoutCodeKind?
+    @Environment(VerticalsHost.self) private var host
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-            if let code = model.appliedDiscountCode {
-                appliedRow(L10n.string("checkout.discountCode"), code) { await model.removeDiscountCode() }
-            }
-            if let code = model.appliedGiftCardCode {
-                appliedRow(L10n.string("checkout.giftCardCode"), code) { await model.removeGiftCardCode() }
-            }
-            if model.appliedDiscountCode == nil || model.appliedGiftCardCode == nil {
-                Button {
-                    withAnimation { expanded.toggle() }
-                } label: {
-                    Label(L10n.string("checkout.addCode"), systemImage: expanded ? "chevron.down" : "chevron.right")
-                        .font(SessionsTypography.caption.weight(.semibold))
+        CheckoutCodesEntry(
+            offered: CheckoutCodeKind.offered(discounts: model.seller.hasDiscounts, giftCards: model.seller.hasGiftCards),
+            applied: applied,
+            isDisabled: model.isApplyingCode,
+            besideHeldGiftCard: paysWithHeldGiftCard,
+            add: { adding = $0 },
+            remove: { kind in
+                Task {
+                    switch kind {
+                    case .discount: await model.removeDiscountCode()
+                    case .giftCard: await model.removeGiftCardCode()
+                    }
                 }
-                .buttonStyle(.plain)
             }
-            if expanded {
-                if model.appliedDiscountCode == nil {
-                    codeField(
-                        id: "code.discount",
-                        label: L10n.string("checkout.discountCode"),
-                        text: $model.discountCode,
-                        error: model.discountCodeError
-                    ) { await model.applyDiscountCode() }
+        )
+        .sheet(item: $adding) { kind in
+            switch kind {
+            case .discount:
+                CheckoutCodeSheet(
+                    kind: .discount,
+                    text: $model.discountCode,
+                    error: model.discountCodeError,
+                    isApplying: model.isApplyingCode
+                ) {
+                    await model.applyDiscountCode()
+                    return model.appliedDiscountCode != nil
                 }
-                if model.appliedGiftCardCode == nil {
-                    codeField(
-                        id: "code.giftCard",
-                        label: L10n.string("checkout.giftCardCode"),
-                        text: $model.giftCardCode,
-                        error: model.giftCardCodeError
-                    ) { await model.applyGiftCardCode() }
+            case .giftCard:
+                CheckoutCodeSheet(
+                    kind: .giftCard,
+                    text: $model.giftCardCode,
+                    error: model.giftCardCodeError,
+                    isApplying: model.isApplyingCode,
+                    issuer: ProductCardIssuer(name: model.seller.name, iconURL: host.absolute(model.seller.iconURL)),
+                    besideHeldGiftCard: paysWithHeldGiftCard
+                ) {
+                    await model.applyGiftCardCode()
+                    return model.appliedGiftCardCode != nil
                 }
             }
         }
-        .sessionsAnimation(value: model.appliedDiscountCode)
-        .sessionsAnimation(value: model.appliedGiftCardCode)
-        .sessionsAnimation(value: model.discountCodeError)
-        .sessionsAnimation(value: model.giftCardCodeError)
     }
 
-    private func codeField(
-        id: String,
-        label: String,
-        text: Binding<String>,
-        error: String?,
-        apply: @escaping () async -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-            HStack(spacing: SessionsSpacing.sm) {
-                SessionsFieldGroup([SessionsField(id: id, label: label, kind: .code, text: text)])
-                Button(L10n.string("checkout.applyCode")) { Task { await apply() } }
-                    .buttonStyle(.sessions(.secondary, isLoading: model.isApplyingCode, fullWidth: false))
-                    .disabled(text.wrappedValue.nilIfBlank == nil || model.isApplyingCode)
-            }
-            if let error { SessionsInlineError(error) }
-        }
-        .transition(.opacity)
+    /// A gift card the buyer holds is paying: the gift card pill offers to
+    /// use another in its place.
+    private var paysWithHeldGiftCard: Bool {
+        model.heldGiftCard != nil && model.funding == .heldGiftCard
     }
 
-    private func appliedRow(_ label: String, _ code: String, remove: @escaping () async -> Void) -> some View {
-        HStack {
-            Label {
-                Text(FactLine.join([label, code], keepingPartsWhole: false)).font(SessionsTypography.rowSubtitle)
-            } icon: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sessionsPositiveText)
-            }
-            Spacer()
-            Button(L10n.string("checkout.removeCode")) { Task { await remove() } }
-                .font(SessionsTypography.caption.weight(.semibold))
-                .tint(brand.accentTextColor)
+    /// What each applied code took off, once the preview has priced it: a
+    /// gift card's share is never more than the total it pays.
+    private var applied: [AppliedCheckoutCode] {
+        var codes: [AppliedCheckoutCode] = []
+        if let code = model.appliedDiscountCode {
+            let amount = model.preview.map(\.discount).flatMap { $0 > 0 ? model.seller.money($0) : nil }
+            codes.append(AppliedCheckoutCode(kind: .discount, code: code, amount: amount))
         }
-        .transition(.sessionsCollapse)
+        if let code = model.appliedGiftCardCode {
+            let amount = model.preview.flatMap { $0.giftCard > 0 ? model.seller.money(min($0.giftCard, $0.total)) : nil }
+            codes.append(AppliedCheckoutCode(kind: .giftCard, code: code, amount: amount))
+        }
+        return codes
     }
 }
 

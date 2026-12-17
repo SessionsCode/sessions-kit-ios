@@ -51,7 +51,10 @@ public final class RedeemGiftCardModel {
         case failed(String)
     }
 
-    var code = ""
+    var code = "" {
+        // Typing again takes back the last refusal's message.
+        didSet { if code != oldValue, case .failed = state { state = .idle } }
+    }
     private(set) var state: State = .idle
 
     private let client: GraphQLClient
@@ -86,38 +89,45 @@ public final class RedeemGiftCardModel {
 }
 
 /// Redeem a gift card code against one business — the account hub (white
-/// label) and a business page (Go) open the same sheet.
+/// label) and a business page (Go) open the same sheet. It draws the
+/// checkout's gift card sheet (``CheckoutCodeForm``): the business's card
+/// filling in as the code is typed, the same field and the same help, so
+/// redeeming and paying with a card look alike.
 public struct RedeemGiftCardSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.brandTheme) private var brand
 
     @State var model: RedeemGiftCardModel
+    /// The business whose card it is, for the card face; nil takes the
+    /// app's own (`\.productCardIssuer`).
+    let issuer: ProductCardIssuer?
     /// Called after a successful redemption so the account can refresh.
     let onRedeemed: () async -> Void
 
-    public init(model: RedeemGiftCardModel, onRedeemed: @escaping () async -> Void) {
+    public init(model: RedeemGiftCardModel, issuer: ProductCardIssuer? = nil, onRedeemed: @escaping () async -> Void) {
         _model = State(initialValue: model)
+        self.issuer = issuer
         self.onRedeemed = onRedeemed
+    }
+
+    private var failure: String? {
+        if case .failed(let message) = model.state { return message }
+        return nil
     }
 
     public var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
-                    Image(systemName: "giftcard")
-                        .font(SessionsTypography.heroSymbol)
-                        .foregroundStyle(brand.accentTextColor)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, SessionsSpacing.lg)
-
-                    Text(L10n.string("giftcard.redeem.description"))
-                        .font(SessionsTypography.rowSubtitle)
-                        .foregroundStyle(Color.sessionsSubduedText)
-
-                    TextField(L10n.string("giftcard.code"), text: $model.code)
-                        .textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
+                    CheckoutCodeForm(
+                        kind: .giftCard,
+                        text: $model.code,
+                        error: failure,
+                        isEnabled: model.state != .working && !isRedeemed,
+                        issuer: issuer
+                    ) {
+                        redeem()
+                    }
 
                     if case .redeemed(let balance) = model.state {
                         Label(redeemedMessage(balance), systemImage: "checkmark.circle.fill")
@@ -126,32 +136,46 @@ public struct RedeemGiftCardSheet: View {
                             .transition(.sessionsCollapse)
                         Button(L10n.string("action.done")) { dismiss() }
                             .buttonStyle(.sessions(.secondary))
+                            .transition(.sessionsCollapse)
                     } else {
                         Button {
-                            Task {
-                                await model.redeem()
-                                if case .redeemed = model.state { await onRedeemed() }
-                            }
+                            redeem()
                         } label: {
                             Text(L10n.string("giftcard.redeem.button"))
                         }
                         .buttonStyle(.sessions(.primary, isLoading: model.state == .working))
                         .disabled(!model.canSubmit)
-
-                        if case .failed(let message) = model.state {
-                            SessionsInlineError(message)
-                        }
+                        .transition(.sessionsCollapse)
                     }
                 }
-                .padding()
+                .padding(.horizontal, SessionsSpacing.lg)
+                .padding(.top, SessionsSpacing.xs)
+                .padding(.bottom, SessionsSpacing.lg)
                 .sessionsAnimation(value: model.state)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .background(brand.surfaceSecondaryBackground)
             .navigationTitle(L10n.string("giftcard.redeem.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                SessionsCloseToolbarItem()
+                SessionsCloseToolbarItem(isEnabled: model.state != .working)
             }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(brand.surfaceSecondaryBackground)
+    }
+
+    private var isRedeemed: Bool {
+        if case .redeemed = model.state { return true }
+        return false
+    }
+
+    private func redeem() {
+        guard model.canSubmit else { return }
+        Task {
+            await model.redeem()
+            if case .redeemed = model.state { await onRedeemed() }
         }
     }
 

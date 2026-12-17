@@ -43,6 +43,9 @@ final class BusinessCatalogModel {
         var guestCheckout: GuestCheckoutPolicy = .disabled
         /// Whether checkout adds sales tax on top of its prices.
         var taxAddedAtCheckout = false
+        /// Whether checkout offers a discount pill and a gift card pill.
+        var hasDiscounts = true
+        var hasGiftCards = true
     }
 
     struct Instructor: Identifiable, Sendable, Hashable {
@@ -133,7 +136,9 @@ final class BusinessCatalogModel {
                     enabled: business.guestCheckoutEnabled,
                     siteKey: services?.botChallenge.siteKey
                 ),
-                taxAddedAtCheckout: business.taxAddedAtCheckout ?? false
+                taxAddedAtCheckout: business.taxAddedAtCheckout ?? false,
+                hasDiscounts: business.hasDiscounts ?? true,
+                hasGiftCards: business.hasGiftCards ?? true
             ),
             products: Self.products(
                 from: business.products.nodes,
@@ -192,7 +197,9 @@ extension BusinessCatalogModel {
             currencyCode: payload.header.currency,
             taxAddedAtCheckout: payload.header.taxAddedAtCheckout,
             iconURL: payload.header.iconURL,
-            businessId: payload.header.id
+            businessId: payload.header.id,
+            hasDiscounts: payload.header.hasDiscounts,
+            hasGiftCards: payload.header.hasGiftCards
         )
     }
 }

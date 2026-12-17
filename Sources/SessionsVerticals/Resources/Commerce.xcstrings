@@ -47,29 +47,6 @@
         }
       }
     },
-    "balance.apply": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apply"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aplicar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appliquer"
-          }
-        }
-      }
-    },
     "balance.coversAll": {
       "extractionState": "manual",
       "localizations": {
@@ -116,29 +93,6 @@
         }
       }
     },
-    "balance.giftCardCode": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gift card code"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Código de tarjeta de regalo"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Code de carte-cadeau"
-          }
-        }
-      }
-    },
     "balance.outstanding": {
       "extractionState": "manual",
       "localizations": {
@@ -181,29 +135,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Payer %@"
-          }
-        }
-      }
-    },
-    "balance.remove": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quitar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retirer"
           }
         }
       }

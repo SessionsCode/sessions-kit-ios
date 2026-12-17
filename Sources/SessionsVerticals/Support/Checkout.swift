@@ -17,6 +17,7 @@ enum L10n {
         case account = "Account"
         case bookings = "Bookings"
         case challenges = "Challenges"
+        case codes = "Codes"
         case commerce = "Commerce"
         case discovery = "Discovery"
         case leagues = "Leagues"

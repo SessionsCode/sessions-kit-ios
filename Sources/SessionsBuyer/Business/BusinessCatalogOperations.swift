@@ -25,6 +25,8 @@ struct BlueprintBusinessQuery: CachedGraphQLOperation {
         name
         guestCheckoutEnabled
         taxAddedAtCheckout
+        hasDiscounts
+        hasGiftCards
         localization {
           timezone
           currency
@@ -199,6 +201,10 @@ struct BlueprintBusinessQuery: CachedGraphQLOperation {
             let guestCheckoutEnabled: Bool
             /// Optional so a kept answer from before the field still decodes.
             let taxAddedAtCheckout: Bool?
+            /// Optional so a kept answer from before the field still decodes.
+            let hasDiscounts: Bool?
+            /// Optional so a kept answer from before the field still decodes.
+            let hasGiftCards: Bool?
             let name: String
             let localization: Localization
             let url: URLFields

@@ -56,7 +56,7 @@ struct SessionBookingQuery: CachedGraphQLOperation {
           coverImage { url(width: 400) thumbhash }
           # The booked confirmation's full-width hero: the wide cover first.
           heroImage: coverImage { url(width: 1200) }
-          business { id name handle guestCheckoutEnabled localization { timezone } brand { icon { url(width: 96, height: 96) thumbhash } } stripe { testRecordClearing } }
+          business { id name handle guestCheckoutEnabled hasDiscounts hasGiftCards localization { timezone } brand { icon { url(width: 96, height: 96) thumbhash } } stripe { testRecordClearing } }
           \(registrationBlocksSelection)
         }
         registration {
@@ -213,6 +213,10 @@ struct SessionBookingQuery: CachedGraphQLOperation {
                 }
                 /// Optional so a cached answer from before it was asked still decodes.
                 var stripe: Stripe? = nil
+                /// Optional so a cached answer from before it was asked still decodes.
+                var hasDiscounts: Bool? = nil
+                /// Optional so a cached answer from before it was asked still decodes.
+                var hasGiftCards: Bool? = nil
                 let id: ID; let name: String; let guestCheckoutEnabled: Bool }
             let id: ID
             let name: String
@@ -728,6 +732,7 @@ struct PreviewSessionCheckoutQuery: GraphQLOperation {
         taxCalculationId: $taxCalculationId
       ) {
         subtotal discountTotal taxTotal taxBreakdown { jurisdiction amount } tipTotal donationTotal total taxCalculationId
+        applied { kind amount }
         errors { field message }
       }
     }
@@ -748,7 +753,25 @@ struct PreviewSessionCheckoutQuery: GraphQLOperation {
             let donationTotal: Int?
             let total: Int
             let taxCalculationId: String?
+            /// What each code took off (`discountCode`, `giftCard`).
+            /// Optional so an answer without it still decodes.
+            let applied: [Applied]?
             let errors: [OperationErrorData]
+
+            struct Applied: Decodable, Sendable {
+                let kind: String
+                let amount: Int
+            }
+
+            /// The credit one kind of code took off, if it took any.
+            func credit(_ kind: String) -> Int? {
+                applied?.first { $0.kind == kind }?.amount
+            }
+
+            /// The message the server wrote for a field.
+            func message(for field: String) -> String? {
+                errors.first { $0.field?.last == field }?.message
+            }
         }
         let previewCheckout: Preview
     }

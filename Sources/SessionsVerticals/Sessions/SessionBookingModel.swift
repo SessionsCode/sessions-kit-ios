@@ -163,6 +163,8 @@ public struct BookableSession: Sendable {
     public let businessHandle: String?
     /// Whether a signed-out buyer can book as a guest.
     public let guestCheckout: GuestCheckoutPolicy
+    /// The code pills checkout offers: a kind only when the business has it.
+    let offeredCodes: [CheckoutCodeKind]
     let stripePublishableKey: String?
     public let price: Int
     public let availability: SessionAvailability?
@@ -483,6 +485,10 @@ public struct BookableSession: Sendable {
         businessName = activity.business.name
         businessHandle = activity.business.handle?.nilIfBlank
         guestCheckout = GuestCheckoutPolicy(enabled: activity.business.guestCheckoutEnabled, siteKey: botChallengeSiteKey)
+        offeredCodes = CheckoutCodeKind.offered(
+            discounts: activity.business.hasDiscounts ?? true,
+            giftCards: activity.business.hasGiftCards ?? true
+        )
         stripePublishableKey = activity.stripePublishableKey
         price = data.paymentResolution?.price ?? data.price
         availability = data.availability.flatMap(SessionAvailability.init(rawValue:))
@@ -791,6 +797,9 @@ public final class SessionBookingModel {
             if giftCardId != nil {
                 if creditId != nil { creditId = nil }
                 if buyPassId != nil { buyPassId = nil }
+                // The held card picked again puts a gift card code applied
+                // from the sheet aside: an order spends one gift card.
+                if appliedGiftCardCode != nil { appliedGiftCardCode = nil }
             }
             schedulePreview()
         }
@@ -837,8 +846,21 @@ public final class SessionBookingModel {
     public var donationText = "" {
         didSet { schedulePreview() }
     }
-    public var discountCode = ""
-    public var giftCardCode = ""
+    /// What's typed in the code sheets; nothing is sent until it applies.
+    /// Typing again takes back the last refusal's message.
+    public var discountCode = "" {
+        didSet { if discountCode != oldValue { discountCodeError = nil } }
+    }
+    public var giftCardCode = "" {
+        didSet { if giftCardCode != oldValue { giftCardCodeError = nil } }
+    }
+    /// The codes the preview accepted, which every quote and the checkout
+    /// carry.
+    public private(set) var appliedDiscountCode: String?
+    public private(set) var appliedGiftCardCode: String?
+    public private(set) var discountCodeError: String?
+    public private(set) var giftCardCodeError: String?
+    public private(set) var isApplyingCode = false
     /// Who the booking is for. A guest prices with the viewer's guest passes.
     /// Who the booking just made was for. The session reloads once it's
     /// booked, and a viewer who now holds a place loses "Myself" from the
@@ -2522,12 +2544,12 @@ public final class SessionBookingModel {
 
     /// The gift card the buyer holds here, while it is a way to pay — the
     /// web's filters: never on a waitlist join or a booking paid later (no
-    /// money moves), and not beside a discount code; a typed gift card code
-    /// keeps it only when it is that card's.
+    /// money moves), and not beside an applied discount code. A gift card
+    /// code applied from the code sheet stands in for it while it is applied
+    /// (the row stays, unpicked, so picking it again puts that code aside).
     public var offeredGiftCard: HeldGiftCard? {
         guard let detail, let card = detail.giftCardOption, !joinsWaitlist, !detail.defersPayment else { return nil }
-        guard discountCode.nilIfBlank == nil else { return nil }
-        if let typed = giftCardCode.nilIfBlank, typed.caseInsensitiveCompare(card.code) != .orderedSame { return nil }
+        guard appliedDiscountCode == nil else { return nil }
         return card
     }
 
@@ -2556,10 +2578,10 @@ public final class SessionBookingModel {
         return card.payDetail(total: totalBeforeGiftCard, money: money)
     }
 
-    /// The gift card code the order spends: the typed one, else the held
-    /// card's while it pays.
+    /// The gift card code the order spends: the one applied from the code
+    /// sheet, else the held card's while it pays.
     var checkoutGiftCardCode: String? {
-        giftCardCode.nilIfBlank ?? spendingGiftCard?.code
+        appliedGiftCardCode ?? spendingGiftCard?.code
     }
 
     /// The business takes payments in test mode (every demo business): the
@@ -2753,7 +2775,7 @@ public final class SessionBookingModel {
                 useEntitlement: creditId
             ))] + guestItems,
             formData: form.formData,
-            discountCode: discountCode.nilIfBlank,
+            discountCode: appliedDiscountCode,
             giftCardCode: checkoutGiftCardCode,
             tipAmount: tipAmount,
             donationAmount: donationAmount,
@@ -2974,8 +2996,86 @@ public final class SessionBookingModel {
         }
     }
 
-    public func applyCodes() {
+    /// What the applied discount takes off, from the current quote.
+    public var appliedDiscountAmount: Int? {
+        guard appliedDiscountCode != nil, let preview = currentPreview, preview.discountTotal > 0 else { return nil }
+        return preview.discountTotal
+    }
+
+    /// What the applied gift card covers, from the current quote: never
+    /// more than the total it pays.
+    public var appliedGiftCardAmount: Int? {
+        guard appliedGiftCardCode != nil, let preview = currentPreview,
+              let credit = preview.credit("giftCard"), credit > 0 else { return nil }
+        return min(credit, preview.total)
+    }
+
+    /// Tries the typed discount code; it sticks only when the server credits it.
+    public func applyDiscountCode() async {
+        guard let candidate = discountCode.nilIfBlank, !isApplyingCode else { return }
+        isApplyingCode = true
+        discountCodeError = nil
+        defer { isApplyingCode = false }
+        switch await quote(discountCode: candidate, giftCardCode: appliedGiftCardCode) {
+        case .success(let priced) where (priced.credit("discountCode") ?? 0) > 0 || priced.discountTotal > 0:
+            appliedDiscountCode = candidate
+            discountCode = ""
+            schedulePreview()
+        case .success(let priced):
+            discountCodeError = priced.message(for: "discountCode") ?? L10n.string("checkout.discountCode.invalid")
+        case .failure(let message):
+            discountCodeError = message.text
+        }
+    }
+
+    /// Tries the typed gift-card code; it sticks only when it covers something.
+    public func applyGiftCardCode() async {
+        guard let candidate = giftCardCode.nilIfBlank, !isApplyingCode else { return }
+        isApplyingCode = true
+        giftCardCodeError = nil
+        defer { isApplyingCode = false }
+        switch await quote(discountCode: appliedDiscountCode, giftCardCode: candidate) {
+        case .success(let priced) where (priced.credit("giftCard") ?? 0) > 0:
+            // A code applied from the sheet replaces the held card for this
+            // checkout; the card pays the rest.
+            giftCardId = nil
+            appliedGiftCardCode = candidate
+            giftCardCode = ""
+            schedulePreview()
+        case .success(let priced):
+            giftCardCodeError = priced.message(for: "giftCardCode") ?? L10n.string("checkout.giftCardCode.invalid")
+        case .failure(let message):
+            giftCardCodeError = message.text
+        }
+    }
+
+    public func removeDiscountCode() {
+        appliedDiscountCode = nil
+        discountCodeError = nil
         schedulePreview()
+    }
+
+    public func removeGiftCardCode() {
+        appliedGiftCardCode = nil
+        giftCardCodeError = nil
+        schedulePreview()
+    }
+
+    private struct QuoteFailure: Error { let text: String }
+
+    /// One quote with the codes to try in place of the applied ones, run at
+    /// once rather than on the picks' debounce.
+    private func quote(discountCode: String?, giftCardCode: String?) async -> Result<PreviewSessionCheckoutQuery.Data.Preview, QuoteFailure> {
+        guard var input = checkoutInput(taxCalculationId: nil, preview: true) else {
+            return .failure(QuoteFailure(text: L10n.string("checkout.discountCode.invalid")))
+        }
+        input.discountCode = discountCode
+        input.giftCardCode = giftCardCode
+        do {
+            return .success(try await host.client.run(PreviewSessionCheckoutQuery(variables: input)).previewCheckout)
+        } catch {
+            return .failure(QuoteFailure(text: error.sessionsFriendlyMessage))
+        }
     }
 
     public func submit() async {

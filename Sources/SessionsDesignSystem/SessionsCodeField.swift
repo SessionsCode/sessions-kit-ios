@@ -67,8 +67,7 @@ public struct SessionsCodeField: View {
             text = ""
             focused = true
             guard !reduceMotion else { return }
-            shake = 0
-            withAnimation(.linear(duration: 0.42)) { shake = 1 }
+            withAnimation(.linear(duration: 0.42)) { shake += 1 }
         }
         .task {
             guard autoFocus else { return }
@@ -200,17 +199,25 @@ private struct CodeBox: View {
     }
 }
 
-/// A short horizontal damped wobble: "no", without words.
-private struct ShakeEffect: GeometryEffect {
-    var travel: CGFloat
+/// A short horizontal damped wobble: "no", without words. Animate `travel`
+/// up by 1 (linear, about 0.42s) to play it once — each whole step is one
+/// wobble, so adding 1 again plays it again; skip it under Reduce Motion.
+/// The sign-in code's boxes and a checkout code's field shake with it.
+public struct ShakeEffect: GeometryEffect {
+    public var travel: CGFloat
 
-    var animatableData: CGFloat {
+    public init(travel: CGFloat) {
+        self.travel = travel
+    }
+
+    public var animatableData: CGFloat {
         get { travel }
         set { travel = newValue }
     }
 
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        let offset = sin(travel * .pi * 6) * 8 * (1 - travel)
+    public func effectValue(size: CGSize) -> ProjectionTransform {
+        let phase = travel - travel.rounded(.down)
+        let offset = sin(phase * .pi * 6) * 8 * (1 - phase)
         return ProjectionTransform(CGAffineTransform(translationX: offset, y: 0))
     }
 }

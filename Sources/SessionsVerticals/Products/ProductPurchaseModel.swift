@@ -21,6 +21,12 @@ public struct ProductSeller: Sendable, Hashable {
     /// The business's id, for the gift cards the buyer holds there. Nil
     /// leaves them unread, and the card the only way to pay.
     public var businessId: ID?
+    /// Whether the business has discount codes and gift cards
+    /// (`hasDiscounts`, `hasGiftCards`): checkout offers a pill only for a
+    /// kind it has. True when unknown, so a caller that hasn't asked still
+    /// offers both.
+    public var hasDiscounts: Bool
+    public var hasGiftCards: Bool
     public init(
         name: String,
         timeZone: TimeZone = .current,
@@ -28,10 +34,14 @@ public struct ProductSeller: Sendable, Hashable {
         currencyCode: String = "CAD",
         taxAddedAtCheckout: Bool = false,
         iconURL: URL? = nil,
-        businessId: ID? = nil
+        businessId: ID? = nil,
+        hasDiscounts: Bool = true,
+        hasGiftCards: Bool = true
     ) {
         self.iconURL = iconURL
         self.businessId = businessId
+        self.hasDiscounts = hasDiscounts
+        self.hasGiftCards = hasGiftCards
         self.name = name
         self.timeZone = timeZone
         self.guestCheckout = guestCheckout
@@ -125,9 +135,14 @@ public final class ProductPurchaseModel {
     public let seller: ProductSeller
     public let blocks: PurchaseBlockResponses
 
-    /// What's typed in the code fields; nothing is sent until it applies.
-    public var discountCode = ""
-    public var giftCardCode = ""
+    /// What's typed in the code sheets; nothing is sent until it applies.
+    /// Typing again takes back the last refusal's message.
+    public var discountCode = "" {
+        didSet { if discountCode != oldValue { discountCodeError = nil } }
+    }
+    public var giftCardCode = "" {
+        didSet { if giftCardCode != oldValue { giftCardCodeError = nil } }
+    }
     /// The codes the preview accepted, which checkout carries.
     public private(set) var appliedDiscountCode: String?
     public private(set) var appliedGiftCardCode: String?

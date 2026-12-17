@@ -235,6 +235,7 @@ public struct BusinessHomePage<Corner: View>: View {
             if let identity {
                 RedeemGiftCardSheet(
                     model: RedeemGiftCardModel(client: client, businessId: identity.id),
+                    issuer: ProductCardIssuer(name: identity.name, iconURL: identity.iconURL),
                     // The card's balance, and anything on the page it changes.
                     onRedeemed: {
                         await host.reload()

@@ -864,3 +864,120 @@ public struct ProductMiniCard: View {
         .accessibilityHidden(true)
     }
 }
+
+/// A gift card as the code sheets draw it while a code is typed, the way
+/// the web's `ProductCardFace` draws it: the card lit from the upper-left in
+/// the business's surface-dominant blend (74% its surface, 26% its accent,
+/// never the raw accent), with gloss and a shade at the far corner; the mark
+/// bare at the top-left and "GIFT CARD" in small caps at the top-right; the
+/// business's name along the foot over the code filling in group by group
+/// (``GiftCardCodeSlot``). Android's code sheets draw the same card.
+/// Decorative: the field beside it is what VoiceOver reads.
+public struct GiftCardCodeCard: View {
+    let code: String
+    let kindLabel: String
+    let issuer: ProductCardIssuer?
+
+    @Environment(\.brandTheme) private var brand
+
+    public init(code: String, kindLabel: String, issuer: ProductCardIssuer?) {
+        self.code = code
+        self.kindLabel = kindLabel
+        self.issuer = issuer
+    }
+
+    public var body: some View {
+        let face = brand.surfacePrimaryBackground.mix(with: brand.accentColor, by: 0.26, in: .perceptual)
+        let ink = brand.surfacePrimaryText
+        GeometryReader { proxy in
+            let unit = proxy.size.width / 100
+            let shape = RoundedRectangle(cornerRadius: min(brand.radii.lg, unit * 6.5), style: .continuous)
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(ProductCardPaint.face(face))
+                ProductCardPaint.gloss
+                RadialGradient(
+                    colors: [.black.opacity(0.14), .clear],
+                    center: .bottomTrailing, startRadius: 0, endRadius: proxy.size.width * 0.6
+                )
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .top, spacing: unit * 3) {
+                        ProductCardMark(issuer: issuer, size: clamp(unit * 11, 24, 40), ink: ink, fallbackSymbol: "giftcard")
+                        Spacer(minLength: 0)
+                        Text(kindLabel.uppercased(with: .current))
+                            .font(.system(size: clamp(unit * 2.9, 9, 11.5), weight: .bold))
+                            .tracking(clamp(unit * 2.9, 9, 11.5) * 0.12)
+                            .foregroundStyle(ink.opacity(0.78))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: unit * 2)
+                    VStack(alignment: .leading, spacing: unit * 3.5) {
+                        if let name = issuer?.name, !name.isEmpty {
+                            Text(name)
+                                .font(.system(size: clamp(unit * 5, 13, 18), weight: .semibold))
+                                .tracking(-0.2)
+                                .foregroundStyle(ink)
+                                .lineLimit(2)
+                        }
+                        GiftCardCodeSlot(code: code, ink: ink)
+                            .font(.system(size: clamp(unit * 5, 12, 15), weight: .semibold, design: .monospaced))
+                    }
+                }
+                .padding(.horizontal, unit * 7)
+                .padding(.vertical, unit * 6.5)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.3), .clear, .black.opacity(0.2)], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1
+                )
+            )
+        }
+        .aspectRatio(ProductCardFace<EmptyView>.aspectRatio, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+
+    private func clamp(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+        min(high, max(low, value))
+    }
+}
+
+/// A gift card's code along its foot, the way the card prints it: groups of
+/// four, what has been typed in full ink and what is still to come as faint
+/// dots (`TL3F 73JH ···· ····`). Four groups at least, more once the code
+/// runs longer. The face it sits on is decorative; the field beside it is
+/// what VoiceOver reads.
+public struct GiftCardCodeSlot: View {
+    let code: String
+    let ink: Color
+
+    public init(code: String, ink: Color) {
+        self.code = code
+        self.ink = ink
+    }
+
+    /// The typed code's letters and digits in groups of four, the last one
+    /// padded with dots, then whole groups of dots up to `minimumGroups`.
+    public nonisolated static func groups(_ code: String, minimumGroups: Int = 4) -> [(typed: String, rest: String)] {
+        let characters = Array(code.uppercased().filter { $0.isLetter || $0.isNumber })
+        var groups: [(typed: String, rest: String)] = stride(from: 0, to: characters.count, by: 4).map { start in
+            let typed = String(characters[start..<min(start + 4, characters.count)])
+            return (typed, String(repeating: "·", count: 4 - typed.count))
+        }
+        while groups.count < minimumGroups { groups.append(("", "····")) }
+        return groups
+    }
+
+    public var body: some View {
+        HStack(spacing: SessionsSpacing.sm) {
+            ForEach(Array(Self.groups(code).enumerated()), id: \.offset) { _, group in
+                Text("\(Text(verbatim: group.typed).foregroundStyle(ink))\(Text(verbatim: group.rest).foregroundStyle(ink.opacity(0.4)))")
+            }
+        }
+        .tracking(1.6)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .accessibilityHidden(true)
+    }
+}

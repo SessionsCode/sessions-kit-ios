@@ -1987,7 +1987,7 @@ struct CheckoutPaymentFields: View {
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
-    @State private var showCodes = false
+    @State private var addingCode: CheckoutCodeKind?
 
     /// What a way to pay opens when picked (the card's form in its row),
     /// scrolled into view rather than left under the bar.
@@ -2139,33 +2139,59 @@ struct CheckoutPaymentFields: View {
         model.paysByCard && model.subtotal > 0 && !model.joinsWaitlist
     }
 
-    /// "Add code": the discount and gift-card codes, folded away, last in the
-    /// card's row.
+    /// The discount and gift-card codes, last in the card's row: a pill for
+    /// each kind, opening its own sheet, and a row for each applied one.
     private var codes: some View {
-        DisclosureGroup(isExpanded: $showCodes) {
-            VStack(spacing: SessionsSpacing.md) {
-                SessionsFieldGroup([
-                    SessionsField(
-                        id: "code.discount",
-                        label: L10n.string("showtimes.discountCode"),
-                        kind: .code,
-                        text: $model.discountCode
-                    ),
-                    SessionsField(
-                        id: "code.giftCard",
-                        label: L10n.string("showtimes.giftCardCode"),
-                        kind: .code,
-                        text: $model.giftCardCode
-                    ),
-                ])
-                Button(L10n.string("showtimes.applyCodes")) { model.applyCodes() }
-                    .buttonStyle(.sessions(.secondary))
+        CheckoutCodesEntry(
+            offered: model.detail?.offeredCodes ?? CheckoutCodeKind.allCases,
+            applied: appliedCodes,
+            isDisabled: model.isApplyingCode,
+            add: { addingCode = $0 },
+            remove: { kind in
+                switch kind {
+                case .discount: model.removeDiscountCode()
+                case .giftCard: model.removeGiftCardCode()
+                }
             }
-            .padding(.top, SessionsSpacing.md)
-        } label: {
-            Text(L10n.string("showtimes.addCode")).font(SessionsTypography.rowTitle)
+        )
+        .sheet(item: $addingCode) { kind in
+            switch kind {
+            case .discount:
+                CheckoutCodeSheet(
+                    kind: .discount,
+                    text: $model.discountCode,
+                    error: model.discountCodeError,
+                    isApplying: model.isApplyingCode
+                ) {
+                    await model.applyDiscountCode()
+                    return model.appliedDiscountCode != nil
+                }
+            case .giftCard:
+                CheckoutCodeSheet(
+                    kind: .giftCard,
+                    text: $model.giftCardCode,
+                    error: model.giftCardCodeError,
+                    isApplying: model.isApplyingCode,
+                    issuer: model.detail.map {
+                        ProductCardIssuer(name: $0.businessName, iconURL: host.absolute($0.businessIconURL))
+                    }
+                ) {
+                    await model.applyGiftCardCode()
+                    return model.appliedGiftCardCode != nil
+                }
+            }
         }
-        .tint(brand.accentTextColor)
+    }
+
+    private var appliedCodes: [AppliedCheckoutCode] {
+        var codes: [AppliedCheckoutCode] = []
+        if let code = model.appliedDiscountCode {
+            codes.append(AppliedCheckoutCode(kind: .discount, code: code, amount: model.appliedDiscountAmount.map(host.money)))
+        }
+        if let code = model.appliedGiftCardCode {
+            codes.append(AppliedCheckoutCode(kind: .giftCard, code: code, amount: model.appliedGiftCardAmount.map(host.money)))
+        }
+        return codes
     }
 }
 

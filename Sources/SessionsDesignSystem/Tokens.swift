@@ -41,6 +41,14 @@ public enum SessionsTypography {
     /// A digit in a sign-in code's box. Monospaced digits so a row of them
     /// doesn't shimmer as it fills.
     public static let codeDigit = Font.system(.title, design: .rounded).weight(.semibold).monospacedDigit()
+    /// A discount code as it is typed into checkout's code sheet: big,
+    /// monospaced and semibold, so a code reads as a code (`SPRING`).
+    public static let codeEntry = Font.system(.title2, design: .monospaced).weight(.semibold)
+    /// A gift card code as it is typed: a step down from ``codeEntry``, as
+    /// the code is longer.
+    public static let codeEntryCompact = Font.system(.title3, design: .monospaced).weight(.semibold)
+    /// An applied code on its checkout row (`SPRING`, `•••• 32J4`).
+    public static let codeApplied = Font.system(.subheadline, design: .monospaced).weight(.semibold)
 }
 
 /// The self check-in kiosk's type sizes, in points on a tablet, read from a

@@ -32,7 +32,7 @@ struct BalancePaySheet: View {
     @Environment(AccountHost.self) private var host
     @State private var collection: BalancePayment.Collection
     @State private var preview: BalancePayment.Preview?
-    @State private var showsCodeField = false
+    @State private var addingGiftCard = false
     @State private var code = ""
     @State private var appliedCode: String?
     @State private var codeError: String?
@@ -71,12 +71,19 @@ struct BalancePaySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
-                    if collection.businessSellsGiftCards {
-                        giftCard
-                    }
                     if !coversAll, amountDue > 0 {
-                        CheckoutPaymentSection(testMode: isTestMode, testCard: $testCard)
-                            .disabled(payment.isPaying)
+                        CheckoutPaymentSection(
+                            testMode: isTestMode,
+                            testCard: $testCard,
+                            cardExtra: collection.businessSellsGiftCards ? AnyView(giftCard) : nil
+                        )
+                        .disabled(payment.isPaying)
+                        .transition(.sessionsCollapse)
+                    }
+                    // A card that covers it all takes the card's row away;
+                    // the applied card stays in its place, removable.
+                    if coversAll, collection.businessSellsGiftCards {
+                        giftCard
                             .transition(.sessionsCollapse)
                     }
                     if coversAll {
@@ -157,61 +164,30 @@ struct BalancePaySheet: View {
         .sessionsAnimation(value: credit)
     }
 
-    @ViewBuilder
+    /// The gift card in the card's row: a Gift card pill opening its sheet,
+    /// then, once applied, its row with what it covers.
     private var giftCard: some View {
-        if let appliedCode {
-            HStack {
-                Label {
-                    Text("\(L10n.string("balance.giftCard", table: .commerce)) · \(appliedCodeLabel(appliedCode))")
-                        .font(SessionsTypography.rowSubtitle)
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.sessionsPositiveText)
-                }
-                Spacer()
-                Button(L10n.string("balance.remove", table: .commerce)) { remove() }
-                    .font(SessionsTypography.rowSubtitle.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .tint(brand.accentTextColor)
-                    .disabled(payment.isPaying)
+        CheckoutCodesEntry(
+            offered: [.giftCard],
+            applied: appliedCode.map { [AppliedCheckoutCode(kind: .giftCard, code: $0, amount: credit > 0 ? money(credit) : nil)] } ?? [],
+            isDisabled: payment.isPaying || applying,
+            add: { _ in addingGiftCard = true },
+            remove: { _ in remove() }
+        )
+        .sheet(isPresented: $addingGiftCard) {
+            CheckoutCodeSheet(
+                kind: .giftCard,
+                // Typing again takes back the last refusal's message.
+                text: Binding(get: { code }, set: { typed in
+                    if typed != code { codeError = nil }
+                    code = typed
+                }),
+                error: codeError,
+                isApplying: applying
+            ) {
+                await apply()
+                return appliedCode != nil
             }
-            .transition(.sessionsCollapse)
-        } else {
-            VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-                Button {
-                    withAnimation { showsCodeField.toggle() }
-                } label: {
-                    Label(
-                        L10n.string("balance.addGiftCard", table: .commerce),
-                        systemImage: showsCodeField ? "chevron.down" : "chevron.right"
-                    )
-                    .font(SessionsTypography.rowSubtitle.weight(.semibold))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .tint(brand.accentTextColor)
-                if showsCodeField {
-                    VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                        HStack(spacing: SessionsSpacing.sm) {
-                            SessionsFieldGroup([
-                                SessionsField(
-                                    id: "balance.giftCardCode",
-                                    label: L10n.string("balance.giftCardCode", table: .commerce),
-                                    kind: .code,
-                                    text: $code
-                                ),
-                            ])
-                            Button(L10n.string("balance.apply", table: .commerce)) { Task { await apply() } }
-                                .buttonStyle(.sessions(.secondary, isLoading: applying, fullWidth: false))
-                                .disabled(code.nilIfBlank == nil || applying || payment.isPaying)
-                        }
-                        if let codeError { SessionsInlineError(codeError) }
-                    }
-                    .transition(.sessionsCollapse)
-                }
-            }
-            .sessionsAnimation(value: codeError)
         }
     }
 
@@ -247,17 +223,9 @@ struct BalancePaySheet: View {
             preview = priced
             appliedCode = priced.giftCardCode ?? typed
             code = ""
-            showsCodeField = false
         } catch {
             if !error.isCancellation { codeError = error.sessionsFriendlyMessage }
         }
-    }
-
-    /// An applied code as its row says it: a held card by its last four,
-    /// never drawn whole; a typed one as typed.
-    private func appliedCodeLabel(_ code: String) -> String {
-        guard code == heldCode, let last4 = GiftCardCodeLabel.last4(code) else { return code }
-        return "•••• \(last4)"
     }
 
     /// Applies the best gift card the buyer holds at this business, once,
@@ -300,10 +268,12 @@ struct BalancePaySheet: View {
         case .unchanged:
             // Stay up: a refused code goes under its field, anything else here.
             if let message = payment.giftCardError {
+                // Back in its sheet, as typed, with the reason under it.
+                code = appliedCode ?? code
                 codeError = message
                 appliedCode = nil
                 preview = nil
-                showsCodeField = true
+                addingGiftCard = true
             } else if let notice = payment.notice, notice.tone == .critical {
                 error = notice.message
                 payment.notice = nil

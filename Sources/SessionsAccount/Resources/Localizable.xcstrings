@@ -138,23 +138,6 @@
         }
       }
     },
-    "giftcard.code": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gift card code"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Code de carte-cadeau"
-          }
-        }
-      }
-    },
     "giftcard.redeem.button": {
       "extractionState": "manual",
       "localizations": {
@@ -168,23 +151,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Utiliser"
-          }
-        }
-      }
-    },
-    "giftcard.redeem.description": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enter a gift card code to add its balance to your account for this business."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saisissez un code de carte-cadeau pour ajouter son solde à votre compte pour cette entreprise."
           }
         }
       }

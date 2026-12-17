@@ -461,6 +461,7 @@ public struct BuyerAccountView: View {
             if let business = chrome.chrome {
                 RedeemGiftCardSheet(
                     model: RedeemGiftCardModel(client: session.client, businessId: business.id),
+                    issuer: ProductCardIssuer(name: business.name, iconURL: business.iconURL),
                     onRedeemed: { await model?.load() }
                 )
                 .brandTheme(brand)
