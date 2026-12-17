@@ -483,10 +483,13 @@ struct BookedPartyMapSkeleton: View {
     var body: some View {
         let card = RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
         // The shared card skeleton, so it takes a surface's skeleton tint
-        // like every other placeholder on the page.
+        // like every other placeholder on the page, over the map's own
+        // ground and hairline (`SpotMapGround`), so the card the map fades
+        // into is already the map's colour.
         SkeletonView(cornerRadius: \.card)
+            .background(card.spotMapGround(brand))
             .overlay {
-                card.strokeBorder(brand.surfacePrimaryText.opacity(0.1), lineWidth: 1)
+                card.strokeBorder(SpotMapGround.hairline(brand), lineWidth: 1)
             }
             .frame(maxWidth: .infinity)
             .frame(height: SpotMapPartyPreview.height)

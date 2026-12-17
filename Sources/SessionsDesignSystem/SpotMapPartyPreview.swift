@@ -127,15 +127,18 @@ public struct SpotMapPartyPreview: View {
         let layout = layout()
         let inset = layout?.zoomed == true || fills ? 0 : Self.inset
         let corner = flushes ? 0 : brand.radii.card
-        // One quiet surface and a hairline, as the booked map card settled
-        // on: the lit spots are the only accent on the card. A placeholder's
-        // surface carries the skeleton's sweep under the room's spots.
+        // The map's own ground (`SpotMapGround`), as the web's and Android's
+        // booked card and the picker draw it: the surface with a thin wash
+        // of the accent and an accent-traced hairline, so the small map is
+        // the room the buyer picked from, not a grey copy of it. A
+        // placeholder's ground carries the skeleton's sweep under the room's
+        // spots.
         RoundedRectangle(cornerRadius: corner, style: .continuous)
-            .fill(brand.surfacePrimaryText.opacity(0.05))
+            .spotMapGround(brand)
             .modifier(PlaceholderSweep(active: isPlaceholder))
             .overlay {
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(brand.surfacePrimaryText.opacity(flushes ? 0 : 0.1), lineWidth: 1)
+                    .strokeBorder(flushes ? .clear : SpotMapGround.hairline(brand), lineWidth: 1)
             }
             .overlay(alignment: .topLeading) {
                 if let layout {

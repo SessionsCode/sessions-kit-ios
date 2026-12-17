@@ -946,14 +946,23 @@ struct SeatPicker: View {
         .contentShape(Rectangle())
     }
 
+    /// The party list under the map says whose each seat is; chips above it
+    /// would list the same seats a second time. An addition to a booking
+    /// (`picksMany`) leads with them too, so Update booking's map reads as a
+    /// new booking's.
+    private var showsSelectionBar: Bool {
+        model.picksMany || (detail.requiresSeat && !model.showsPartyList)
+    }
+
+    /// The map's hairline (`SpotMapGround`) where its band meets the card.
+    private var mapHairline: some View {
+        Rectangle().fill(SpotMapGround.hairline(brand)).frame(height: 1)
+    }
+
     @ViewBuilder
     private func seats(_ section: SeatSection?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The party list under the map says whose each seat is; chips
-            // above it would list the same seats a second time. An addition
-            // to a booking (`picksMany`) leads with them too, so Update
-            // booking's map reads as a new booking's.
-            if model.picksMany || (detail.requiresSeat && !model.showsPartyList) {
+            if showsSelectionBar {
                 SeatSelectionBar(model: model)
                     .padding(SessionsSpacing.md)
             }
@@ -978,8 +987,16 @@ struct SeatPicker: View {
                 }
             }
             .padding(SessionsSpacing.md)
-            // The map's own ground: a faint accent wash across the card.
-            .background(brand.accentColor.opacity(0.05))
+            // The map's own ground (`SpotMapGround`) across the card, as
+            // the web's picker bleeds its frame through a sheet: a band of
+            // the wash with the map's hairline above and below it.
+            .spotMapGroundBand(brand)
+            .overlay(alignment: .top) {
+                // Only under the selection bar: with nothing above it, the
+                // band starts at the card's own edge.
+                if showsSelectionBar { mapHairline }
+            }
+            .overlay(alignment: .bottom) { mapHairline }
             .sessionsAnimation(value: model.seatsLoad)
             // The error takes the skeleton's place inside the sheet, so
             // VoiceOver hears nothing unless it is told; Android's is a
