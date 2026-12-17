@@ -24,83 +24,160 @@ public struct SpotMapZoomScroll<Content: View>: View {
     @State private var position = ScrollPosition()
     @State private var offset: CGPoint = .zero
     @State private var viewport: CGSize = .zero
-    /// Where a zoom asked the map to scroll, applied once the map has laid
-    /// out at its new size: scrolled sooner, the scroller clamps the offset
-    /// to the smaller map it still has.
-    @State private var pendingScroll: CGPoint?
-    /// The zoom and scroll a pinch started from, so it scales from there
-    /// rather than compounding every frame.
-    @State private var pinchStart: (zoom: CGFloat, offset: CGPoint)?
+    @State private var contentSize: CGSize = .zero
+    /// Where a zoom asked the map to scroll, and how large it asked the map
+    /// to grow. The scroll is applied as the map lays out at its new size and
+    /// kept until it has: scrolled sooner, the scroller cuts it to the
+    /// smaller map it still has — and the fingers often lift before the last
+    /// size lands — so a pinch toward an edge slid the map from under them.
+    @State private var pendingScroll: (target: CGPoint, size: CGSize)?
+    /// The zoom and scroll a pinch started from, and where in the box the
+    /// fingers were, so it scales from there rather than compounding every
+    /// frame.
+    @State private var pinchStart: (zoom: CGFloat, x: SpotMapPinch.Axis, y: SpotMapPinch.Axis, focus: CGPoint)?
 
-    public init(fittedHeight: CGFloat, zoom: Binding<CGFloat>, @ViewBuilder content: @escaping () -> Content) {
+    /// The padding of the card the map sits in: see ``init(fittedHeight:zoom:bleed:content:)``.
+    let bleed: CGFloat
+    /// The card's padding above the map, which it bleeds over the same way.
+    let bleedTop: CGFloat
+
+    /// `bleed` is the padding either side of the map in the card it sits in
+    /// (`bleedTop` the padding above it): the scroller reaches out over it so
+    /// a zoomed map runs to the card's edges, and keeps it as room at that
+    /// end of the scroll, so the map rests where it did and never stops flush
+    /// against an edge. Wherever more of the map lies past an edge, that edge
+    /// fades.
+    public init(fittedHeight: CGFloat, zoom: Binding<CGFloat>, bleed: CGFloat = 0, bleedTop: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) {
         self.fittedHeight = fittedHeight
         self._zoom = zoom
+        self.bleed = bleed
+        self.bleedTop = bleedTop
         self.content = content
     }
 
     public var body: some View {
         ScrollView([.horizontal, .vertical], showsIndicators: false) {
             content()
-                .simultaneousGesture(pinch)
+                .padding(.horizontal, bleed)
+                .padding(.top, bleedTop)
                 // A strip under the map for the − and + buttons, so they
                 // never sit over a row's letter or its last seat.
                 .padding(.bottom, Self.controlsRoom)
         }
         // Fitted, the map fills this box exactly and only scrolls sideways
         // when its seats would be too small to tap, as it always has.
-        .frame(height: fittedHeight + Self.controlsRoom)
+        .frame(height: fittedHeight + Self.controlsRoom + bleedTop)
         .scrollBounceBehavior(.basedOnSize)
+        // Two fingers are the pinch's alone, as on Android: left on, the
+        // scroller's own two-finger pan could put back the scroll it started
+        // from over the one the pinch asked for, and the map grew from its
+        // corner, sliding out from under the fingers.
+        .scrollDisabled(pinchStart != nil)
+        .gesture(SpotMapPinchRecognizer(changed: pinched))
         .scrollPosition($position)
         .onScrollGeometryChange(for: CGPoint.self, of: { $0.contentOffset }) { _, new in offset = new }
         .onScrollGeometryChange(for: CGSize.self, of: { $0.containerSize }) { _, new in viewport = new }
         .onScrollGeometryChange(for: CGSize.self, of: { $0.contentSize }) { _, size in
-            guard let pendingScroll else { return }
-            self.pendingScroll = nil
-            position.scrollTo(point: CGPoint(
-                x: min(pendingScroll.x, max(0, size.width - viewport.width)),
-                y: min(pendingScroll.y, max(0, size.height - viewport.height))
-            ))
+            contentSize = size
+            applyPendingScroll()
         }
+        .mask { edgeFade }
+        // Out over the card's padding.
+        .padding(.horizontal, -bleed)
+        .padding(.top, -bleedTop)
         .overlay(alignment: .bottomTrailing) { controls }
+    }
+
+    /// Scrolls to where the last zoom asked, as far as the map laid out so
+    /// far allows, and stops asking once the map has reached the size the
+    /// zoom asked for.
+    private func applyPendingScroll() {
+        guard let pending = pendingScroll else { return }
+        let room = CGSize(width: max(0, contentSize.width - viewport.width), height: max(0, contentSize.height - viewport.height))
+        position.scrollTo(point: CGPoint(x: min(pending.target.x, room.width), y: min(pending.target.y, room.height)))
+        if abs(contentSize.width - pending.size.width) < 1, abs(contentSize.height - pending.size.height) < 1 {
+            pendingScroll = nil
+        }
+    }
+
+    // MARK: Edges
+
+    /// How far into the map the fade at an edge with more past it reaches.
+    static var edgeFade: CGFloat { 20 }
+
+    /// Opaque where the map shows, fading out toward each edge that has
+    /// more of the map past it.
+    private var edgeFade: some View {
+        let room = CGSize(width: contentSize.width - viewport.width, height: contentSize.height - viewport.height)
+        func stops(_ length: CGFloat, before: Bool, after: Bool) -> [Gradient.Stop] {
+            let share = length > 0 ? min(Self.edgeFade / length, 0.25) : 0
+            return [
+                .init(color: before ? .clear : .black, location: 0),
+                .init(color: .black, location: share),
+                .init(color: .black, location: 1 - share),
+                .init(color: after ? .clear : .black, location: 1),
+            ]
+        }
+        return Rectangle()
+            .fill(LinearGradient(
+                stops: stops(viewport.width, before: offset.x > 0.5, after: offset.x < room.width - 0.5),
+                startPoint: .leading, endPoint: .trailing
+            ))
+            .mask(LinearGradient(
+                stops: stops(viewport.height, before: offset.y > 0.5, after: offset.y < room.height - 0.5),
+                startPoint: .top, endPoint: .bottom
+            ))
     }
 
     // MARK: Pinch
 
-    private var pinch: some Gesture {
-        MagnifyGesture(minimumScaleDelta: 0.01)
-            .onChanged { value in
-                let start = pinchStart ?? (zoom, offset)
-                if pinchStart == nil { pinchStart = start }
-                // Where the fingers started, on screen and on the map as it
-                // was then drawn.
-                let anchor = value.startLocation
-                let onScreen = CGPoint(x: anchor.x - start.offset.x, y: anchor.y - start.offset.y)
-                zoom(to: start.zoom * value.magnification, from: start.zoom, around: anchor, onScreen: onScreen)
-            }
-            .onEnded { _ in pinchStart = nil }
+    /// Two fingers, as they move: `scale` since they touched down, and
+    /// where between them they are now, in the box. The map point that was
+    /// under them stays under them, as they spread and as they drift — the
+    /// same as Android's, where `MagnifyGesture` only ever knew where the
+    /// pinch began.
+    private func pinched(scale: CGFloat, location: CGPoint, ended: Bool) {
+        if ended {
+            pinchStart = nil
+            return
+        }
+        let start = pinchStart ?? (zoom, axes.x, axes.y, location)
+        if pinchStart == nil { pinchStart = start }
+        zoom(
+            to: start.zoom * scale, from: start.zoom,
+            keeping: start.focus, under: location, axes: (start.x, start.y)
+        )
     }
 
-    /// Draws the map at `next` (from `from`), keeping the map point
-    /// `anchor` (in the map as drawn at `from`) at `onScreen` in the box.
-    private func zoom(to next: CGFloat, from: CGFloat, around anchor: CGPoint, onScreen: CGPoint) {
-        let next = min(max(next, 1), Self.maximum)
-        guard next != zoom else { return }
-        let ratio = next / from
-        let target = CGPoint(
-            x: max(0, anchor.x * ratio - onScreen.x),
-            y: max(0, anchor.y * ratio - onScreen.y)
+    /// The scroller as it is now. The map never draws smaller than the box.
+    private var axes: (x: SpotMapPinch.Axis, y: SpotMapPinch.Axis) {
+        (
+            SpotMapPinch.Axis(scroll: offset.x, length: max(contentSize.width, viewport.width)),
+            SpotMapPinch.Axis(scroll: offset.y, length: max(contentSize.height, viewport.height))
         )
+    }
+
+    /// Draws the map at `next` (from `from`, where the scroller was at
+    /// `axes`), keeping the map point that was under `focusFrom` in the box
+    /// under `focusTo`.
+    private func zoom(to next: CGFloat, from: CGFloat, keeping focusFrom: CGPoint, under focusTo: CGPoint, axes: (x: SpotMapPinch.Axis, y: SpotMapPinch.Axis)) {
+        let next = min(max(next, 1), Self.maximum)
+        let ratio = next / from
+        let x = SpotMapPinch.zoom(axes.x, from: focusFrom.x, to: focusTo.x, ratio: ratio, lead: bleed, trail: bleed, viewport: viewport.width)
+        let y = SpotMapPinch.zoom(axes.y, from: focusFrom.y, to: focusTo.y, ratio: ratio, lead: bleedTop, trail: Self.controlsRoom, viewport: viewport.height)
         zoom = next
-        pendingScroll = target
+        pendingScroll = (CGPoint(x: x.scroll, y: y.scroll), CGSize(width: x.length, height: y.length))
+        // Held at 1× or 4×, the map keeps its size and no layout comes to
+        // apply the scroll: two fingers drifting there still move it.
+        applyPendingScroll()
     }
 
     /// − or +: a step around the middle of the box.
     private func step(_ factor: CGFloat) {
         let middle = CGPoint(x: viewport.width / 2, y: viewport.height / 2)
-        zoom(
-            to: zoom * factor, from: zoom,
-            around: CGPoint(x: offset.x + middle.x, y: offset.y + middle.y), onScreen: middle
-        )
+        let next = min(max(zoom * factor, 1), Self.maximum)
+        guard next != zoom else { return }
+        zoom(to: next, from: zoom, keeping: middle, under: middle, axes: axes)
     }
 
     // MARK: Controls
@@ -131,5 +208,40 @@ public struct SpotMapZoomScroll<Content: View>: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)
+    }
+}
+
+/// A pinch that says where between the fingers it is as they move, which
+/// SwiftUI's `MagnifyGesture` never does: only where the pinch began. It
+/// recognizes alongside the scroller's own pan, which the scroller turns off
+/// while two fingers are down.
+private struct SpotMapPinchRecognizer: UIGestureRecognizerRepresentable {
+    let changed: (_ scale: CGFloat, _ location: CGPoint, _ ended: Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPinchGestureRecognizer {
+        let recognizer = UIPinchGestureRecognizer()
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPinchGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        case .began, .changed:
+            // Lifting one finger leaves a pinch of one: hold until the
+            // other comes back, or both lift.
+            guard recognizer.numberOfTouches >= 2 else { return }
+            changed(recognizer.scale, context.converter.localLocation, false)
+        default:
+            changed(1, .zero, true)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Alongside the map's own scroller, which turns its pan off while
+        /// two fingers are down: kept from it, the pinch never began once
+        /// the scroller's pan had.
+        func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool { true }
     }
 }

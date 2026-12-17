@@ -318,6 +318,9 @@ public struct SpotMapCanvas: View {
     let accessibilityLabel: String
     let spotAccessibilityLabel: (SpotMapSpot) -> String
     let onTap: (SpotMapSpot) -> Void
+    /// The padding of the card or row the map sits in, which a zoomed map
+    /// runs out over to its edges (``SpotMapZoomScroll``).
+    let bleed: CGFloat
 
     @Environment(\.brandTheme) private var brand
     @State private var width: CGFloat = 320
@@ -335,8 +338,10 @@ public struct SpotMapCanvas: View {
         framing: CGRect? = nil,
         accessibilityLabel: String,
         spotAccessibilityLabel: @escaping (SpotMapSpot) -> String,
+        bleed: CGFloat = 0,
         onTap: @escaping (SpotMapSpot) -> Void
     ) {
+        self.bleed = bleed
         self.spots = spots
         self.stage = stage
         self.markings = markings.filter(\.isDrawn)
@@ -368,7 +373,7 @@ public struct SpotMapCanvas: View {
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         } else {
-            SpotMapZoomScroll(fittedHeight: layout(zoom: 1).size.height, zoom: $zoom) { map(layout(zoom: zoom)) }
+            SpotMapZoomScroll(fittedHeight: layout(zoom: 1).size.height, zoom: $zoom, bleed: bleed) { map(layout(zoom: zoom)) }
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }

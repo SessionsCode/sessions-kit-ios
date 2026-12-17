@@ -1127,7 +1127,8 @@ struct SeatMapView: View {
 
     var body: some View {
         let geometry = layoutGeometry(zoom: zoom)
-        SpotMapZoomScroll(fittedHeight: layoutGeometry(zoom: 1).size.height, zoom: $zoom) {
+        // Runs out over the card's padding (`seats(_:)`) when zoomed.
+        SpotMapZoomScroll(fittedHeight: layoutGeometry(zoom: 1).size.height, zoom: $zoom, bleed: SessionsSpacing.md, bleedTop: SessionsSpacing.md) {
             Canvas { context, _ in
                 draw(in: &context, geometry: geometry)
             }
