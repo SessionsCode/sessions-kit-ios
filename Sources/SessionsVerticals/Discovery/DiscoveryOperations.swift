@@ -59,6 +59,7 @@ struct GoDiscoveryNearbyQuery: CachedGraphQLOperation {
           id
           name
           handle
+          kind
           structures
           highlights
           localization { timezone }
@@ -98,6 +99,7 @@ struct GoDiscoverySearchQuery: GraphQLOperation {
           id
           name
           handle
+          kind
           structures
           highlights
           localization { timezone }
@@ -147,6 +149,7 @@ struct GoDiscoveryFavoritesQuery: CachedGraphQLOperation {
             id
             name
             handle
+            kind
             structures
             localization { timezone }
             nextBookingAvailability
@@ -345,6 +348,8 @@ struct DiscoveryBusiness: Decodable, Sendable, Hashable, Identifiable {
     let id: ID
     let name: String
     let handle: String
+    /// `showcase` for an example business, whose card says so in its corner.
+    let kind: String?
     let structures: [String]?
     let highlights: [String]?
     let localization: Localization?

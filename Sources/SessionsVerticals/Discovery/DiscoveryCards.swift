@@ -186,6 +186,15 @@ struct DiscoveryBusinessCard: View {
             let shape = RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
             VStack(alignment: .leading, spacing: 0) {
                 DiscoveryCoverBand(business: business, origin: origin)
+                    .overlay(alignment: .topLeading) {
+                        if business.kind == "showcase" {
+                            DiscoveryExampleBadge(palette: palette, kind: .example)
+                                .padding(SessionsSpacing.md)
+                        } else if business.kind == "sample" {
+                            DiscoveryExampleBadge(palette: palette, kind: .sample)
+                                .padding(SessionsSpacing.md)
+                        }
+                    }
                 VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
                     Text(business.name)
                         .font(SessionsTypography.rowTitleStrong)
@@ -216,6 +225,35 @@ struct DiscoveryBusinessCard: View {
             .contentShape(shape)
             .accessibilityElement(children: .combine)
         }
+    }
+}
+
+/// An example or sample business's badge in its card's corner: its mark (an
+/// eye for an example, a key for a sample) and the word, on a chip of the
+/// card's own surface so it reads over a photo or the brand's wash alike. The
+/// web's `DemoBadge` on its discovery card. Only internal staff read a sample
+/// as one here; to everyone else it is `standard`, with no badge.
+private struct DiscoveryExampleBadge: View {
+    enum Kind { case example, sample }
+
+    let palette: DiscoveryCardPalette
+    let kind: Kind
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: kind == .example ? "eye" : "key")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(palette.accent)
+                .accessibilityHidden(true)
+            Text(L10n.string(kind == .example ? "discover.exampleBadge" : "discover.sampleBadge", table: .discovery))
+                .font(SessionsTypography.captionSmall.weight(.semibold))
+                .foregroundStyle(palette.text)
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 8)
+        .frame(minHeight: 20)
+        .background(.ultraThinMaterial, in: Capsule())
+        .background(palette.surface.opacity(0.7), in: Capsule())
     }
 }
 

@@ -26,49 +26,49 @@
       }
     },
     "statusTag.demo.label" : {
-      "comment" : "The profile header's tag beside the business's mark on a live demo business (web businessPublic.demo.tagLabel)",
+      "comment" : "The profile header's tag beside the business's mark on an example business (web businessPublic.demo.tagLabel)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demo"
+            "value" : "Example"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Démo"
+            "value" : "Exemple"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demo"
+            "value" : "Ejemplo"
           }
         }
       }
     },
     "statusTag.demo.title" : {
-      "comment" : "Title of the sheet the Demo tag opens",
+      "comment" : "Title of the sheet the Example tag opens",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is a live demo"
+            "value" : "This is an example business"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ceci est une démo en direct"
+            "value" : "Ceci est une entreprise d’exemple"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esto es una demo en vivo"
+            "value" : "Este es un negocio de ejemplo"
           }
         }
       }
@@ -165,6 +165,150 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus reservas aparecen en tu cuenta de Sessions hasta que termina su sesión, y luego desaparecen."
+          }
+        }
+      }
+    },
+    "statusTag.sample.body" : {
+      "comment" : "The line under the Sample sheet's illustration, before its points (web businessPublic.sample.body)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessions built it to hand to its owner, so they can look around before it’s theirs."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessions l’a créée pour la remettre à son propriétaire, qui peut l’explorer avant qu’elle soit à lui."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessions lo creó para entregárselo a su dueño, que puede recorrerlo antes de que sea suyo."
+          }
+        }
+      }
+    },
+    "statusTag.sample.change" : {
+      "comment" : "The Sample sheet: the team can change anything (web businessPublic.sample.change)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change anything and invite your team. It’s yours to shape."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifiez ce que vous voulez et invitez votre équipe. C’est à vous de la façonner."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia lo que quieras e invita a tu equipo. Es tuyo para darle forma."
+          }
+        }
+      }
+    },
+    "statusTag.sample.keys" : {
+      "comment" : "The Sample sheet: the tag goes once it is taken over (web businessPublic.sample.keys)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once it’s taken over, it’s an ordinary business and the tag goes away."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une fois reprise, c’est une entreprise comme les autres et l’étiquette disparaît."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una vez que lo asumen, es un negocio normal y la etiqueta desaparece."
+          }
+        }
+      }
+    },
+    "statusTag.sample.label" : {
+      "comment" : "The profile header's tag beside the mark on a sample business, seen only by its team (web businessPublic.sample.tagLabel)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sample"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modèle"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra"
+          }
+        }
+      }
+    },
+    "statusTag.sample.team" : {
+      "comment" : "The Sample sheet: who sees the tag (web businessPublic.sample.team)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this business’s team sees this tag. Customers see the business as it is."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seule l’équipe de cette entreprise voit cette étiquette. Les clients voient l’entreprise telle qu’elle est."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo el equipo de este negocio ve esta etiqueta. Los clientes ven el negocio tal como es."
+          }
+        }
+      }
+    },
+    "statusTag.sample.title" : {
+      "comment" : "Title of the sheet the Sample tag opens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is a sample business"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceci est une entreprise modèle"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este es un negocio de muestra"
           }
         }
       }

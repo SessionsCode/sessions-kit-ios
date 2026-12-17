@@ -575,7 +575,7 @@ public enum HeroCornerPlacement: Equatable, Sendable {
 
 // MARK: - Demo / test mode tag
 
-/// The profile header's "Demo" or "Test mode" tag: a soft pill in the
+/// The profile header's "Example", "Sample" or "Test mode" tag: a soft pill in the
 /// brand's accent with a quiet "?", opening a sheet that says what it means.
 /// The web's `HeroHelpTag`.
 private struct HeroStatusTagButton: View {
@@ -591,16 +591,27 @@ private struct HeroStatusTagButton: View {
             explains = true
         } label: {
             HStack(spacing: SessionsSpacing.xs) {
+                // An example or sample business's tag wears its mark, as its
+                // badge does on the web.
+                if let symbol = tag.symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
                 Text(tag.label)
                     .font(SessionsTypography.caption.weight(.semibold))
                     .lineLimit(1)
-                Image(systemName: "questionmark.circle")
-                    .font(.system(size: 15, weight: .medium))
-                    .opacity(0.85)
+                // A mark already says what kind of tag this is; only Test
+                // mode keeps the "?" that hints it explains itself.
+                if tag.symbol == nil {
+                    Image(systemName: "questionmark.circle")
+                        .font(.system(size: 15, weight: .medium))
+                        .opacity(0.85)
+                }
             }
             .foregroundStyle(brand.accentTextColor)
-            .padding(.leading, 12)
-            .padding(.trailing, 6)
+            .padding(.leading, tag.symbol != nil ? 10 : 12)
+            .padding(.trailing, tag.symbol != nil ? 12 : 6)
             .frame(minHeight: 30)
             // A 12% tint all but vanishes on a near-black page; a touch more
             // keeps it reading as a pill.

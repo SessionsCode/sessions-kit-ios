@@ -149,9 +149,13 @@ public struct HomeContext: Sendable, Hashable {
     /// `Business.taxAddedAtCheckout`: the products block's prices read
     /// "+ tax" when checkout adds it.
     public var taxAddedAtCheckout = false
-    /// `Business.kind` is `showcase`: a live demo, where nothing is charged.
-    /// The profile header says so in a "Demo" tag beside the mark.
+    /// `Business.kind` is `showcase`: an example business, where nothing is
+    /// charged. The profile header says so in an "Example" tag beside the mark.
     public var isDemo = false
+    /// `Business.kind` is `sample`: a business built to hand to its owner.
+    /// Only its own team (and internal staff) read it as one, so only they see
+    /// the header's "Sample" tag.
+    public var isSample = false
     /// `Business.stripe.paymentsMode` is `test`: the header's "Test mode"
     /// tag, unless the business is a demo (which is always in test mode).
     /// Everyone sees it, as everyone sees "Demo": a customer sent a test-mode
@@ -167,7 +171,7 @@ public struct HomeContext: Sendable, Hashable {
     /// The profile header's tag beside the mark, which explains itself in a
     /// sheet. The web's `HeroHelpTag`.
     public var statusTag: HomeStatusTag? {
-        HomeStatusTag(isDemo: isDemo, isTestMode: isTestMode)
+        HomeStatusTag(isDemo: isDemo, isSample: isSample, isTestMode: isTestMode)
     }
 
     public init(
@@ -239,16 +243,20 @@ public enum TestModeClearing: Sendable, Hashable {
     }
 }
 
-/// The profile header's self-explaining tag: a live demo, or a business
-/// whose payments are in test mode. A demo wins (it is always in test mode,
-/// and "Demo" says more); neither, no tag.
+/// The profile header's self-explaining tag: an example business, a sample
+/// (shown to its own team), or a business whose payments are in test mode. An
+/// example wins (it is always in test mode, and "Example" says more), then a
+/// sample; none, no tag.
 public enum HomeStatusTag: Sendable, Hashable {
     case demo
+    case sample
     case testMode
 
-    public init?(isDemo: Bool, isTestMode: Bool) {
+    public init?(isDemo: Bool, isSample: Bool = false, isTestMode: Bool) {
         if isDemo {
             self = .demo
+        } else if isSample {
+            self = .sample
         } else if isTestMode {
             self = .testMode
         } else {
@@ -259,6 +267,21 @@ public enum HomeStatusTag: Sendable, Hashable {
     /// `Business.kind` as the wire sends it: a demo is a `showcase`.
     public static func isDemo(kind: String?) -> Bool { kind == "showcase" }
 
+    /// `Business.kind` as the wire sends it: a sample is a `sample` (read as
+    /// `standard` by anyone outside its team).
+    public static func isSample(kind: String?) -> Bool { kind == "sample" }
+
+    /// The tag's mark, leading its word: an eye for an example ("look
+    /// around"), a key for a sample (handed to its owner). Test mode has none;
+    /// its tag ends in a "?" instead.
+    var symbol: String? {
+        switch self {
+        case .demo: "eye"
+        case .sample: "key"
+        case .testMode: nil
+        }
+    }
+
     /// `BusinessStripe.paymentsMode` as the wire sends it.
     public static func isTestMode(paymentsMode: String?) -> Bool { paymentsMode == "test" }
 
@@ -266,6 +289,7 @@ public enum HomeStatusTag: Sendable, Hashable {
     var illustration: ConfirmIllustrationKind {
         switch self {
         case .demo: .demo
+        case .sample: .sample
         case .testMode: .testMode
         }
     }
@@ -281,6 +305,12 @@ public enum HomeStatusTag: Sendable, Hashable {
                 ("clock", L10n.string("statusTag.demo.cleared")),
                 ("person", L10n.string("statusTag.demo.account")),
             ]
+        case .sample:
+            [
+                ("person.2", L10n.string("statusTag.sample.team")),
+                ("gearshape", L10n.string("statusTag.sample.change")),
+                ("key", L10n.string("statusTag.sample.keys")),
+            ]
         case .testMode:
             [
                 ("creditcard", L10n.string("statusTag.testMode.noCharge")),
@@ -292,6 +322,7 @@ public enum HomeStatusTag: Sendable, Hashable {
     var label: String {
         switch self {
         case .demo: L10n.string("statusTag.demo.label")
+        case .sample: L10n.string("statusTag.sample.label")
         case .testMode: L10n.string("statusTag.testMode.label")
         }
     }
@@ -299,6 +330,7 @@ public enum HomeStatusTag: Sendable, Hashable {
     var title: String {
         switch self {
         case .demo: L10n.string("statusTag.demo.title")
+        case .sample: L10n.string("statusTag.sample.title")
         case .testMode: L10n.string("statusTag.testMode.title")
         }
     }
@@ -306,6 +338,7 @@ public enum HomeStatusTag: Sendable, Hashable {
     var body: String {
         switch self {
         case .demo: L10n.string("statusTag.demo.body")
+        case .sample: L10n.string("statusTag.sample.body")
         case .testMode: L10n.string("statusTag.testMode.body")
         }
     }

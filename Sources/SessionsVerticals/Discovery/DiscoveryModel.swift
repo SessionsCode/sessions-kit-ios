@@ -756,6 +756,7 @@ extension DiscoveryBusiness {
             id: id,
             name: name,
             handle: handle,
+            kind: kind,
             structures: structures,
             highlights: highlights,
             localization: localization,
