@@ -7264,40 +7264,6 @@
         }
       }
     },
-    "showtimes.youHave %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You have %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous avez %@"
-          }
-        }
-      }
-    },
-    "showtimes.youHaveSeat %@ %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You have %1$@ · Seat %2$@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous avez %1$@ · Place %2$@"
-          }
-        }
-      }
-    },
     "showtimes.book": {
       "extractionState": "manual",
       "localizations": {
@@ -22863,29 +22829,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tu invitado"
-          }
-        }
-      }
-    },
-    "showtimes.youHaveSpot %@ %@": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You have %1$@ · Spot %2$@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous avez %1$@ · Place %2$@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tienes %1$@ · Lugar %2$@"
           }
         }
       }

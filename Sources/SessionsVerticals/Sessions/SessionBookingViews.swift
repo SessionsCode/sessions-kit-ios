@@ -209,18 +209,6 @@ public struct SessionBookingView: View {
                         .font(SessionsTypography.rowSubtitle)
                         .foregroundStyle(brand.accentTextColor)
                         .accessibilityValue(ticketsLabel(admissions))
-                } else if let admissions = detail.bookedAdmissions {
-                    // A performance's places are tickets and seats; a class's
-                    // are spots, as Android and the web say them.
-                    let places = detail.placeCountLabel(admissions)
-                    Label(
-                        detail.bookedSeat.map {
-                            String(format: L10n.string(detail.saysTicketsForPlaces ? "showtimes.youHaveSeat %@ %@" : "showtimes.youHaveSpot %@ %@"), places, $0)
-                        } ?? String(format: L10n.string("showtimes.youHave %@"), places),
-                        systemImage: detail.saysTicketsForPlaces ? "ticket.fill" : "checkmark.circle.fill"
-                    )
-                    .font(SessionsTypography.rowSubtitle)
-                    .foregroundStyle(brand.accentTextColor)
                 }
 
                 if detail.soldOut && detail.waitlistEnabled && model.joinsWaitlist {
