@@ -156,6 +156,10 @@ public struct HomeContext: Sendable, Hashable {
     /// Only its own team (and internal staff) read it as one, so only they see
     /// the header's "Sample" tag.
     public var isSample = false
+    /// `Business.channels.public.privacy` is `private`: only its team (and,
+    /// when it lets them in, the players on its rosters) can open it, so
+    /// everyone who sees the header's "Private" tag is someone it admits.
+    public var isPrivate = false
     /// `Business.stripe.paymentsMode` is `test`: the header's "Test mode"
     /// tag, unless the business is a demo (which is always in test mode).
     /// Everyone sees it, as everyone sees "Demo": a customer sent a test-mode
@@ -171,7 +175,7 @@ public struct HomeContext: Sendable, Hashable {
     /// The profile header's tag beside the mark, which explains itself in a
     /// sheet. The web's `HeroHelpTag`.
     public var statusTag: HomeStatusTag? {
-        HomeStatusTag(isDemo: isDemo, isSample: isSample, isTestMode: isTestMode)
+        HomeStatusTag(isDemo: isDemo, isSample: isSample, isPrivate: isPrivate, isTestMode: isTestMode)
     }
 
     public init(
@@ -244,19 +248,25 @@ public enum TestModeClearing: Sendable, Hashable {
 }
 
 /// The profile header's self-explaining tag: an example business, a sample
-/// (shown to its own team), or a business whose payments are in test mode. An
-/// example wins (it is always in test mode, and "Example" says more), then a
-/// sample; none, no tag.
+/// (shown to its own team), a private business, or one whose payments are in
+/// test mode. The most telling wins, as the web's top bar orders them: an
+/// example (always in test mode, and "Example" says more), then a sample,
+/// then Private (whose sheet adds that payments are in test mode too); none,
+/// no tag.
 public enum HomeStatusTag: Sendable, Hashable {
     case demo
     case sample
+    /// `private` is a keyword.
+    case privateBusiness
     case testMode
 
-    public init?(isDemo: Bool, isSample: Bool = false, isTestMode: Bool) {
+    public init?(isDemo: Bool, isSample: Bool = false, isPrivate: Bool = false, isTestMode: Bool) {
         if isDemo {
             self = .demo
         } else if isSample {
             self = .sample
+        } else if isPrivate {
+            self = .privateBusiness
         } else if isTestMode {
             self = .testMode
         } else {
@@ -271,14 +281,18 @@ public enum HomeStatusTag: Sendable, Hashable {
     /// `standard` by anyone outside its team).
     public static func isSample(kind: String?) -> Bool { kind == "sample" }
 
+    /// `BusinessPublicChannel.privacy` as the wire sends it.
+    public static func isPrivate(privacy: String?) -> Bool { privacy == "private" }
+
     /// The tag's mark, leading its word: an eye for an example ("look
-    /// around"), a key for a sample (handed to its owner). Test mode has none;
-    /// its tag ends in a "?" instead.
-    var symbol: String? {
+    /// around"), a key for a sample (handed to its owner), the eye closed for
+    /// a private business, and checkout's flask for test mode.
+    var symbol: String {
         switch self {
         case .demo: "eye"
         case .sample: "key"
-        case .testMode: nil
+        case .privateBusiness: "eye.slash"
+        case .testMode: "flask"
         }
     }
 
@@ -290,6 +304,7 @@ public enum HomeStatusTag: Sendable, Hashable {
         switch self {
         case .demo: .demo
         case .sample: .sample
+        case .privateBusiness: .privateBusiness
         case .testMode: .testMode
         }
     }
@@ -297,7 +312,7 @@ public enum HomeStatusTag: Sendable, Hashable {
     /// The sheet's points, each led by its symbol, as the web lists them. The
     /// middle one says what happens to test bookings: deleted with a throwaway
     /// test business, cleared after a week, or kept until cancelled.
-    func points(clearing: TestModeClearing, viewerIsOnTeam: Bool = false) -> [(symbol: String, text: String)] {
+    func points(clearing: TestModeClearing, viewerIsOnTeam: Bool = false, isTestMode: Bool = false) -> [(symbol: String, text: String)] {
         switch self {
         case .demo:
             [
@@ -311,9 +326,19 @@ public enum HomeStatusTag: Sendable, Hashable {
                 ("gearshape", L10n.string("statusTag.sample.change")),
                 ("key", L10n.string("statusTag.sample.keys")),
             ]
+        case .privateBusiness:
+            [
+                ("magnifyingglass", L10n.string("statusTag.private.hidden")),
+            ]
+                // Usually still rehearsing, payments too: its one tag says so.
+                + (isTestMode ? [("flask", L10n.string("statusTag.private.testMode"))] : [])
+                + (viewerIsOnTeam ? [("gearshape", L10n.string("statusTag.private.goPublic"))] : [])
+                // Its one tag hides Test mode's, so it carries how to go live too.
+                + (viewerIsOnTeam && isTestMode ? [("wallet.bifold", L10n.string("statusTag.testMode.goLive"))] : [])
         case .testMode:
             [
-                ("creditcard", L10n.string("statusTag.testMode.noCharge")),
+                // Every way to pay, not just cards.
+                ("wallet.bifold", L10n.string("statusTag.testMode.noCharge")),
                 clearing.point,
             ] + (viewerIsOnTeam ? [("gearshape", L10n.string("statusTag.testMode.goLive"))] : [])
         }
@@ -323,6 +348,7 @@ public enum HomeStatusTag: Sendable, Hashable {
         switch self {
         case .demo: L10n.string("statusTag.demo.label")
         case .sample: L10n.string("statusTag.sample.label")
+        case .privateBusiness: L10n.string("statusTag.private.label")
         case .testMode: L10n.string("statusTag.testMode.label")
         }
     }
@@ -331,6 +357,7 @@ public enum HomeStatusTag: Sendable, Hashable {
         switch self {
         case .demo: L10n.string("statusTag.demo.title")
         case .sample: L10n.string("statusTag.sample.title")
+        case .privateBusiness: L10n.string("statusTag.private.title")
         case .testMode: L10n.string("statusTag.testMode.title")
         }
     }
@@ -339,6 +366,7 @@ public enum HomeStatusTag: Sendable, Hashable {
         switch self {
         case .demo: L10n.string("statusTag.demo.body")
         case .sample: L10n.string("statusTag.sample.body")
+        case .privateBusiness: L10n.string("statusTag.private.body")
         case .testMode: L10n.string("statusTag.testMode.body")
         }
     }

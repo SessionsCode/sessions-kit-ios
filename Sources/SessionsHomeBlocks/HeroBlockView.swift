@@ -378,7 +378,7 @@ struct HeroBlockView: View {
                 if context.statusTag != nil || corner != nil {
                     HStack(spacing: 6) {
                         if let tag = context.statusTag {
-                            HeroStatusTagButton(tag: tag, clearing: context.testModeClearing, viewerIsOnTeam: context.viewerIsOnTeam)
+                            HeroStatusTagButton(tag: tag, clearing: context.testModeClearing, viewerIsOnTeam: context.viewerIsOnTeam, isTestMode: context.isTestMode)
                         }
                         corner?(.profileHeader)
                     }
@@ -584,34 +584,28 @@ private struct HeroStatusTagButton: View {
     let tag: HomeStatusTag
     let clearing: TestModeClearing
     let viewerIsOnTeam: Bool
+    let isTestMode: Bool
     @State private var explains = false
+    /// The mark grows with the word beside it at larger text sizes.
+    @ScaledMetric(relativeTo: .caption) private var markSize: CGFloat = 12
 
     var body: some View {
         Button {
             explains = true
         } label: {
             HStack(spacing: SessionsSpacing.xs) {
-                // An example or sample business's tag wears its mark, as its
-                // badge does on the web.
-                if let symbol = tag.symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .accessibilityHidden(true)
-                }
+                // Every tag wears its mark, as its badge does on the web; the
+                // mark says it is one to tap, so none carries a "?".
+                Image(systemName: tag.symbol)
+                    .font(.system(size: markSize, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text(tag.label)
                     .font(SessionsTypography.caption.weight(.semibold))
                     .lineLimit(1)
-                // A mark already says what kind of tag this is; only Test
-                // mode keeps the "?" that hints it explains itself.
-                if tag.symbol == nil {
-                    Image(systemName: "questionmark.circle")
-                        .font(.system(size: 15, weight: .medium))
-                        .opacity(0.85)
-                }
             }
             .foregroundStyle(brand.accentTextColor)
-            .padding(.leading, tag.symbol != nil ? 10 : 12)
-            .padding(.trailing, tag.symbol != nil ? 12 : 6)
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
             .frame(minHeight: 30)
             // A 12% tint all but vanishes on a near-black page; a touch more
             // keeps it reading as a pill.
@@ -625,7 +619,7 @@ private struct HeroStatusTagButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(tag.accessibilityLabel)
         .sheet(isPresented: $explains) {
-            HeroStatusTagSheet(tag: tag, clearing: clearing, viewerIsOnTeam: viewerIsOnTeam)
+            HeroStatusTagSheet(tag: tag, clearing: clearing, viewerIsOnTeam: viewerIsOnTeam, isTestMode: isTestMode)
         }
     }
 }
@@ -640,6 +634,7 @@ private struct HeroStatusTagSheet: View {
     let tag: HomeStatusTag
     let clearing: TestModeClearing
     let viewerIsOnTeam: Bool
+    let isTestMode: Bool
     /// The words' height, so the sheet rises only as far as they need.
     @State private var contentHeight: CGFloat = 420
 
@@ -667,7 +662,7 @@ private struct HeroStatusTagSheet: View {
                             .foregroundStyle(brand.surfacePrimaryTextSubdued)
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                    ForEach(tag.points(clearing: clearing, viewerIsOnTeam: viewerIsOnTeam), id: \.text) { point in
+                    ForEach(tag.points(clearing: clearing, viewerIsOnTeam: viewerIsOnTeam, isTestMode: isTestMode), id: \.text) { point in
                         HStack(alignment: .center, spacing: SessionsSpacing.md) {
                             Image(systemName: point.symbol)
                                 .font(.body.weight(.medium))

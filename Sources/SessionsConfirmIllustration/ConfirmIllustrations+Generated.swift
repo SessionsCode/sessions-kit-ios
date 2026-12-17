@@ -131,15 +131,20 @@ extension ConfirmIllustrationKind {
                 ConfirmIllustrationPart(.soft, "M73 40h18a11 11 0 0 1 0 22H73a11 11 0 0 1 0-22z", rotate: ConfirmIllustrationRotation(degrees: -8.0, cx: 82.0, cy: 51.0)),
                 ConfirmIllustrationPart(.accent, "M76 51l4.5 4.5 8.5-9", rotate: ConfirmIllustrationRotation(degrees: -8.0, cx: 82.0, cy: 51.0)),
             ]
-        // Explain that a business is in test mode: everything works, nothing real is charged
+        // Explain that a business's payments are in test mode: every way to pay works, nothing real is charged
         case .testMode:
             return [
-                ConfirmIllustrationPart(.card, "M23 12h46a9 9 0 0 1 9 9v44a9 9 0 0 1-9 9H23a9 9 0 0 1-9-9V21a9 9 0 0 1 9-9z"),
-                ConfirmIllustrationPart(.line, "M14 28h64M30 7v9M62 7v9"),
-                ConfirmIllustrationPart(.badge, "M27 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM27 56h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3zM51 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H51a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"),
-                ConfirmIllustrationPart(.soft, "M79 26h10v12l10 17a5 5 0 0 1-4.3 7.5H73.3a5 5 0 0 1-4.3-7.5l10-17z", rotate: ConfirmIllustrationRotation(degrees: 10.0, cx: 84.0, cy: 46.0)),
-                ConfirmIllustrationPart(.accent, "M76 26h16M73 51h22", rotate: ConfirmIllustrationRotation(degrees: 10.0, cx: 84.0, cy: 46.0)),
-                ConfirmIllustrationPart(.dot, "M81 56a2 2 0 1 0 0.01 0zM88 45a1.5 1.5 0 1 0 0.01 0z", rotate: ConfirmIllustrationRotation(degrees: 10.0, cx: 84.0, cy: 46.0)),
+                ConfirmIllustrationPart(.card, "M66 6h10a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H66a6 6 0 0 1-6-6V12a6 6 0 0 1 6-6z"),
+                ConfirmIllustrationPart(.line, "M68 11h6M67.5 22a4 4 0 0 1 0 6M71 19a8.5 8.5 0 0 1 0 12"),
+                ConfirmIllustrationPart(.card, "M16 14h40a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H16a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z", rotate: ConfirmIllustrationRotation(degrees: -10.0, cx: 36.0, cy: 30.0)),
+                ConfirmIllustrationPart(.line, "M10 23h52", rotate: ConfirmIllustrationRotation(degrees: -10.0, cx: 36.0, cy: 30.0)),
+                ConfirmIllustrationPart(.card, "M26 34h40a6 6 0 0 1 6 6v22a6 6 0 0 1-6 6H26a6 6 0 0 1-6-6V40a6 6 0 0 1 6-6z"),
+                ConfirmIllustrationPart(.badge, "M28 42h8a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"),
+                ConfirmIllustrationPart(.line, "M27 60h9M40 60h9M53 60h9"),
+                ConfirmIllustrationPart(.soft, "M86 39a15 15 0 1 0 0.01 0z"),
+                ConfirmIllustrationPart(.accent, "M83 46v5l-5.5 9.2a2 2 0 0 0 1.7 3h13.6a2 2 0 0 0 1.7-3L89 51v-5M81.5 46h9M79.5 57h13"),
+                ConfirmIllustrationPart(.dot, "M84.5 60.2a1.3 1.3 0 1 0 .01 0z"),
+                ConfirmIllustrationPart(.accent, "M99 8v10M94 13h10"),
             ]
         // Explain that a business is an example to look around
         case .demo:
@@ -159,6 +164,16 @@ extension ConfirmIllustrationKind {
                 ConfirmIllustrationPart(.badge, "M27 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM27 56h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3zM51 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H51a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"),
                 ConfirmIllustrationPart(.soft, "M84 37a14 14 0 1 0 0.01 0z"),
                 ConfirmIllustrationPart(.accent, "M78.5 41.5a4.5 4.5 0 1 0 0.01 0zM81.7 49.2L90.5 58M86.5 54l2.6-2.6M89.4 56.9l2.2-2.2"),
+                ConfirmIllustrationPart(.accent, "M98 10v10M93 15h10"),
+            ]
+        // Explain that a business is private: only the people it lets in can see it
+        case .privateBusiness:
+            return [
+                ConfirmIllustrationPart(.card, "M23 12h46a9 9 0 0 1 9 9v44a9 9 0 0 1-9 9H23a9 9 0 0 1-9-9V21a9 9 0 0 1 9-9z"),
+                ConfirmIllustrationPart(.line, "M14 28h64M30 7v9M62 7v9"),
+                ConfirmIllustrationPart(.badge, "M27 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM27 56h10a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H27a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3zM51 38h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H51a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"),
+                ConfirmIllustrationPart(.soft, "M84 37a14 14 0 1 0 0.01 0z"),
+                ConfirmIllustrationPart(.accent, "M75 51c2-3.6 5.3-6 9-6s7 2.4 9 6c-2 3.6-5.3 6-9 6s-7-2.4-9-6zM84 48a3 3 0 1 0 .01 0zM76.5 43.5l15 15"),
                 ConfirmIllustrationPart(.accent, "M98 10v10M93 15h10"),
             ]
         }
@@ -219,4 +234,5 @@ public enum ConfirmIllustrationKind: String, CaseIterable, Sendable {
     case testMode = "test-mode"
     case demo
     case sample
+    case privateBusiness = "private-business"
 }

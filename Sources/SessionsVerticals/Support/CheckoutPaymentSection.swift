@@ -157,15 +157,16 @@ struct TestModeTag: View {
     }
 }
 
-/// What test mode means, opened from its tag: nothing real is charged (the
-/// business hasn't finished connecting payments, or is previewing), how the
-/// test cards work, and that nothing is kept on a real card. The web's
+/// What test mode means, opened from its tag: no real payment is made, by
+/// card or any other method (the business hasn't finished connecting
+/// payments, or is previewing), how the test cards work, and that no payment
+/// details are kept. The web's
 /// `PaymentOptionTag` sheet, in the same words.
 struct TestModeExplainer: View {
     @Environment(\.brandTheme) private var brand
 
     private let points: [(symbol: String, key: String)] = [
-        ("creditcard", "payment.testMode.help.noCharge"),
+        ("wallet.bifold", "payment.testMode.help.noCharge"),
         ("flask", "payment.testMode.help.testCards"),
         ("lock", "payment.testMode.help.nothingSaved"),
     ]
@@ -213,38 +214,25 @@ struct TestModeExplainer: View {
     }
 }
 
-/// The explainer's picture: the test cards fanned out in their brands' own
-/// colours, with the Test mode tag's flask on them, on the tag's caution
-/// wash. The web's and Android's sheets draw the same picture. Decorative.
+/// The explainer's picture: the shared spot illustration of test mode (our
+/// own generic cards, a phone's wallet and the tag's flask, no real brands,
+/// since test mode covers every way to pay) on a soft accent band, as the
+/// business home's Test mode sheet draws it. The web's and Android's sheets
+/// draw the same picture. Decorative.
 struct TestModeIllustration: View {
-    var body: some View {
-        ZStack {
-            card("amex", angle: -12, x: -72)
-            card("mastercard", angle: 12, x: 72)
-            card("visa", angle: 0, x: 0)
-            Image(systemName: "flask.fill")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Color.sessionsWarningText)
-                .frame(width: 40, height: 40)
-                .background(.background, in: Circle())
-                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
-                .offset(x: 0, y: 40)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 128)
-        .background(
-            Color.sessionsWarningText.opacity(0.12),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityHidden(true)
-    }
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.colorScheme) private var colorScheme
 
-    private func card(_ cardBrand: String, angle: Double, x: CGFloat) -> some View {
-        SessionsCardBrandTile(brand: cardBrand, width: 84, height: 54)
-            .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-            .rotationEffect(.degrees(angle))
-            .offset(x: x)
+    var body: some View {
+        ConfirmIllustration(kind: .testMode, accent: brand.accentColor, surface: brand.surfacePrimaryBackground)
+            .frame(height: 104)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, SessionsSpacing.md)
+            .background(
+                brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12),
+                in: RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous)
+            )
+            .accessibilityHidden(true)
     }
 }
 

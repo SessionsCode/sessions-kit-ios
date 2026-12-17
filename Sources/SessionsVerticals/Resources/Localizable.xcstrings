@@ -20495,19 +20495,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Test mode"
+            "value": "Test"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mode test"
+            "value": "Test"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modo de prueba"
+            "value": "Prueba"
           }
         }
       }
@@ -20567,19 +20567,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No real charge is made. The business hasn’t finished connecting payments, or is previewing its checkout."
+            "value": "No real payment is made, by card or any other method. The business hasn’t finished connecting payments, or is previewing its checkout."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun montant réel n’est débité. L’entreprise n’a pas fini de connecter ses paiements, ou prévisualise son paiement en ligne."
+            "value": "Aucun paiement réel n’est effectué, par carte ou par tout autre moyen. L’entreprise n’a pas fini de connecter ses paiements, ou prévisualise son paiement en ligne."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se hace ningún cargo real. El negocio no ha terminado de conectar sus pagos, o está previsualizando su proceso de pago."
+            "value": "No se hace ningún pago real, con tarjeta ni con ningún otro método. El negocio no ha terminado de conectar sus pagos, o está previsualizando su proceso de pago."
           }
         }
       }
@@ -20615,19 +20615,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No card details are kept."
+            "value": "No payment details are kept."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucune donnée de carte n’est conservée."
+            "value": "Aucune donnée de paiement n’est conservée."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se guardan datos de tarjeta."
+            "value": "No se guardan datos de pago."
           }
         }
       }

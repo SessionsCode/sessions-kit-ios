@@ -80,19 +80,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explore and book just like a real customer would."
+            "value" : "It isn’t a real business. Anyone can look around and book like a real customer would."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explorez et réservez comme le ferait un vrai client."
+            "value" : "Ce n’est pas une vraie entreprise. Tout le monde peut l’explorer et réserver comme un vrai client."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Explora y reserva como lo haría un cliente real."
+            "value" : "No es un negocio real. Cualquiera puede recorrerlo y reservar como un cliente real."
           }
         }
       }
@@ -104,19 +104,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bookings and purchases here are free. Nothing is charged to your card."
+            "value" : "Bookings and purchases here are free. Nothing is charged, whatever you pay with."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les réservations et les achats ici sont gratuits. Rien n’est facturé à votre carte."
+            "value" : "Les réservations et les achats ici sont gratuits. Rien n’est facturé, quel que soit votre moyen de paiement."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las reservas y compras aquí son gratis. No se cobra nada a tu tarjeta."
+            "value" : "Las reservas y compras aquí son gratis. No se cobra nada, pagues con lo que pagues."
           }
         }
       }
@@ -313,6 +313,150 @@
         }
       }
     },
+    "statusTag.private.label" : {
+      "comment" : "The Private tag beside the mark on a private business’s home",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privé"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privado"
+          }
+        }
+      }
+    },
+    "statusTag.private.title" : {
+      "comment" : "Title of the sheet the Private tag opens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This business is private"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette entreprise est privée"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este negocio es privado"
+          }
+        }
+      }
+    },
+    "statusTag.private.body" : {
+      "comment" : "What a private business is, in the Private tag’s sheet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only its team, and the people it lets in, can find or open it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seuls son équipe et les personnes qu’elle accepte peuvent la trouver ou l’ouvrir."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo su equipo, y las personas que admite, pueden encontrarlo o abrirlo."
+          }
+        }
+      }
+    },
+    "statusTag.private.hidden" : {
+      "comment" : "Private sheet point: it is off Sessions Go and search",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It doesn’t show up in Sessions Go or in search."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elle n’apparaît ni dans Sessions Go ni dans les recherches."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No aparece en Sessions Go ni en las búsquedas."
+          }
+        }
+      }
+    },
+    "statusTag.private.testMode" : {
+      "comment" : "Private sheet point, when its payments are also in test mode",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its payments are in test mode too, so nothing is charged, whatever you pay with."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ses paiements sont aussi en mode test : rien n’est facturé, quel que soit votre moyen de paiement."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus pagos también están en modo de prueba: no se cobra nada, pagues con lo que pagues."
+          }
+        }
+      }
+    },
+    "statusTag.private.goPublic" : {
+      "comment" : "Private sheet point for its team: how to make it public",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To open it to everyone, an admin turns off Private in Channels › Sessions."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour l’ouvrir à tous, un administrateur désactive Privé dans Canaux › Sessions."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para abrirlo a todos, un administrador desactiva Privado en Canales › Sessions."
+          }
+        }
+      }
+    },
     "statusTag.testMode.label" : {
       "comment" : "The profile header's tag beside the business's mark when its payments are in test mode (web businessPublic.testMode.tagLabel)",
       "extractionState" : "manual",
@@ -320,19 +464,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Test mode"
+            "value" : "Test"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mode test"
+            "value" : "Test"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Modo de prueba"
+            "value" : "Prueba"
           }
         }
       }
@@ -368,19 +512,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Booking, signing up and buying all work here, but none of it is real yet."
+            "value" : "This business isn’t taking real payments yet. Booking, signing up and buying all work here."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Réserver, s’inscrire et acheter fonctionnent ici, mais rien n’est encore réel."
+            "value" : "Cette entreprise n’accepte pas encore de vrais paiements. Réserver, s’inscrire et acheter fonctionnent ici."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reservar, inscribirse y comprar funcionan aquí, pero nada es real todavía."
+            "value" : "Este negocio todavía no acepta pagos reales. Reservar, inscribirse y comprar funcionan aquí."
           }
         }
       }
@@ -392,19 +536,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Checkout takes test cards only, so nothing is charged."
+            "value" : "Every payment is a test, whatever you pay with: a card, a wallet or any other method."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le paiement n’accepte que des cartes de test : rien n’est facturé."
+            "value" : "Chaque paiement est un test, quel que soit le moyen : une carte, un portefeuille numérique ou tout autre moyen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El pago solo acepta tarjetas de prueba, así que no se cobra nada."
+            "value" : "Cada pago es una prueba, pagues con lo que pagues: una tarjeta, una billetera digital o cualquier otro método."
           }
         }
       }
