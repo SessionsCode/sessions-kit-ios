@@ -13,7 +13,7 @@ extension Seat {
     /// The seat as the shared renderer draws it, keyed by its bare id so a
     /// party's ids (bare everywhere in the buyer apps) find it.
     func partySpot(fallbackCell: Double) -> SpotMapSpot {
-        SpotMapSpot(
+        var spot = SpotMapSpot(
             id: bareId,
             label: label,
             number: number,
@@ -28,6 +28,11 @@ extension Seat {
             companion: kind == "companion",
             state: .unavailable
         )
+        // A close-up names the party's own row at its ends.
+        spot.rowLabel = rowLabel
+        spot.sectionId = sectionId
+        spot.rowIndex = rowIndex
+        return spot
     }
 }
 

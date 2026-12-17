@@ -47,11 +47,15 @@ extension SpotMapSpot {
     /// room. Its number stays upright.
     public func quarterTurned() -> SpotMapSpot {
         let at = SpotMapTurn.point(x, y)
-        return SpotMapSpot(
+        var turned = SpotMapSpot(
             id: id, label: label, number: number, x: at.x, y: at.y, rotation: rotation + SpotMapTurn.degrees,
             icon: icon, cellWidth: cellWidth, cellDepth: cellDepth, wheelchair: wheelchair,
             accessible: accessible, companion: companion, state: state
         )
+        turned.rowLabel = rowLabel
+        turned.sectionId = sectionId
+        turned.rowIndex = rowIndex
+        return turned
     }
 }
 

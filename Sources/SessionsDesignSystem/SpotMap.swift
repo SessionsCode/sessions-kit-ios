@@ -153,6 +153,13 @@ public struct SpotMapSpot: Identifiable, Sendable, Hashable {
     /// outlined person badge on its corner.
     public var companion: Bool = false
     public var state: State
+    /// The row's name as the map labels it ("E"); empty when not known. A
+    /// close-up names the party's own lettered rows at their ends.
+    public var rowLabel: String = ""
+    /// The bare id of the section the spot is in: a row is a section's row.
+    public var sectionId: String = ""
+    /// The row's place in its block, stage-nearest first.
+    public var rowIndex: Int = 0
 
     public init(
         id: String, label: String, number: String, x: Double, y: Double, rotation: Double, icon: String?,
