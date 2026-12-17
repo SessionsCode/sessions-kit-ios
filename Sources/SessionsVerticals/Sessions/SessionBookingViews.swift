@@ -1360,7 +1360,7 @@ struct SeatMapView: View {
                 companion: seat.kind == "companion",
                 state: Self.spotState(seat.state)
             )
-            SpotMapDrawing.draw(spot, at: point(seat.x, seat.y, geometry), scale: geometry.scale, in: &context, brand: brand)
+            SpotMapDrawing.draw(spot, at: point(seat.x, seat.y, geometry), scale: geometry.scale, zoom: Double(zoom), in: &context, brand: brand)
             // Not for sale: a disc keeps its faint ring so it reads apart from
             // a taken seat; a drawn seat is told apart by its fainter fill
             // alone, as on the web map.
@@ -1581,7 +1581,9 @@ private struct AccessSwatch: View {
         Canvas { context, size in
             let side = min(size.width, size.height)
             // A seat's badge reaches 0.6 of its radius past the seat's
-            // corner, so the seat takes the box less that overhang.
+            // corner at a swatch's size (well under the badge's cap, so
+            // ``SpotMapDrawing/accessBadge(room:zoom:)`` still straddles it), so
+            // the seat takes the box less that overhang.
             let overhang = kind == .wheelchair ? 0 : SpotMapDrawing.badgeShare * 0.6
             let seat = side / (1 + overhang)
             let center = CGPoint(x: seat / 2, y: side - seat / 2)

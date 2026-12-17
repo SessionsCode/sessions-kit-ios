@@ -407,6 +407,8 @@ public struct SpotMapCanvas: View {
         var minY: Double
         var scale: Double
         var size: CGSize
+        /// How far two fingers have drawn the map in: 1 is fitted.
+        var zoom: Double = 1
     }
 
     /// The map fitted to the width (or its framing), then drawn `zoom` times larger.
@@ -445,7 +447,8 @@ public struct SpotMapCanvas: View {
         let scale = max(Double(width) / extentX, Double(minimumSpot) / max(cell, 0.001)) * Double(zoom)
         return Geometry(
             minX: minX, minY: minY, scale: scale,
-            size: CGSize(width: max(Double(width), extentX * scale), height: extentY * scale)
+            size: CGSize(width: max(Double(width), extentX * scale), height: extentY * scale),
+            zoom: Double(zoom)
         )
     }
 
@@ -523,7 +526,7 @@ public struct SpotMapCanvas: View {
             }
         }
         for spot in spots {
-            SpotMapDrawing.draw(spot, at: point(spot.x, spot.y, geometry), scale: geometry.scale, in: &context, brand: brand)
+            SpotMapDrawing.draw(spot, at: point(spot.x, spot.y, geometry), scale: geometry.scale, zoom: geometry.zoom, in: &context, brand: brand)
         }
     }
 
@@ -603,6 +606,7 @@ public enum SpotMapDrawing {
         _ spot: SpotMapSpot,
         at center: CGPoint,
         scale mapScale: Double,
+        zoom: Double = 1,
         in context: inout GraphicsContext,
         brand: BrandTheme
     ) {
@@ -646,13 +650,29 @@ public enum SpotMapDrawing {
         // Upright whichever way its row turns, like the number.
         local.rotate(by: .degrees(-spot.rotation))
         let upright = labelPoint.applying(CGAffineTransform(rotationAngle: spot.rotation * .pi / 180))
-        // A wheelchair space carries the wheelchair, big, in place of its
-        // number, in the number's own ink so it reads on every state's fill.
+        // A wheelchair space carries the wheelchair, in the number's own ink
+        // so it reads on every state's fill, and its number under it when
+        // there's room for one, as a seat shows its own: the web's
+        // `WHEELCHAIR_SPACE_NUMBERED`.
         if spot.wheelchair {
-            var mark = local.resolve(Image(systemName: "figure.roll"))
-            mark.shading = .color(ink)
-            let side = labelRoom * wheelchairGlyphShare
-            local.draw(mark, in: CGRect(x: upright.x - side / 2, y: upright.y - side / 2, width: side, height: side))
+            if !spot.number.isEmpty, labelRoom * 0.42 >= 8 {
+                let numbered = spaceNumbered
+                SpotMapAccessGlyph.wheelchair.draw(
+                    at: CGPoint(x: upright.x, y: upright.y - labelRoom * numbered.glyphRaise),
+                    side: labelRoom * numbered.glyph, color: ink, stroke: SpotMapAccessGlyph.spaceStroke, in: &local
+                )
+                let size = min(13, labelRoom * numbered.number, labelRoom * 0.9 / (Double(spot.number.count) * 0.6))
+                local.draw(
+                    Text(spot.number)
+                        .font(.system(size: size, weight: .semibold))
+                        .foregroundStyle(ink),
+                    at: CGPoint(x: upright.x, y: upright.y + labelRoom * numbered.numberDrop)
+                )
+            } else {
+                SpotMapAccessGlyph.wheelchair.draw(
+                    at: upright, side: labelRoom * wheelchairGlyphShare, color: ink, stroke: SpotMapAccessGlyph.spaceStroke, in: &local
+                )
+            }
             return
         }
         // A number squeezed under 8pt reads as noise; the map's own
@@ -668,47 +688,71 @@ public enum SpotMapDrawing {
         // A step-free or companion seat keeps its number and wears its badge
         // on the top-right corner, as the web does.
         if spot.accessible || spot.companion {
-            let radius = labelRoom * badgeShare
-            let inset = radius * 0.4
+            let (radius, inset) = accessBadge(room: labelRoom, zoom: zoom)
+            // On a seat that can't be had the badge recedes with it: mixed
+            // into the seat rather than drawn see-through, so the seat's
+            // backrest doesn't show through the disc.
+            let faded = spot.state == .unavailable || spot.state == .withheld
             drawAccessBadge(
                 companion: spot.companion,
                 at: CGPoint(x: upright.x + labelRoom / 2 - inset, y: upright.y - labelRoom / 2 + inset),
                 radius: radius,
-                faded: spot.state == .unavailable || spot.state == .withheld,
-                in: &local,
-                brand: brand
+                ink: faded ? body.mix(with: Self.ink(brand), by: 0.45) : ink,
+                ground: body,
+                in: &local
             )
         }
     }
 
-    /// The step-free badge (a solid disc in the text colour, the wheelchair
-    /// and a ring in the surface colour) or, for a companion seat, the same
-    /// badge turned inside out (a surface disc, an ink ring, a person in ink).
-    /// A solid disc and a hollow one tell apart at any size, where the two
-    /// glyphs alone don't. On a seat that can't be had it recedes with it.
+    /// The access badge's radius on a seat `room` points across, and how far
+    /// in from the corner of that room its centre sits. Small, it is the
+    /// web's: a third of the seat, straddling the corner so it clears the
+    /// number. Drawn big (a full-width picker, a staff sheet) it stops at a
+    /// small icon's size and slides in to sit wholly on the seat's corner,
+    /// where it no longer spills over the row ahead or the seat beside it.
+    /// The cap is the map's fitted size: a map pinched `zoom` times larger
+    /// grows its badges with it, so zooming in to find the step-free row
+    /// makes them bigger too.
+    public static func accessBadge(room: Double, zoom: Double = 1) -> (radius: Double, inset: Double) {
+        let natural = room * badgeShare
+        let radius = min(natural, badgeMaxRadius * max(zoom, 1))
+        return (radius, min(radius, radius * 0.4 + (natural - radius)))
+    }
+
+    /// The step-free badge (a solid disc in the seat's own number ink, the
+    /// wheelchair and a ring in the seat's colour) or, for a companion seat,
+    /// the same badge turned inside out (a disc in the seat's colour, an ink
+    /// ring, a person in ink). A solid disc and a hollow one tell apart at any
+    /// size, where the two glyphs alone don't. In the seat's own two colours,
+    /// it reads as a mark on the seat rather than a sticker over it.
     public static func drawAccessBadge(
-        companion: Bool, at center: CGPoint, radius: Double, faded: Bool,
-        in context: inout GraphicsContext, brand: BrandTheme
+        companion: Bool, at center: CGPoint, radius: Double, ink: Color, ground: Color,
+        in context: inout GraphicsContext
     ) {
-        var badge = context
-        if faded { badge.opacity = 0.45 }
-        let text = brand.surfacePrimaryText
-        let surface = brand.surfacePrimaryBackground
         let disc = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-        badge.fill(disc, with: .color(companion ? surface : text))
-        badge.stroke(disc, with: .color(companion ? text : surface), lineWidth: max(1, radius * (companion ? 0.22 : 0.18)))
-        var glyph = badge.resolve(Image(systemName: companion ? "person.fill" : "figure.roll"))
-        glyph.shading = .color(companion ? text : surface)
-        let side = radius * 1.3
-        badge.draw(glyph, in: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side))
+        context.fill(disc, with: .color(companion ? ground : ink))
+        context.stroke(disc, with: .color(companion ? ink : ground), lineWidth: max(1, radius * (companion ? 0.22 : 0.18)))
+        (companion ? SpotMapAccessGlyph.companion : .wheelchair).draw(
+            at: center, side: radius * 2 * 0.72, color: companion ? ink : ground, stroke: SpotMapAccessGlyph.badgeStroke, in: &context
+        )
     }
 
     /// The badge's radius as a share of the seat's width: the web's 0.27 on
     /// a 0.86 seat.
     public static let badgeShare = 0.27 / 0.86
 
-    /// How much of a wheelchair space's side the wheelchair in it fills.
-    public static let wheelchairGlyphShare = 0.78
+    /// The largest a badge is drawn, in points: a small icon's 14pt across.
+    public static let badgeMaxRadius = 7.0
+
+    /// How much of a wheelchair space's side the wheelchair in it fills: the
+    /// web's `WHEELCHAIR_GLYPH_SHARE`. Enough to name the space at a glance,
+    /// with a margin that keeps it from reading as a road sign.
+    public static let wheelchairGlyphShare = 0.56
+
+    /// A wheelchair space with its number, as shares of its side: the
+    /// wheelchair smaller and raised, the number under it — the web's
+    /// `WHEELCHAIR_SPACE_NUMBERED`.
+    public static let spaceNumbered = (glyph: 0.42, glyphRaise: 0.16, number: 0.34, numberDrop: 0.25)
 
     /// A wheelchair space's corner radius, as a share of its side: the web's
     /// `WHEELCHAIR_CORNER_SHARE`.
@@ -876,5 +920,67 @@ public enum SpotMapDrawing {
             x += pitch
         }
         clipped.fill(bands, with: .color(tone))
+    }
+}
+
+/// The two access marks, on the web's 24-unit grid (`SpotMapView`'s
+/// `WheelchairPaths` / `CompanionPaths`, Android's `AccessGlyph`): a head and
+/// a stroked body, so every client draws the same wheelchair and the same
+/// person, at every size.
+public enum SpotMapAccessGlyph: Sendable {
+    case wheelchair, companion
+
+    /// A badge's strokes, in grid units: the web's `.AccessibleGlyph`.
+    public static let badgeStroke = 2.6
+    /// A wheelchair space's, a touch heavier: the web's `.SpaceGlyph`.
+    public static let spaceStroke = 2.8
+
+    /// The head: centre and radius.
+    private var head: (x: Double, y: Double, r: Double) {
+        switch self {
+        case .wheelchair: (11, 4, 2.4)
+        case .companion: (12, 7.2, 3.4)
+        }
+    }
+
+    /// The stroked body, on the 24-unit grid.
+    var body: Path {
+        Path { path in
+            switch self {
+            case .wheelchair:
+                // M11 8V14h6v5.5h2.2 — the upright back, the seat, the leg
+                // straight down and the foot.
+                path.move(to: CGPoint(x: 11, y: 8))
+                path.addLine(to: CGPoint(x: 11, y: 14))
+                path.addLine(to: CGPoint(x: 17, y: 14))
+                path.addLine(to: CGPoint(x: 17, y: 19.5))
+                path.addLine(to: CGPoint(x: 19.2, y: 19.5))
+                // M11 10.5h4 — the arm.
+                path.move(to: CGPoint(x: 11, y: 10.5))
+                path.addLine(to: CGPoint(x: 15, y: 10.5))
+                // A5.5 5.5 0 1 0 14.71 20.04 from 12.38 11.33 — the wheel,
+                // round the back and under, open where the seat meets it.
+                let center = CGPoint(x: 10.5, y: 16.5)
+                path.move(to: CGPoint(x: 12.38, y: 11.33))
+                path.addArc(center: center, radius: 5.5, startAngle: .degrees(-70), endAngle: .degrees(40), clockwise: true)
+            case .companion:
+                // M5.5 20.5a6.5 6.5 0 0 1 13 0 — the shoulders.
+                path.move(to: CGPoint(x: 5.5, y: 20.5))
+                path.addArc(center: CGPoint(x: 12, y: 20.5), radius: 6.5, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+            }
+        }
+    }
+
+    /// Draws the mark `side` points across, centred on `center`, its strokes
+    /// `stroke` grid units wide.
+    public func draw(at center: CGPoint, side: Double, color: Color, stroke: Double, in context: inout GraphicsContext) {
+        guard side > 0 else { return }
+        var local = context
+        let scale = side / 24
+        local.translateBy(x: center.x - 12 * scale, y: center.y - 12 * scale)
+        local.scaleBy(x: scale, y: scale)
+        let head = head
+        local.fill(Path(ellipseIn: CGRect(x: head.x - head.r, y: head.y - head.r, width: head.r * 2, height: head.r * 2)), with: .color(color))
+        local.stroke(body, with: .color(color), style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
     }
 }

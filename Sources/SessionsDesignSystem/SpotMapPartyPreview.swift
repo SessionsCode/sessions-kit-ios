@@ -537,6 +537,12 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         let shown = room.spots.map { spot in
             var spot = spot
             spot.state = party.contains(spot.id) ? .selected : .unavailable
+            // No step-free or companion badges: they help a person choose a
+            // seat, and on a picture of seats already booked they only crowd
+            // the faces. A wheelchair space stays a space. The card's own
+            // label says who sits where.
+            spot.accessible = false
+            spot.companion = false
             return spot
         }
         let whole = framed?.window ?? CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -547,9 +553,17 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         // trades for the whole room in a sheet (the web's `partyCloseUp`).
         let partyBounds = Self.bounds(of: mine)
         let pitch = Self.pitch(of: mine, among: room.spots)
-        let close: CGRect? = closeUp && box.width > 0 && box.height > 0
+        let framedClose: CGRect? = closeUp && box.width > 0 && box.height > 0
             ? Self.closeUp(room: whole, party: partyBounds, pitch: pitch, box: box)
             : nil
+        // The capsule's corner, and its share of the picture.
+        let across = box.width > 0 ? min(Double(Self.capsuleSize.width / box.width), 1) : Self.capsuleAcross
+        let down = box.height > 0 ? min(Double(Self.capsuleSize.height / box.height), 1) : Self.capsuleDown
+        let seats = mine.map { CGPoint(x: $0.x, y: $0.y) }
+        let corner = Self.capsuleCorner(window: framedClose ?? whole, seats: seats, pitch: pitch, across: across, down: down)
+        // A close-up with floor to spare puts it under the capsule, so the
+        // capsule covers no seat (the web's `clearCapsule`).
+        let close = framedClose.map { Self.clearCapsule(view: $0, room: whole, pitch: pitch, corner: corner, across: across, down: down) }
         let window = if let close {
             close
         } else if fill, box.width > 0, box.height > 0 {
@@ -605,13 +619,9 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
             quiet.rowIndex = spot.rowIndex
             return quiet
         }
-        self.capsuleCorner = Self.capsuleCorner(
-            window: window,
-            seats: mine.map { CGPoint(x: $0.x, y: $0.y) },
-            pitch: pitch,
-            across: box.width > 0 ? min(Double(Self.capsuleSize.width / box.width), 1) : Self.capsuleAcross,
-            down: box.height > 0 ? min(Double(Self.capsuleSize.height / box.height), 1) : Self.capsuleDown
-        )
+        self.capsuleCorner = close != nil
+            ? corner
+            : Self.capsuleCorner(window: window, seats: seats, pitch: pitch, across: across, down: down)
     }
 
     /// The window of `whole` in the box's shape that the box is filled by:
@@ -683,6 +693,76 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         let inX = trailing ? right > 1 - across : left < across
         let inY = lower ? bottom > 1 - down : top < down
         return inX && inY
+    }
+
+    /// The most a close-up widens to give the capsule floor of its own: the
+    /// web's `CAPSULE_ROOM_MAX_GROWTH`.
+    static let capsuleRoomMaxGrowth = 1.25
+
+    /// The close-up moved so its spare floor sits under the capsule — the
+    /// web's `clearCapsule`. A close-up wider than the room it shows (a
+    /// narrow house on a wide card) centred the room with floor either side,
+    /// and the capsule in its corner covered the room's last column. The
+    /// room moves away from the capsule's side, its ring kept, until the
+    /// capsule sits over floor; a little short of floor, the close-up widens
+    /// (up to ``capsuleRoomMaxGrowth``, never to the room's whole depth) so
+    /// it fits. The same down the card when moving across doesn't clear it.
+    public static func clearCapsule(
+        view: CGRect, room: CGRect, pitch: Double, corner: SpotMapFraming.Corner, across: Double, down: Double
+    ) -> CGRect {
+        guard pitch > 0, view.width > 0, view.height > 0 else { return view }
+        let around = pitch * aroundPitches
+        let trailing = corner == .topTrailing || corner == .bottomTrailing
+        let lower = corner == .bottomLeading || corner == .bottomTrailing
+        var moved = view
+        var cleared = false
+        if let x = clearAxis(
+            view: (view.minX, view.width), cross: (view.minY, view.height),
+            room: (room.minX, room.width), roomCross: (room.minY, room.height),
+            around: around, share: across, end: trailing
+        ) {
+            moved = CGRect(x: x.start, y: x.cross, width: x.size, height: x.crossSize)
+            cleared = x.cleared
+        }
+        if !cleared, let y = clearAxis(
+            view: (moved.minY, moved.height), cross: (moved.minX, moved.width),
+            room: (room.minY, room.height), roomCross: (room.minX, room.width),
+            around: around, share: down, end: lower
+        ) {
+            moved = CGRect(x: y.cross, y: y.start, width: y.crossSize, height: y.size)
+        }
+        return moved
+    }
+
+    /// One axis of ``clearCapsule(view:room:pitch:corner:across:down:)``:
+    /// the close-up along it (and `cross`, the other axis, which grows with
+    /// it) moved so the room ends short of the capsule's `share` at the
+    /// `end` of the picture, or starts past it at the start, as far as its
+    /// floor allows. Nil when it has no floor to spare along this axis.
+    private static func clearAxis(
+        view: (start: Double, size: Double), cross: (start: Double, size: Double),
+        room: (start: Double, size: Double), roomCross: (start: Double, size: Double),
+        around: Double, share: Double, end: Bool
+    ) -> (start: Double, size: Double, cross: Double, crossSize: Double, cleared: Bool)? {
+        let grownStart = room.start - around, grownSize = room.size + around * 2
+        guard view.size > grownSize, share < 1 else { return nil }
+        let needed = (room.size + around) / (1 - share)
+        var size = view.size, crossSize = cross.size, crossStart = cross.start
+        if needed > size {
+            let growth = needed / size
+            let grownCrossStart = roomCross.start - around, grownCrossSize = roomCross.size + around * 2
+            // Short of floor by more than the close-up may grow: it only moves.
+            if growth <= capsuleRoomMaxGrowth, cross.size * growth < grownCrossSize {
+                size = needed
+                crossSize = cross.size * growth
+                let center = cross.start + cross.size / 2
+                crossStart = min(max(center - crossSize / 2, grownCrossStart), grownCrossStart + grownCrossSize - crossSize)
+            }
+        }
+        let start = end
+            ? min(grownStart, max(view.start, room.start + room.size - size * (1 - share)))
+            : max(grownStart + grownSize - size, min(view.start, room.start - size * share))
+        return (start, size, crossStart, crossSize, size >= needed - 1e-9)
     }
 
     /// Spot pitches of the room shown around the party on each side, and the
@@ -894,7 +974,7 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
                 var turned = SpotMapSpot(
                     id: spot.id, label: spot.label, number: spot.number, x: spot.y, y: -spot.x,
                     rotation: spot.rotation - 90, icon: spot.icon, cellWidth: spot.cellWidth, cellDepth: spot.cellDepth,
-                    wheelchair: spot.wheelchair, accessible: spot.accessible, state: spot.state
+                    wheelchair: spot.wheelchair, accessible: spot.accessible, companion: spot.companion, state: spot.state
                 )
                 turned.rowLabel = spot.rowLabel
                 turned.sectionId = spot.sectionId
