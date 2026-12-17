@@ -24,6 +24,29 @@
         }
       }
     },
+    "about.kind.physical": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Product"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Producto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Produit"
+          }
+        }
+      }
+    },
     "about.membership": {
       "extractionState": "manual",
       "localizations": {

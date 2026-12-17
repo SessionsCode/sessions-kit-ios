@@ -458,7 +458,7 @@ struct ProductDetailPage: View {
     /// its facts — the web's `aboutSubtitle`: the description as one plain
     /// run, or, without one, the shop's own facts for it ("5 classes · Use
     /// within 3 months · $2.00/class", a membership's allowance and minimum
-    /// term), else what it is ("Gift card"), so the row is never a bare
+    /// term), else what it is ("Gift card", "Product"), so the row is never a bare
     /// heading. The facts are the price board's (``ShopWording/metaParts(_:)``);
     /// what each visit comes to is in checkout's money, as the web's is.
     static func aboutLine(_ product: ProductOffer, seller: ProductSeller, vocabulary: BusinessVocabulary) -> String? {
@@ -469,7 +469,7 @@ struct ProductDetailPage: View {
             let each = Int((Double(product.effectivePrice) / Double(count)).rounded())
             parts.append(vocabulary.productPerSessionPrice(seller.money(each)))
         }
-        return parts.isEmpty ? product.kind.cardLabel : FactLine.join(parts)
+        return parts.isEmpty ? product.kind.aboutFallback : FactLine.join(parts)
     }
 
     private var hairline: some View {

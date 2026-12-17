@@ -104,6 +104,16 @@ extension ProductOffer.Kind {
         }
     }
 
+    /// What the About row says a bought product is when nothing else
+    /// describes it: the card's kind, or "Product" for goods (the web's
+    /// `kindPhysical`, which the card itself leaves unlabelled).
+    var aboutFallback: String {
+        switch self {
+        case .pass, .membership, .giftCard: cardLabel ?? ""
+        case .physical, .other: L10n.string("about.kind.physical", table: .products)
+        }
+    }
+
     /// "About this pass", over the product's details once it's bought.
     var aboutHeading: String {
         switch self {
