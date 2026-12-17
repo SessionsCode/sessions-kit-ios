@@ -25,6 +25,10 @@ public struct SpotMapZoomScroll<Content: View>: View {
     @State private var offset: CGPoint = .zero
     @State private var viewport: CGSize = .zero
     @State private var contentSize: CGSize = .zero
+    /// The edges with more of the map past them, kept apart from `offset`
+    /// so `body` never reads the scroll: a pan redraws the fade only when an
+    /// edge turns on or off, not the whole map on every frame.
+    @State private var more = MoreEdges()
     /// Where a zoom asked the map to scroll, and how large it asked the map
     /// to grow. The scroll is applied as the map lays out at its new size and
     /// kept until it has: scrolled sooner, the scroller cuts it to the
@@ -77,6 +81,7 @@ public struct SpotMapZoomScroll<Content: View>: View {
         .scrollPosition($position)
         .onScrollGeometryChange(for: CGPoint.self, of: { $0.contentOffset }) { _, new in offset = new }
         .onScrollGeometryChange(for: CGSize.self, of: { $0.containerSize }) { _, new in viewport = new }
+        .onScrollGeometryChange(for: MoreEdges.self, of: { moreEdges($0) }) { _, new in more = new }
         .onScrollGeometryChange(for: CGSize.self, of: { $0.contentSize }) { _, size in
             contentSize = size
             applyPendingScroll()
@@ -105,10 +110,35 @@ public struct SpotMapZoomScroll<Content: View>: View {
     /// How far into the map the fade at an edge with more past it reaches.
     static var edgeFade: CGFloat { 20 }
 
+    /// Which edges of the box have more of the map past them.
+    struct MoreEdges: Equatable {
+        var leading = false
+        var trailing = false
+        var top = false
+        var bottom = false
+    }
+
+    /// The edges with more of the map past them, scrolled as `geometry` is.
+    /// The padding at the map's sides and top and the strip under it are
+    /// not more map: scrolled into them, the map's own edge is in view and
+    /// its last column or row draws whole.
+    private func moreEdges(_ geometry: ScrollGeometry) -> MoreEdges {
+        let offset = geometry.contentOffset
+        let room = CGSize(
+            width: geometry.contentSize.width - geometry.containerSize.width,
+            height: geometry.contentSize.height - geometry.containerSize.height
+        )
+        return MoreEdges(
+            leading: offset.x > bleed + 0.5,
+            trailing: offset.x < room.width - bleed - 0.5,
+            top: offset.y > bleedTop + 0.5,
+            bottom: offset.y < room.height - Self.controlsRoom - 0.5
+        )
+    }
+
     /// Opaque where the map shows, fading out toward each edge that has
     /// more of the map past it.
     private var edgeFade: some View {
-        let room = CGSize(width: contentSize.width - viewport.width, height: contentSize.height - viewport.height)
         func stops(_ length: CGFloat, before: Bool, after: Bool) -> [Gradient.Stop] {
             let share = length > 0 ? min(Self.edgeFade / length, 0.25) : 0
             return [
@@ -120,11 +150,11 @@ public struct SpotMapZoomScroll<Content: View>: View {
         }
         return Rectangle()
             .fill(LinearGradient(
-                stops: stops(viewport.width, before: offset.x > 0.5, after: offset.x < room.width - 0.5),
+                stops: stops(viewport.width, before: more.leading, after: more.trailing),
                 startPoint: .leading, endPoint: .trailing
             ))
             .mask(LinearGradient(
-                stops: stops(viewport.height, before: offset.y > 0.5, after: offset.y < room.height - 0.5),
+                stops: stops(viewport.height, before: more.top, after: more.bottom),
                 startPoint: .top, endPoint: .bottom
             ))
     }
@@ -134,8 +164,8 @@ public struct SpotMapZoomScroll<Content: View>: View {
     /// Two fingers, as they move: `scale` since they touched down, and
     /// where between them they are now, in the box. The map point that was
     /// under them stays under them, as they spread and as they drift — the
-    /// same as Android's, where `MagnifyGesture` only ever knew where the
-    /// pinch began.
+    /// same as Android's. SwiftUI's `MagnifyGesture`, used before, only
+    /// ever knew where the pinch began.
     private func pinched(scale: CGFloat, location: CGPoint, ended: Bool) {
         if ended {
             pinchStart = nil
