@@ -138,7 +138,7 @@ public struct SpotMapPartyPreview: View {
             .modifier(PlaceholderSweep(active: isPlaceholder))
             .overlay {
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .strokeBorder(flushes ? .clear : SpotMapGround.hairline(brand), lineWidth: 1)
+                    .strokeBorder(SpotMapGround.hairline(brand), lineWidth: flushes ? 0 : 1)
             }
             .overlay(alignment: .topLeading) {
                 if let layout {
