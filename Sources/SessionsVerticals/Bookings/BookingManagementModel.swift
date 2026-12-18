@@ -253,17 +253,13 @@ public final class BookingManagementModel {
     /// to book on their own. The session is read first, and kept for the sheet.
     public func inviteGuest(sessionAvailability: String?) async -> Bool {
         guard invitesGuestIntoBooking(sessionAvailability: sessionAvailability),
-              let sessionId = booking?.sessionId else { return false }
-        let draft: UpdateBookingDraft
-        if let kept = updateDraft, kept.session.sessionId == sessionId {
-            draft = kept
-        } else {
-            draft = UpdateBookingDraft(manager: self, sessionId: sessionId)
+              let draft = preparedUpdateDraft() else { return false }
+        if draft.needsLoad {
+            draft.needsLoad = false
             await draft.session.load()
         }
         guard draft.takesGuest else { return false }
         // The sheet opens on the session just read rather than reading it again.
-        updateDraft = draft
         openUpdate(addingGuest: true)
         return true
     }
@@ -271,8 +267,23 @@ public final class BookingManagementModel {
     /// Opens Update booking. `addingGuest` stages one new place as it opens —
     /// Invite a guest, and Get more tickets — the web's `addOnOpen`.
     public func openUpdate(addingGuest: Bool = false) {
+        // Made before the sheet is, so its first frame draws from the
+        // client's kept answers rather than a skeleton.
+        _ = preparedUpdateDraft()
         addsGuestOnOpen = addingGuest
         sheet = .update
+    }
+
+    /// The staged change Update booking opens on: the one a dismissed sheet
+    /// kept, else a new one. A new one opens on the session as the client
+    /// last read it — the booked page's own reads of the session and its
+    /// room — and is read fresh by the sheet (`needsLoad`).
+    func preparedUpdateDraft() -> UpdateBookingDraft? {
+        guard let sessionId = booking?.sessionId else { return nil }
+        if let kept = updateDraft, kept.session.sessionId == sessionId { return kept }
+        let draft = UpdateBookingDraft(manager: self, sessionId: sessionId)
+        updateDraft = draft
+        return draft
     }
 
     /// An appointment or rental that can still be moved.

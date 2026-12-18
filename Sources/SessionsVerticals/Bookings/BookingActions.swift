@@ -15,7 +15,7 @@ public struct BookingManagementMenuItems: View {
     public var body: some View {
         if model.canUpdate {
             Button {
-                model.sheet = .update
+                model.openUpdate()
             } label: {
                 Label(L10n.string("manage.update"), systemImage: "pencil")
             }

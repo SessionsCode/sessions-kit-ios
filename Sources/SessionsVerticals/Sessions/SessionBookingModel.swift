@@ -1132,11 +1132,17 @@ public final class SessionBookingModel {
     }
 
     /// The session as last loaded for this viewer and holder key, booking
-    /// for themselves (the attendee every page opens on).
+    /// for themselves (the attendee every page opens on) — else as the
+    /// booked page last read it, with no key (`bookedRoom`), which is what
+    /// Update booking opens on. Only what the page draws is taken from it,
+    /// so the key's own holds are never missed for long.
     private static func cachedDetail(host: VerticalsHost, sessionId: ID, holderKey: String) -> BookableSession? {
-        let query = SessionBookingQuery(variables: .init(id: sessionId, spotHolderKey: holderKey, forGuest: false))
-        guard let cached = host.client.cached(query), let session = cached.session else { return nil }
-        return BookableSession(data: session, me: cached.me, botChallengeSiteKey: cached.services?.botChallenge.siteKey)
+        for key in [holderKey, nil] as [String?] {
+            let query = SessionBookingQuery(variables: .init(id: sessionId, spotHolderKey: key, forGuest: false))
+            guard let cached = host.client.cached(query), let session = cached.session else { continue }
+            return BookableSession(data: session, me: cached.me, botChallengeSiteKey: cached.services?.botChallenge.siteKey)
+        }
+        return nil
     }
 
     /// A count of places in the session's own noun: tickets for a show,
