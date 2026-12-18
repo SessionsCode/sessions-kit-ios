@@ -124,6 +124,13 @@ public struct SessionDetailContent: Sendable, Hashable {
     /// none. Host-relative as the API sends it.
     public let coverImageURL: URL?
     public let coverThumbHash: String?
+    /// A show's key art (`Activity.posterImage`, a performance's only): the
+    /// band stands it whole in front of the cover photo blurred, else of
+    /// itself blurred (``CoverBandArt``). Host-relative as the API sends it.
+    public let posterImageURL: URL?
+    public let posterThumbHash: String?
+    /// The key art's own width / height, so the band draws it whole.
+    public let posterAspect: CGFloat?
     /// The row's own smaller copy of the cover, drawn under the page's until
     /// that loads, so the photo the buyer tapped never steps back to its
     /// ThumbHash on the way in.
@@ -201,7 +208,10 @@ public struct SessionDetailContent: Sendable, Hashable {
         isLeagueFixture: Bool = false,
         saysTickets: Bool = false,
         coverImageURL: URL? = nil,
-        coverThumbHash: String? = nil
+        coverThumbHash: String? = nil,
+        posterImageURL: URL? = nil,
+        posterThumbHash: String? = nil,
+        posterAspect: CGFloat? = nil
     ) {
         self.id = id
         self.title = title
@@ -225,6 +235,24 @@ public struct SessionDetailContent: Sendable, Hashable {
         self.saysTickets = saysTickets
         self.coverImageURL = coverImageURL
         self.coverThumbHash = coverThumbHash
+        self.posterImageURL = posterImageURL
+        self.posterThumbHash = posterThumbHash
+        self.posterAspect = posterAspect
+    }
+}
+
+extension SessionDetailContent {
+    /// What the page's band (and its See more sheet's) shows, made absolute
+    /// against `origin`: a show's key art whole in front of its photo, else
+    /// the photo — the web's `resolveSessionCoverArt`. Nil for none (a
+    /// league fixture leads with its match).
+    public func bandArt(against origin: URL) -> CoverBandArt? {
+        guard !isLeagueFixture else { return nil }
+        return CoverBandArt.resolve(
+            keyArt: posterImageURL.map { BookingRowCard.Cover(url: $0.resolvingAsset(against: origin), thumbHash: posterThumbHash) },
+            keyArtAspect: posterAspect,
+            photo: coverImageURL.map { BookingRowCard.Cover(url: $0.resolvingAsset(against: origin), thumbHash: coverThumbHash) }
+        )
     }
 }
 
@@ -618,32 +646,22 @@ public struct SessionDetailBody: View {
                 SessionFixtureCover(model: fixtureModel)
             }
 
-            if let cover = coverURL, content.eventDateLine != nil {
-                // An event's poster carries its own printed title and credits:
-                // the poster whole, the title and when under it.
-                SessionPhotoCover(
-                    url: cover,
-                    thumbHash: content.coverThumbHash,
-                    topInset: coverTopInset,
-                    showsWhole: true
-                )
-                .padding(.horizontal, -gutter)
-                if showsHeading {
-                    heading
-                }
-            } else if leadsWithPhoto {
+            if leadsWithPhoto {
                 // The photo alone across the top, up under the bars, and the
                 // title and when on the page under it, where they read on
-                // any photo — the business home's profile header. Pulled,
-                // the photo stretches; scrolled, it drifts and softens while
-                // the words lift off before the bar takes the title.
+                // any photo — the business home's profile header. A show's
+                // one-sheet stands whole in the band in front of its photo,
+                // blurred. Pulled, the photo stretches; scrolled, it drifts
+                // and softens while the words lift off before the bar takes
+                // the title.
                 SessionPhotoCover(
-                    url: coverURL,
+                    art: bandArt,
                     placeholderURL: coverPlaceholderURL,
-                    thumbHash: content.coverThumbHash,
                     topInset: coverTopInset,
                     stretches: coverStretches && !reduceMotion,
-                    drifts: coverDrifts && !reduceMotion
+                    drifts: coverDrifts && !reduceMotion,
+                    mark: showsHeading ? SessionBandMark(business: business, poster: bandArt?.posterMark, headingBarBottom: headingBarBottom) : nil,
+                    markInset: gutter
                 )
                 .padding(.horizontal, -gutter)
                 if showsHeading {
@@ -759,6 +777,7 @@ public struct SessionDetailBody: View {
                 // never grows under the buyer.
                 SessionMoreSection(
                     link: content.datesLink,
+                    poster: content.bandArt(against: host.webOrigin)?.posterMark,
                     instructors: content.isPreview ? [] : content.instructors,
                     label: L10n.string("sessionDetail.moreLikeThis"),
                     business: business,
@@ -833,21 +852,21 @@ public struct SessionDetailBody: View {
         }
     }
 
-    /// Whether the page leads with the activity's photo, full-bleed — the
-    /// container drops its top padding (and may run the photo under its bar).
+    /// Whether the page leads with the activity's photo band, full-bleed —
+    /// the container drops its top padding (and may run the photo under its
+    /// bar). Every session takes the photo layout, a show's key art included.
     public static func leadsWithCover(_ content: SessionDetailContent) -> Bool {
-        !content.isLeagueFixture && (content.coverImageURL != nil || content.previewHoldsCover)
+        !content.isLeagueFixture && (content.coverImageURL != nil || content.posterImageURL != nil || content.previewHoldsCover)
     }
 
-    /// The page opens on a cropped photo (or, for a preview that can't say,
-    /// that photo's band): every cover but an event's poster.
-    private var leadsWithPhoto: Bool {
-        Self.leadsWithCover(content) && content.eventDateLine == nil
-    }
+    /// The page opens on its band (or, for a preview that can't say, that
+    /// band's place).
+    private var leadsWithPhoto: Bool { Self.leadsWithCover(content) }
 
-    private var coverURL: URL? {
+    /// What the band shows (``CoverBandArt``); nil holds its place.
+    private var bandArt: CoverBandArt? {
         guard Self.leadsWithCover(content) else { return nil }
-        return content.coverImageURL?.resolvingAsset(against: host.webOrigin)
+        return content.bandArt(against: host.webOrigin)
     }
 
     private var coverPlaceholderURL: URL? {
@@ -1023,6 +1042,96 @@ public struct SessionDetailBody: View {
 
 }
 
+/// The mark that rides over a band's foot: a show's one-sheet
+/// (``CoverBandPosterMark``) where it has key art, else the business's
+/// avatar. The band draws it (``SessionPhotoCover``'s `mark`), so it sits
+/// against the band's own foot on every page: whichever it is, its foot hangs
+/// ``footBelowBand`` — half the avatar's height — below the band's, the
+/// avatar centred on the foot and the poster's foot on the same line. It
+/// lifts off as it nears the bar, leaving with the title under it. The
+/// session page, its See more sheet, the production page and its details
+/// sheet all draw it.
+struct SessionBandMark: View {
+    let business: BookingRowCard.Business?
+    let poster: BookingRowCard.Cover?
+    /// The foot of whatever floats over the page's top; zero for none.
+    let headingBarBottom: CGFloat
+
+    @Environment(\.brandTheme) private var brand
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The avatar's height with its ring.
+    static let avatarHeight = SessionDetailBody.markSize + 6
+    /// How far every mark's foot hangs below the band's: half the avatar.
+    static let footBelowBand = avatarHeight / 2
+    static let posterHeight = CoverBandPosterMark.height + 2 * CoverBandPosterMark.ring
+
+    /// Whether there is a mark to draw.
+    var isEmpty: Bool { poster == nil && business == nil }
+
+    var body: some View {
+        if let poster {
+            mark(height: Self.posterHeight) {
+                CoverBandPosterMark(poster)
+            }
+        } else if let business {
+            mark(height: Self.avatarHeight) {
+                Avatar(
+                    name: business.name,
+                    url: business.iconURL,
+                    thumbHash: business.iconThumbHash,
+                    size: SessionDetailBody.markSize,
+                    rounded: true,
+                    brandFill: true
+                )
+                .padding(3)
+                .background(brand.surfaceSecondaryBackground, in: RoundedRectangle(cornerRadius: brand.radii.nested.md + 3, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+            }
+            .accessibilityLabel(business.name)
+        }
+    }
+
+    private func mark(height: CGFloat, @ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            // It starts to go as it reaches the bar but leaves with the
+            // title under it, gone as the bar takes the title — so the
+            // heading never reads as a name that has lost its mark.
+            .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: SessionDetailBody.headingFadeSpan, trailing: height + SessionsSpacing.xs * 2)
+    }
+}
+
+/// The mark's place at a heading's top. Under a band, the band draws the mark
+/// (``SessionBandMark``) and the heading keeps clear of the part that hangs
+/// below the band's foot, the same room for a poster as for an avatar; with
+/// no band, the mark sits above the title.
+struct SessionHeadingMark: View {
+    let business: BookingRowCard.Business?
+    let poster: BookingRowCard.Cover?
+    /// Under a band: the band draws the mark.
+    let overPhoto: Bool
+    /// The foot of whatever floats over the page's top; zero for none.
+    let headingBarBottom: CGFloat
+
+    /// The room under a band's foot that the hanging mark takes, less the
+    /// page's spacing between the band and the heading, plus the mark's own
+    /// space before the title.
+    static let roomUnderBand = SessionBandMark.footBelowBand - SessionsSpacing.lg + SessionsSpacing.xs
+
+    var body: some View {
+        let mark = SessionBandMark(business: business, poster: poster, headingBarBottom: headingBarBottom)
+        if mark.isEmpty {
+            EmptyView()
+        } else if overPhoto {
+            Color.clear
+                .frame(height: Self.roomUnderBand)
+                .accessibilityHidden(true)
+        } else {
+            mark.padding(.bottom, SessionsSpacing.xs)
+        }
+    }
+}
+
 /// A session's heading: the business's mark riding over the photo's foot
 /// (above the title without a photo), the title large, and the day and time
 /// with who leads it beside them — the web's hero text. The page and its See
@@ -1044,6 +1153,7 @@ struct SessionDetailHeading: View {
     /// nil leaves the chip with its tap alone.
     var onPeekInstructor: ((SessionDetailContent.Instructor) -> Void)? = nil
 
+    @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The heading has handed the title to the bar: it finishes fading out,
@@ -1052,30 +1162,12 @@ struct SessionDetailHeading: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-            if let business {
-                // The business's mark, riding over the photo's foot as on
-                // its home page's profile header; above the title without
-                // one. It lifts off on its own as it nears the bar: the
-                // bar only takes over once the title itself has gone.
-                Avatar(
-                    name: business.name,
-                    url: business.iconURL,
-                    thumbHash: business.iconThumbHash,
-                    size: SessionDetailBody.markSize,
-                    rounded: true,
-                    brandFill: true
-                )
-                .padding(3)
-                .background(brand.surfaceSecondaryBackground, in: RoundedRectangle(cornerRadius: brand.radii.nested.md + 3, style: .continuous))
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                // It starts to go as it reaches the bar but leaves with the
-                // title under it, gone as the bar takes the title — so the
-                // heading never reads as a name that has lost its mark.
-                .coverWordsScrollFade(enabled: headingBarBottom > 0, fadeOnly: reduceMotion, barBottom: headingBarBottom, span: SessionDetailBody.headingFadeSpan, trailing: SessionDetailBody.markToTitle)
-                .padding(.top, overPhoto ? -(SessionDetailBody.markSize / 2 + 3 + SessionsSpacing.lg) : 0)
-                .padding(.bottom, SessionsSpacing.xs)
-                .accessibilityLabel(business.name)
-            }
+            SessionHeadingMark(
+                business: business,
+                poster: content.bandArt(against: host.webOrigin)?.posterMark,
+                overPhoto: overPhoto,
+                headingBarBottom: headingBarBottom
+            )
             titleBlock
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1174,7 +1266,8 @@ struct SessionDetailHeading: View {
     /// there the heading counts as gone once it is half faded under the bar
     /// (``coverWordsFadeProgress``), so the bar's title takes over just as
     /// the words leave — the business home's handoff.
-    private struct HeadingVisibility: ViewModifier {
+    /// The production page's heading hands off the same way.
+    struct HeadingVisibility: ViewModifier {
         let barBottom: CGFloat
         let onChange: ((Bool) -> Void)?
 
@@ -1201,6 +1294,9 @@ struct SessionDetailHeading: View {
 /// more from each instructor (their sheet, with their next sessions).
 private struct SessionMoreSection: View {
     let link: SessionDetailContent.DatesLink?
+    /// A show's key art: its "All performances" row leads with it in place
+    /// of the business's mark, as the web's does.
+    var poster: BookingRowCard.Cover? = nil
     let instructors: [SessionDetailContent.Instructor]
     /// The booking's own rows, ahead of the rest.
     var leading: [SessionFact] = []
@@ -1250,7 +1346,7 @@ private struct SessionMoreSection: View {
                 action: { open(link) },
                 accessibilityLabel: accessibilityTitle(link),
                 isWorking: finding,
-                leading: businessMark
+                leading: link.kind == .performances ? posterFace ?? businessMark : businessMark
             ))
         }
         for instructor in instructors {
@@ -1279,6 +1375,19 @@ private struct SessionMoreSection: View {
 
     /// Every row's face, one size: an instructor's photo, the business's mark.
     static let faceSize: CGFloat = 28
+
+    /// A show's one-sheet, small, upright and square-cornered, in the row's
+    /// face column; nil without key art.
+    private var posterFace: AnyView? {
+        poster.map { poster in
+            AnyView(
+                SessionCoverArt(poster, pointSize: 42)
+                    .frame(width: Self.faceSize, height: Self.faceSize * 3 / 2)
+                    .clipped()
+                    .accessibilityHidden(true)
+            )
+        }
+    }
 
     /// The business's mark, for its rows; nil keeps the row's symbol.
     private var businessMark: AnyView? {
@@ -1372,11 +1481,12 @@ public enum SessionCoverBand {
     }
 }
 
-/// The activity's photo across the top of its page, edge to edge, as the
-/// web's session sheet leads with it, over the photo's ThumbHash and the
-/// row's own smaller copy while it loads. The title and when sit on the page
-/// under it. With no URL (a preview that can't say whether there's a photo)
-/// it holds the photo's band.
+/// The activity's photo band across the top of its page, edge to edge, as
+/// the web's session sheet leads with it, over the photo's ThumbHash and the
+/// row's own smaller copy while it loads; a show's one-sheet stands whole in
+/// it in front of its photo, blurred (``CoverBandArtView``). The title and
+/// when sit on the page under it. With no art (a preview that can't say
+/// whether there's a photo) it holds the band.
 ///
 /// The band is 3:2 of the page's width *including* what runs up under the
 /// status bar and the bar's buttons — the shape covers are uploaded at
@@ -1384,14 +1494,13 @@ public enum SessionCoverBand {
 /// the buttons floating on its top, and the header stays short. From 600pt
 /// wide it takes 16:9, as the web's desktop card does (``SessionCoverBand``).
 struct SessionPhotoCover: View {
-    let url: URL?
+    let art: CoverBandArt?
     var placeholderURL: URL? = nil
-    let thumbHash: String?
     var topInset: CGFloat = 0
-    /// An event's poster: drawn whole at its own shape, below the status bar
-    /// and the bar's buttons, since its printed date and wordmark run to its
-    /// top edge. A class's photo keeps the 3:2 crop up under the bar.
-    var showsWhole = false
+    /// What rides over the band's foot (the heading's mark), at
+    /// `markInset` from its leading edge — the page's margin.
+    var mark: SessionBandMark? = nil
+    var markInset: CGFloat = SessionsSpacing.lg
     /// Grows up from its foot on a pull past the page's top.
     var stretches = false
     /// Drifts, softens and dims as the page scrolls away.
@@ -1400,27 +1509,29 @@ struct SessionPhotoCover: View {
     @Environment(\.brandTheme) private var brand
     @State private var wide = false
 
-    var body: some View {
-        if showsWhole, let url {
-            poster(url)
-        } else {
-            cropped
-        }
+    /// A photo alone (a product's), cropped to the band.
+    init(url: URL?, placeholderURL: URL? = nil, thumbHash: String?, topInset: CGFloat = 0, stretches: Bool = false, drifts: Bool = false) {
+        self.init(
+            art: url.map { .photo(BookingRowCard.Cover(url: $0, thumbHash: thumbHash)) },
+            placeholderURL: placeholderURL,
+            topInset: topInset,
+            stretches: stretches,
+            drifts: drifts
+        )
     }
 
-    private func poster(_ url: URL) -> some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-            if case .success(let image) = phase {
-                image.resizable().scaledToFit()
-            } else {
-                // A poster's usual portrait shape until the image says its own.
-                (ThumbHash.averageColor(fromBase64: thumbHash) ?? brand.placeholderFill)
-                    .aspectRatio(4 / 5, contentMode: .fit)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityHidden(true)
-        .padding(.top, topInset)
+    init(art: CoverBandArt?, placeholderURL: URL? = nil, topInset: CGFloat = 0, stretches: Bool = false, drifts: Bool = false, mark: SessionBandMark? = nil, markInset: CGFloat = SessionsSpacing.lg) {
+        self.art = art
+        self.placeholderURL = placeholderURL
+        self.topInset = topInset
+        self.mark = mark
+        self.markInset = markInset
+        self.stretches = stretches
+        self.drifts = drifts
+    }
+
+    var body: some View {
+        cropped
     }
 
     private var cropped: some View {
@@ -1444,17 +1555,30 @@ struct SessionPhotoCover: View {
                     .coverStretch(stretches)
                     // Open at the top, so the stretch can grow past it.
                     .clipShape(CoverClipShape())
+                    .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
+            // The mark against the band's own foot, so it hangs the same on
+            // every page whatever the band's height: its foot
+            // ``SessionBandMark/footBelowBand`` below the band's.
+            .overlay(alignment: .bottomLeading) {
+                if let mark, !mark.isEmpty {
+                    mark
+                        .padding(.leading, markInset)
+                        .offset(y: SessionBandMark.footBelowBand)
+                }
+            }
     }
 
     @ViewBuilder
     private var photo: some View {
-        if let url {
-            SessionCoverArt(
-                BookingRowCard.Cover(url: url, thumbHash: thumbHash),
+        if let art {
+            CoverBandArtView(
+                art,
                 pointSize: 480,
-                placeholder: placeholderURL.map { BookingRowCard.Cover(url: $0, thumbHash: thumbHash) }
+                placeholder: placeholderURL.flatMap { url in
+                    guard case .photo(let photo) = art else { return nil }
+                    return BookingRowCard.Cover(url: url, thumbHash: photo.thumbHash)
+                }
             )
         } else {
             // Whether there's a photo is the session's to say: its band,

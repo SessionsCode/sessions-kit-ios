@@ -645,6 +645,10 @@ public struct SessionDetailView: View {
                     BookingRowCard.Business(name: $0.name, iconURL: $0.iconURL)
                 }
             )
+            // Its own height, never the runway's below: the frame under it
+            // only sets a floor, and a page taller than that floor would
+            // otherwise be squeezed into it, truncating its last rows.
+            .fixedSize(horizontal: false, vertical: true)
             // In a card, one fixed column at every stage of its growth
             // (``SheetCarouselCard/columnWidth``), centred in the card;
             // elsewhere the page's margins.
@@ -738,7 +742,10 @@ public struct SessionDetailView: View {
             isLeagueFixture: summary.isLeagueFixture,
             saysTickets: summary.saysTickets,
             coverImageURL: summary.coverImageURL,
-            coverThumbHash: summary.coverThumbHash
+            coverThumbHash: summary.coverThumbHash,
+            posterImageURL: summary.posterImageURL,
+            posterThumbHash: summary.posterThumbHash,
+            posterAspect: summary.posterAspect.map { CGFloat($0) }
         )
         .withBusinessClock(summary.timeZoneIdentifier, metadata: summary.metadata)
         .withPlaylist(summary.playlist)

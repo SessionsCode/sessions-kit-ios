@@ -534,7 +534,6 @@ struct AvailabilityAlertSheet: View {
                 whenSections
             }
             reachSection
-            deleteSection
         }
         .scrollContentBackground(.hidden)
         .background(brand.surfaceSecondaryBackground)
@@ -544,6 +543,7 @@ struct AvailabilityAlertSheet: View {
         #endif
         .toolbar {
             SessionsCloseToolbarItem()
+            moreMenu
             SessionsConfirmToolbarItem(
                 .custom(model.existing == nil ? L10n.string("alerts.save") : L10n.string("alerts.update")),
                 isEnabled: model.canSave
@@ -648,21 +648,33 @@ struct AvailabilityAlertSheet: View {
         }
     }
 
-    @ViewBuilder
-    private var deleteSection: some View {
+    /// The alert's ⋯ menu beside the checkmark, once it exists: End holds
+    /// Delete, last and red, behind the shared confirmation (AGENTS.md,
+    /// "Action menus").
+    @ToolbarContentBuilder
+    private var moreMenu: some ToolbarContent {
         if model.existing != nil {
-            Section {
-                Button(L10n.string("alerts.delete"), role: .destructive) {
-                    confirmation = ConfirmationRequest(
-                        title: L10n.string("alerts.deleteHeading"),
-                        message: L10n.string("alerts.deleteBody"),
-                        confirmLabel: L10n.string("alerts.delete"),
-                        illustration: .delete,
-                        successMessage: L10n.string("alerts.deletedToast"),
-                        failureMessage: L10n.string("alerts.deleteFailed")
-                    ) { [model] in
-                        try await model.remove()
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button(role: .destructive) {
+                        confirmation = ConfirmationRequest(
+                            title: L10n.string("alerts.deleteHeading"),
+                            message: L10n.string("alerts.deleteBody"),
+                            confirmLabel: L10n.string("alerts.delete"),
+                            illustration: .delete,
+                            successMessage: L10n.string("alerts.deletedToast"),
+                            failureMessage: L10n.string("alerts.deleteFailed")
+                        ) { [model] in
+                            try await model.remove()
+                        }
+                    } label: {
+                        Label(L10n.string("alerts.delete"), systemImage: "trash")
                     }
+                    // Red icon and words alike: the sheet's brand tint would
+                    // otherwise paint the trash in the accent.
+                    .tint(.red)
+                } label: {
+                    Label(L10n.string("alerts.moreActions"), systemImage: "ellipsis")
                 }
             }
         }

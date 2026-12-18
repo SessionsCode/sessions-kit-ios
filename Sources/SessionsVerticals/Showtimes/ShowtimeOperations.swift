@@ -13,6 +13,9 @@ struct BusinessShowtimesQuery: CachedGraphQLOperation {
     query BusinessShowtimes($handle: String!) {
       business(handle: $handle) {
         id
+        # The production page's mark, riding over its band's foot.
+        name
+        brand { icon { url(width: 160) thumbhash } }
         localization { currency timezone }
         channels {
           public {
@@ -38,6 +41,7 @@ struct BusinessShowtimesQuery: CachedGraphQLOperation {
       type
       synopsis
       poster { url thumbhash aspectRatio }
+      coverImage { url thumbhash }
       runStartDate
       runEndDate
       venueName
@@ -67,7 +71,17 @@ struct BusinessShowtimesQuery: CachedGraphQLOperation {
                 let currency: String
                 let timezone: String
             }
+            struct Brand: Decodable, Sendable {
+                struct Icon: Decodable, Sendable {
+                    let url: String?
+                    let thumbhash: String?
+                }
+                let icon: Icon?
+            }
             let id: ID
+            /// Optional so a cached answer that predates them still decodes.
+            var name: String? = nil
+            var brand: Brand? = nil
             let localization: Localization?
             let channels: Channels
         }
@@ -100,7 +114,8 @@ struct ProductionData: Decodable, Sendable {
     struct Poster: Decodable, Sendable {
         let url: String
         let thumbhash: String?
-        let aspectRatio: Double?
+        /// Optional: the cover's selection leaves it out.
+        var aspectRatio: Double? = nil
     }
     struct Showtime: Decodable, Sendable {
         let id: ID
@@ -123,6 +138,9 @@ struct ProductionData: Decodable, Sendable {
     let type: String?
     let synopsis: String?
     let poster: Poster?
+    /// The production photo; the same image as `poster` when the show has
+    /// no key art. Optional so a selection that predates it still decodes.
+    var coverImage: Poster? = nil
     let runStartDate: String?
     let runEndDate: String?
     let venueName: String?

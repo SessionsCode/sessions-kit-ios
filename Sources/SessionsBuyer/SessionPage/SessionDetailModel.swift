@@ -94,6 +94,11 @@ final class SessionDetailModel {
         /// The activity's cover photo, host-relative as the API sends it.
         var coverImageURL: URL? = nil
         var coverThumbHash: String? = nil
+        /// A show's key art, host-relative: the band stands it whole in
+        /// front of the cover. Nil for anything but a performance.
+        var posterImageURL: URL? = nil
+        var posterThumbHash: String? = nil
+        var posterAspect: Double? = nil
         /// The business-mode publishable key from the session's
         /// `CardPaymentOption`, which a checkout for this session (registering,
         /// or accepting an offer) confirms with. Null when card payment isn't
@@ -271,6 +276,15 @@ final class SessionDetailModel {
         )
     }
 
+    /// A performance's key art, which its band stands whole; any other
+    /// activity's poster is not drawn (the web's `resolveSessionPoster`).
+    private static func keyArt(
+        of activity: PublicSessionDetailsQuery.Data.Session.Activity?
+    ) -> PublicSessionDetailsQuery.Data.Session.Activity.PosterImage? {
+        guard let activity, BusinessVocabulary.activityIsPerformance(type: activity.type) else { return nil }
+        return activity.posterImage
+    }
+
     /// The page for `result`; `nil` when the session isn't there.
     private func payload(from result: PublicSessionDetailsQuery.Data) -> Payload? {
         guard let session = result.session else { return nil }
@@ -362,6 +376,12 @@ final class SessionDetailModel {
             isLeagueFixture: session.match?.isTwoSided == true,
             coverImageURL: session.activity?.coverImage?.url.flatMap(URL.init(string:)),
             coverThumbHash: session.activity?.coverImage?.thumbhash,
+            posterImageURL: Self.keyArt(of: session.activity).flatMap { ($0.bandUrl ?? $0.cardUrl).flatMap(URL.init(string:)) },
+            posterThumbHash: Self.keyArt(of: session.activity)?.thumbhash,
+            posterAspect: Self.keyArt(of: session.activity).flatMap { art in
+                guard let width = art.width, let height = art.height, height > 0 else { return nil }
+                return Double(width) / Double(height)
+            },
             stripePublishableKey: session.paymentResolution?.options
                 .first { $0.typename == .card }?
                 .stripePublishableKey,

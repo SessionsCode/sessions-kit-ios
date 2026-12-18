@@ -101,8 +101,14 @@ public struct Production: Identifiable, Sendable, Hashable {
     /// The activity type (`performance.theater`, `film.screening`, …).
     public let type: String?
     public let synopsis: String?
+    /// The show's key art, else its production photo: the card's thumbnail.
     public private(set) var posterURL: URL?
+    public let posterThumbHash: String?
     public let posterAspectRatio: Double?
+    /// The production photo (`HomeBlockProduction.coverImage`); the same
+    /// image as `posterURL` exactly when the show has no key art.
+    public private(set) var coverURL: URL?
+    public let coverThumbHash: String?
     public let runStartDate: String?
     public let runEndDate: String?
     public let venueName: String?
@@ -128,6 +134,9 @@ public struct Production: Identifiable, Sendable, Hashable {
     public private(set) var timeZone: TimeZone = .current
     /// The business's currency; nil hides the price line.
     public private(set) var currencyCode: String?
+    /// The business putting it on: its mark rides over the page's band.
+    /// Nil until the host says (``inBusiness(timeZone:currencyCode:business:)``).
+    public private(set) var business: BookingRowCard.Business?
 
     init(data: ProductionData) {
         id = data.id
@@ -135,7 +144,10 @@ public struct Production: Identifiable, Sendable, Hashable {
         type = data.type
         synopsis = data.synopsis?.nilIfBlank
         posterURL = data.poster.flatMap { URL(string: $0.url) }
+        posterThumbHash = data.poster?.thumbhash
         posterAspectRatio = data.poster?.aspectRatio
+        coverURL = data.coverImage.flatMap { URL(string: $0.url) }
+        coverThumbHash = data.coverImage?.thumbhash
         runStartDate = data.runStartDate
         runEndDate = data.runEndDate
         venueName = data.venueName
@@ -161,10 +173,11 @@ public struct Production: Identifiable, Sendable, Hashable {
     }
 
     /// This production read in its business's zone and currency.
-    public func inBusiness(timeZone: TimeZone?, currencyCode: String?) -> Production {
+    public func inBusiness(timeZone: TimeZone?, currencyCode: String?, business: BookingRowCard.Business? = nil) -> Production {
         var copy = self
         if let timeZone { copy.timeZone = timeZone }
         copy.currencyCode = currencyCode ?? self.currencyCode
+        copy.business = business ?? self.business
         return copy
     }
 
@@ -176,7 +189,30 @@ public struct Production: Identifiable, Sendable, Hashable {
         if let poster = posterURL, poster.scheme == nil {
             copy.posterURL = URL(string: poster.relativeString, relativeTo: origin)?.absoluteURL
         }
+        if let cover = coverURL, cover.scheme == nil {
+            copy.coverURL = URL(string: cover.relativeString, relativeTo: origin)?.absoluteURL
+        }
+        if let business, let icon = business.iconURL, icon.scheme == nil {
+            copy.business = BookingRowCard.Business(
+                name: business.name,
+                iconURL: URL(string: icon.relativeString, relativeTo: origin)?.absoluteURL,
+                iconThumbHash: business.iconThumbHash
+            )
+        }
         return copy
+    }
+
+    /// The page's photo band: the show's key art whole in front of its
+    /// production photo, blurred, or the photo alone when `posterURL` is
+    /// only that photo — the web's `productionCoverArt`. A poster with no
+    /// cover beside it is kept whole, as key art.
+    public var bandArt: CoverBandArt? {
+        let posterIsPhoto = posterURL != nil && posterURL == coverURL
+        return CoverBandArt.resolve(
+            keyArt: posterIsPhoto ? nil : posterURL.map { BookingRowCard.Cover(url: $0, thumbHash: posterThumbHash) },
+            keyArtAspect: posterAspectRatio.map { CGFloat($0) },
+            photo: coverURL.map { BookingRowCard.Cover(url: $0, thumbHash: coverThumbHash) }
+        )
     }
 
     /// A single night: exactly one showtime in the whole upcoming run, and it
@@ -423,9 +459,16 @@ public final class ShowtimesSectionModel {
     static func blocks(from data: BusinessShowtimesQuery.Data, origin: URL) -> [ShowtimesBlock] {
         let localization = data.business?.localization
         let timeZone = localization.flatMap { TimeZone(identifier: $0.timezone) }
+        let business = data.business?.name.map { name in
+            BookingRowCard.Business(
+                name: name,
+                iconURL: data.business?.brand?.icon?.url.flatMap(URL.init(string:)),
+                iconThumbHash: data.business?.brand?.icon?.thumbhash
+            )
+        }
         let production = { (data: ProductionData) in
             Production(data: data)
-                .inBusiness(timeZone: timeZone, currencyCode: localization?.currency)
+                .inBusiness(timeZone: timeZone, currencyCode: localization?.currency, business: business)
                 .resolvingAssets(against: origin)
         }
         return (data.business?.channels.public?.homePageBlocks ?? []).compactMap { block -> ShowtimesBlock? in

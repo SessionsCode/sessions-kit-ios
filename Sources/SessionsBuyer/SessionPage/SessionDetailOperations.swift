@@ -57,10 +57,11 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
           # The class photo that leads its page, as on the web. Its size and
           # the poster's pick which one the Share sheet's live link card
           # wears (portrait key art shown whole, else a landscape cover), as
-          # the og-image card does. The card draws the cover the page already
-          # loads; the poster, which the page doesn't show, at card size.
+          # the og-image card does. A show's page band stands its key art
+          # whole in front of the photo, blurred, at a band copy (640, as
+          # Android's); the card keeps its own.
           coverImage { url(width: 900) thumbhash width height }
-          posterImage { width height cardUrl: url(width: 400) }
+          posterImage { width height thumbhash bandUrl: url(width: 640) cardUrl: url(width: 400) }
           price
           individualRegistrationPriceTiers { priceCents }
           # The door age rule: a minimum age checked against photo ID.
@@ -301,10 +302,15 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                     var width: Int? = nil
                     var height: Int? = nil
                 }
-                /// Portrait key art, for the link card.
+                /// Portrait key art, for the link card and a show's band.
                 struct PosterImage: Decodable, Sendable {
                     let width: Int?
                     let height: Int?
+                    /// Optional so an older cached answer still decodes.
+                    var thumbhash: String? = nil
+                    /// The band's copy. Optional so an older cached answer
+                    /// still decodes.
+                    var bandUrl: String? = nil
                     let cardUrl: String?
                 }
                 let id: ID

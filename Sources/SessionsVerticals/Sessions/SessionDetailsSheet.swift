@@ -55,29 +55,27 @@ struct SessionDetailsSheet: View {
     @State private var headingVisible = true
     @State private var alertOffer = SessionAlertOffer()
 
-    private var coverURL: URL? {
-        content.isLeagueFixture ? nil : content.coverImageURL?.resolvingAsset(against: host.webOrigin)
+    /// The page's own band: a class's photo, a show's one-sheet whole in
+    /// front of its photo blurred (``CoverBandArt``).
+    private var bandArt: CoverBandArt? {
+        content.bandArt(against: host.webOrigin)
     }
-
-    /// An event's poster, drawn whole; a class's photo, cropped edge to edge.
-    private var showsPoster: Bool { content.eventDateLine != nil }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
-                if let coverURL {
+                if let bandArt {
+                    // Crisp as it scrolls, as the card's photo is.
                     SessionPhotoCover(
-                        url: coverURL,
-                        thumbHash: content.coverThumbHash,
-                        // Crisp as it scrolls, as the card's photo is.
-                        showsWhole: showsPoster
+                        art: bandArt,
+                        mark: SessionBandMark(business: business, poster: bandArt.posterMark, headingBarBottom: SessionFloatingHeader.height)
                     )
-                    .padding(.horizontal, -SessionsSpacing.lg)
+                        .padding(.horizontal, -SessionsSpacing.lg)
                 }
                 SessionDetailHeading(
                     content: content,
                     business: business,
-                    overPhoto: coverURL != nil && !showsPoster,
+                    overPhoto: bandArt != nil,
                     headingBarBottom: SessionFloatingHeader.height,
                     onOpenStaff: onOpenStaff,
                     onVisibilityChange: { headingVisible = $0 }
@@ -112,7 +110,7 @@ struct SessionDetailsSheet: View {
             .padding(.bottom, SessionsSpacing.xl)
             // A photo runs to the sheet's top edge, under the grabber;
             // without one the heading clears the close button.
-            .padding(.top, coverURL == nil ? SessionFloatingHeader.height + SessionsSpacing.sm : 0)
+            .padding(.top, bandArt == nil ? SessionFloatingHeader.height + SessionsSpacing.sm : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollEdgeEffectHidden(true, for: .top)

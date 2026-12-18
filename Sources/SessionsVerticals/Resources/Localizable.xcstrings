@@ -10816,6 +10816,24 @@
         }
       }
     },
+    "alerts.moreActions": {
+      "comment": "Accessibility label of the alert sheet's ⋯ toolbar menu, which holds Delete alert.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus"
+          }
+        }
+      }
+    },
     "alerts.deleteHeading": {
       "extractionState": "manual",
       "localizations": {
