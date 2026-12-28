@@ -1349,7 +1349,9 @@ struct UpdateBookingSheet: View {
                 Text(label)
                     .font(SessionsTypography.rowTitleStrong)
                 if draft.isTestMode {
-                    PaymentCardLabel(brand: draft.testCard.brand, last4: draft.testCard.last4)
+                    // The brand is the art beside it: under it, only its
+                    // last four, as the refund line says where money goes.
+                    Text(verbatim: "•••• \(draft.testCard.last4)")
                         .font(SessionsTypography.caption)
                         .foregroundStyle(Color.sessionsSubduedText)
                 }
@@ -1357,6 +1359,8 @@ struct UpdateBookingSheet: View {
             Spacer()
         }
         .accessibilityElement(children: .combine)
+        // The brand is art on screen, so it is said aloud.
+        .accessibilityLabel(draft.isTestMode ? "\(label), \(PaymentCardLabel.spoken(brand: draft.testCard.brand, last4: draft.testCard.last4))" : label)
     }
 
     /// A refund's picture: the card it goes back to, the gift card, or the
