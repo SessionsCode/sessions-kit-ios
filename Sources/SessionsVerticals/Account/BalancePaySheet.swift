@@ -171,6 +171,7 @@ struct BalancePaySheet: View {
             offered: [.giftCard],
             applied: appliedCode.map { [AppliedCheckoutCode(kind: .giftCard, code: $0, amount: credit > 0 ? money(credit) : nil)] } ?? [],
             isDisabled: payment.isPaying || applying,
+            isAdding: addingGiftCard,
             add: { _ in addingGiftCard = true },
             remove: { _ in remove() }
         )

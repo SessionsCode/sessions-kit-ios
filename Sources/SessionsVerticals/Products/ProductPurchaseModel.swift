@@ -146,6 +146,11 @@ public final class ProductPurchaseModel {
     /// The codes the preview accepted, which checkout carries.
     public private(set) var appliedDiscountCode: String?
     public private(set) var appliedGiftCardCode: String?
+    /// The code that just applied and is still to take VoiceOver's focus,
+    /// kept here rather than in the codes' view: one that covers the whole
+    /// price takes the card's row away, and the code moves to where the card
+    /// was (`CheckoutCodesEntry`).
+    var codeAwaitingFocus: CheckoutCodeKind?
     public private(set) var discountCodeError: String?
     public private(set) var giftCardCodeError: String?
     public private(set) var isApplyingCode = false
@@ -529,6 +534,7 @@ public final class ProductPurchaseModel {
         switch await runPreview(discountCode: candidate, giftCardCode: checkoutGiftCardCode) {
         case .priced(let priced) where priced.snapshot.discountApplied:
             appliedDiscountCode = candidate
+            codeAwaitingFocus = .discount
             discountCode = ""
             preview = priced.snapshot
         case .priced(let priced):
@@ -548,6 +554,7 @@ public final class ProductPurchaseModel {
         switch await runPreview(discountCode: appliedDiscountCode, giftCardCode: candidate) {
         case .priced(let priced) where priced.snapshot.giftCard > 0:
             appliedGiftCardCode = candidate
+            codeAwaitingFocus = .giftCard
             // The typed card replaces a held one that was paying.
             if fundingChoice == .heldGiftCard { fundingChoice = .card }
             giftCardCode = ""

@@ -89,6 +89,13 @@ struct AppliedCheckoutCode: Hashable, Identifiable {
 /// The codes in the card's row: a row for each applied code, then a tinted
 /// pill for each kind still on offer. A pill opens its kind's sheet through
 /// `add`; a row's × calls `remove`. Rows and pills trade places animated.
+///
+/// A code that applies while the checkout is up takes VoiceOver's focus once
+/// its sheet has gone, as the web moves focus to its Remove control. A
+/// checkout that draws its codes in more than one place passes `arrival`, the
+/// code still to take focus, so the entry drawn where it lands takes it. The
+/// product sheet does this: a code that covers the whole price takes the
+/// card's row away, and the applied code moves to where the card was.
 struct CheckoutCodesEntry: View {
     let offered: [CheckoutCodeKind]
     let applied: [AppliedCheckoutCode]
@@ -96,10 +103,18 @@ struct CheckoutCodesEntry: View {
     /// A gift card the buyer holds is paying: the gift card pill offers to
     /// use another in its place.
     var besideHeldGiftCard = false
+    /// A code's sheet is up: focus waits for it to go.
+    var isAdding = false
+    /// The code that just applied and is still to take focus, when the
+    /// checkout keeps it (see above). Without it, the entry keeps its own.
+    var arrival: Binding<CheckoutCodeKind?>?
     let add: (CheckoutCodeKind) -> Void
     let remove: (CheckoutCodeKind) -> Void
 
     @AccessibilityFocusState private var focusedRow: CheckoutCodeKind?
+    @State private var ownArrival: CheckoutCodeKind?
+
+    private var pending: Binding<CheckoutCodeKind?> { arrival ?? $ownArrival }
 
     private var pills: [CheckoutCodeKind] {
         offered.filter { kind in !applied.contains { $0.kind == kind } }
@@ -126,10 +141,24 @@ struct CheckoutCodesEntry: View {
         }
         .sessionsAnimation(value: applied)
         .onChange(of: applied.map(\.kind)) { old, new in
-            // VoiceOver moves to the row the sheet just added, as the web
-            // moves focus to its remove control.
-            if let added = new.first(where: { !old.contains($0) }) { focusedRow = added }
+            guard arrival == nil, let added = new.first(where: { !old.contains($0) }) else { return }
+            ownArrival = added
         }
+        .task(id: FocusWait(kind: pending.wrappedValue, isAdding: isAdding)) {
+            guard let kind = pending.wrappedValue, !isAdding, applied.contains(where: { $0.kind == kind }) else { return }
+            // VoiceOver can't move behind a sheet, and once one goes it puts
+            // focus back on what opened it: the pill this row replaced. So
+            // move it once the sheet is down and VoiceOver is back.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            focusedRow = kind
+            pending.wrappedValue = nil
+        }
+    }
+
+    private struct FocusWait: Equatable {
+        let kind: CheckoutCodeKind?
+        let isAdding: Bool
     }
 }
 

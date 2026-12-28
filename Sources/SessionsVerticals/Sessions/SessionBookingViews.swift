@@ -2297,6 +2297,7 @@ struct CheckoutPaymentFields: View {
             offered: model.detail?.offeredCodes ?? CheckoutCodeKind.allCases,
             applied: appliedCodes,
             isDisabled: model.isApplyingCode,
+            isAdding: addingCode != nil,
             add: { addingCode = $0 },
             remove: { kind in
                 switch kind {

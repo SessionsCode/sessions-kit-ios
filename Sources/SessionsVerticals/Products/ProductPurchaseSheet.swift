@@ -1572,6 +1572,11 @@ struct ProductCodesView: View {
             applied: applied,
             isDisabled: model.isApplyingCode,
             besideHeldGiftCard: paysWithHeldGiftCard,
+            isAdding: adding != nil,
+            // The codes are drawn in the card's row, or in its place once a
+            // code covers the whole price: the model keeps the code still
+            // to take VoiceOver's focus, so it's taken wherever it lands.
+            arrival: $model.codeAwaitingFocus,
             add: { adding = $0 },
             remove: { kind in
                 Task {

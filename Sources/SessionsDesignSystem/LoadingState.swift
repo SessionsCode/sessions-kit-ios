@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 
 public enum LoadStatus<Value>: Sendable where Value: Sendable {
@@ -90,6 +91,17 @@ public struct LoadingView<Value: Sendable, Content: View, Empty: View, Skeleton:
         .task(id: isIdle) {
             if isIdle { retry?() }
         }
+        // What the model kept of the failure goes to the log, since the
+        // screen shows only the standard copy (#5513).
+        .onChange(of: failure, initial: true) { _, failure in
+            guard let failure else { return }
+            loadingLog.error("Showing the load error state: \(failure, privacy: .public)")
+        }
+    }
+
+    private var failure: String? {
+        if case .failed(let message) = status { return message }
+        return nil
     }
 
     private var isIdle: Bool {
@@ -298,3 +310,5 @@ public extension SessionsEmptyState where Actions == EmptyView {
         self.init(title, message: message, systemImage: systemImage, compact: compact) { EmptyView() }
     }
 }
+
+private let loadingLog = Logger(subsystem: "website.sessions", category: "load")
