@@ -542,7 +542,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chaque paiement est un test, quel que soit le moyen : une carte, un portefeuille numérique ou tout autre moyen."
+            "value" : "Chaque paiement est un test, quel que soit le moyen de paiement : carte, portefeuille numérique ou autre."
           }
         },
         "es" : {
