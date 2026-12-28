@@ -17,7 +17,7 @@ struct SessionStaffCompactChip: View {
     static let faceSize: CGFloat = 18
 
     private var names: String {
-        instructors.map(\.name).formatted(.list(type: .and))
+        L10n.names(instructors.map(\.name))
     }
 
     var body: some View {
@@ -48,12 +48,11 @@ struct SessionStaffCompactChip: View {
 
     /// Each name with their role, as the chip has no room to show it.
     private var spokenNames: String {
-        instructors.map { instructor in
+        L10n.names(instructors.map { instructor in
             [instructor.name, SessionStaffRole.label(role: instructor.role, pronouns: instructor.pronouns)]
                 .compactMap { $0 }
                 .joined(separator: ", ")
-        }
-        .formatted(.list(type: .and))
+        })
     }
 
     private var faces: some View {

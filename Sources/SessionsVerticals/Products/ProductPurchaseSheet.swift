@@ -651,7 +651,7 @@ struct ProductIncludes: View {
         if let activities = product.coveredActivities, !activities.isEmpty {
             facts.append(SessionFact(
                 id: "activities", systemImage: "square.grid.2x2",
-                title: Text(activities.formatted(.list(type: .and))),
+                title: Text(L10n.names(activities)),
                 subtitle: L10n.string("products.terms.goodFor")
             ))
         }

@@ -406,7 +406,7 @@ public func partyPlaces(_ labels: [String], seats: Bool) -> String? {
     if sorted.count > 2 {
         return L10n.format(seats ? "partyPreview.seatCount %lld" : "partyPreview.spotCount %lld", sorted.count)
     }
-    let list = sorted.formatted(.list(type: .and).locale(L10n.locale))
+    let list = sorted.listedNames(locale: L10n.locale)
     switch (seats, sorted.count) {
     case (true, 1): return L10n.format("partyPreview.seat.one %@", list)
     case (true, _): return L10n.format("partyPreview.seat.other %@", list)

@@ -372,8 +372,8 @@ enum BookedGuestNames {
     }
 
     /// "Added: Goo Bar and 2 guests".
-    static func addedHeading(_ names: [String?], locale: Locale = .current) -> String {
-        L10n.format("booking.guests.added %@", items(names).formatted(.list(type: .and).locale(locale)))
+    static func addedHeading(_ names: [String?], locale: Locale = L10n.locale) -> String {
+        L10n.format("booking.guests.added %@", L10n.names(items(names), locale: locale))
     }
 
     /// The check-in stub's spots, in number order whoever holds them: "4",

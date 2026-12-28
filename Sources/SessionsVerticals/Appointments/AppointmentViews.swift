@@ -131,7 +131,7 @@ struct BookableActivityCard: View {
                     .font(SessionsTypography.rowTitleStrong)
                     .foregroundStyle(brand.surfacePrimaryText)
                 if !activity.practitioners.isEmpty {
-                    Text(activity.practitioners.map(\.name).joined(separator: ", "))
+                    Text(L10n.names(activity.practitioners.map(\.name), width: .narrow))
                         .font(SessionsTypography.rowSubtitle)
                         .foregroundStyle(Color.sessionsSubduedText)
                         .lineLimit(1)

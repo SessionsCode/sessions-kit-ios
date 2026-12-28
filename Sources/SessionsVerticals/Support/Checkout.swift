@@ -42,6 +42,20 @@ enum L10n {
         String(format: string(key, table: table), locale: .current, arguments: arguments)
     }
 
+    /// The language the module's strings resolve in, with the person's region,
+    /// for the formatters that build a string around them (a list of names).
+    static var locale: Locale { .strings(of: .module) }
+
+    /// People's names as one list in the module's language: "Noor Haddad",
+    /// "Noor Haddad and Priya Anand". The web's `formatList` over staff names.
+    static func names(
+        _ names: [String],
+        width: ListFormatStyle<StringStyle, [String]>.Width = .standard,
+        locale: Locale = L10n.locale
+    ) -> String {
+        names.listedNames(width: width, locale: locale)
+    }
+
     /// "1 player" / "7 players".
     static func players(_ count: Int) -> String {
         string("team.players \(count)")

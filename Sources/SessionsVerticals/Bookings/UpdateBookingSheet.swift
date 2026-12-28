@@ -1052,7 +1052,7 @@ struct UpdateBookingSheet: View {
         var parts: [String] = []
         if draft.addedCount > 0 { parts.append(L10n.string("manage.update.plusGuests \(draft.addedCount)")) }
         if !draft.removing.isEmpty { parts.append(removingLabel(draft)) }
-        return parts.isEmpty ? L10n.string("manage.update.title") : parts.formatted(.list(type: .and, width: .narrow))
+        return parts.isEmpty ? L10n.string("manage.update.title") : L10n.names(parts, width: .narrow)
     }
 
     /// "−2 people".

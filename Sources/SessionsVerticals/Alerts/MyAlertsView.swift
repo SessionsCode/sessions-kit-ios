@@ -59,15 +59,14 @@ struct MyAlert: Identifiable, Sendable, Hashable {
 
     /// How it reaches the viewer: "Email, App and Text".
     var channels: String {
-        alert.channels.compactMap { channel -> String? in
+        L10n.names(alert.channels.compactMap { channel -> String? in
             switch channel {
             case "email": L10n.string("alerts.list.channelEmail", table: .bookings)
             case "push": L10n.string("alerts.list.channelPush", table: .bookings)
             case "sms": L10n.string("alerts.list.channelText", table: .bookings)
             default: nil
             }
-        }
-        .formatted(.list(type: .and))
+        })
     }
 
     /// "Evenings" for a preset window, as the sheet named it; otherwise

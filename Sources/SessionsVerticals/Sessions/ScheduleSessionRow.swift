@@ -239,7 +239,7 @@ public struct ScheduleSessionRow: View {
                                     )
                                 }
                             }
-                            Text(instructors.map(\.name).formatted(.list(type: .and, width: .narrow)))
+                            Text(L10n.names(instructors.map(\.name), width: .narrow))
                                 .font(SessionsTypography.caption)
                                 .foregroundStyle(.primary)
                                 .lineLimit(dynamicTypeSize.scheduleLineLimit)
@@ -357,7 +357,7 @@ struct SchedulePartyChip: View {
     private var accessibilityText: String {
         let names = party.guests.map(\.name).filter { !$0.isEmpty }
         let places = L10n.format("schedule.party.places %lld", party.places)
-        return names.isEmpty ? places : "\(places): \(names.formatted(.list(type: .and)))"
+        return names.isEmpty ? places : "\(places): \(L10n.names(names))"
     }
 }
 

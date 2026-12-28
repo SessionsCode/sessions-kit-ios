@@ -15,7 +15,7 @@ extension BookableActivity {
         let names = practitioners.map(\.name)
         let with = names.isEmpty
             ? nil
-            : L10n.format("booking.summary.with %@", names.formatted(.list(type: .and)))
+            : L10n.format("booking.summary.with %@", L10n.names(names))
         let place = [locationName, with].compactMap { $0 }.joined(separator: " · ")
         return BookingSummaryCard(
             title: name,

@@ -215,7 +215,7 @@ extension BookingSummaryCard {
         let names = detail.staff.map(\.name)
         let with = names.isEmpty ? nil : String(
             format: L10n.string("session.summaryWith %@"),
-            names.formatted(.list(type: .and))
+            L10n.names(names)
         )
         let parts = [detail.locationName?.nilIfBlank, with].compactMap { $0 }
         self.init(

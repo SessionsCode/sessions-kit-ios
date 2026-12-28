@@ -390,11 +390,11 @@ final class AvailabilityAlertModel {
             default: nil
             }
         }
-        return words.formatted(.list(type: .and))
+        return L10n.names(words)
     }
 
     nonisolated static func dayList(_ days: [String]) -> String {
-        days.compactMap { dayName($0, plural: true) }.formatted(.list(type: .and))
+        L10n.names(days.compactMap { dayName($0, plural: true) })
     }
 
     nonisolated static func dayName(_ day: String, plural: Bool = false) -> String? {

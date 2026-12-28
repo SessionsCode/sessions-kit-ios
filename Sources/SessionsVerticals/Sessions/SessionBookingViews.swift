@@ -759,8 +759,10 @@ func seatsLabel(_ labels: [String], spots: Bool = false) -> String? {
         // A class's spots read in number order, however the party picked them.
         String(
             format: L10n.string(spots ? "showtimes.spots %@" : "showtimes.seats %@"),
-            (spots ? labels.sorted { $0.localizedStandardCompare($1) == .orderedAscending } : labels)
-                .formatted(.list(type: .and, width: .narrow))
+            L10n.names(
+                spots ? labels.sorted { $0.localizedStandardCompare($1) == .orderedAscending } : labels,
+                width: .narrow
+            )
         )
     }
 }

@@ -219,7 +219,7 @@ public extension OrderSummary {
             for session in lines.compactMap(\.session) where !titles.contains(session.title) {
                 titles.append(session.title)
             }
-            return titles.formatted(.list(type: .and, width: .narrow))
+            return titles.listedNames(width: .narrow, locale: L10n.locale)
         }
         let products = lines.filter { $0.kind == "product" }
         let named = (products.isEmpty ? lines : products).filter { !$0.name.isEmpty }
@@ -229,7 +229,7 @@ public extension OrderSummary {
                 ? L10n.format("orders.itemQuantity %lld %@", table: .orders, line.quantity, line.name)
                 : line.name
         }
-        .formatted(.list(type: .and, width: .narrow))
+        .listedNames(width: .narrow, locale: L10n.locale)
     }
 
     /// Every way it was paid, each once, in the order the money came in:
@@ -444,7 +444,7 @@ public struct OrderRow: View {
             parts.append(L10n.format(
                 "orders.payment.paidWith %@",
                 table: .orders,
-                payments.formatted(.list(type: .and))
+                payments.listedNames(locale: L10n.locale)
             ))
         }
         parts += order.tags.map(\.label)

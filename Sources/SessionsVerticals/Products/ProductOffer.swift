@@ -517,7 +517,7 @@ public enum ProductTerms {
         }
 
         if let activities = product.coveredActivities, !activities.isEmpty {
-            rows.append(Row(label: L10n.string("products.terms.goodFor"), value: activities.formatted(.list(type: .and))))
+            rows.append(Row(label: L10n.string("products.terms.goodFor"), value: L10n.names(activities)))
         }
 
         // A pass's credits pay for any seat the holder books, a friend's

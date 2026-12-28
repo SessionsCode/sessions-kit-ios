@@ -12,9 +12,10 @@ enum L10n {
         case orders = "Orders"
     }
 
-    /// The language the module's strings resolve in, for the formatters that
-    /// build a string around them (a list of spot numbers).
-    static var locale: Locale { Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en") }
+    /// The language the module's strings resolve in, with the person's region,
+    /// for the formatters that build a string around them (a list of spot
+    /// numbers, an order's titles).
+    static var locale: Locale { .strings(of: .module) }
 
     static func string(_ key: String.LocalizationValue, table: Table = .localizable) -> String {
         String(localized: key, table: table.rawValue, bundle: .module)
