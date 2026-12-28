@@ -451,9 +451,9 @@ struct DiscoveryFavoriteCard: View {
             HStack(spacing: SessionsSpacing.sm + 2) {
                 VStack(spacing: 1) {
                     // "LUN" rather than "lun.": the tile is a mark, not a word.
-                    Text(row.start.formatted(.dateTime.weekday(.abbreviated)).trimmingCharacters(in: .punctuationCharacters).uppercased(with: .current))
+                    Text(row.start.formatted(SessionsDateFormat.style().weekday(.abbreviated)).trimmingCharacters(in: .punctuationCharacters).uppercased(with: .current))
                         .font(SessionsTypography.captionSmall.weight(.bold))
-                    Text(row.start.formatted(.dateTime.day()))
+                    Text(row.start.formatted(SessionsDateFormat.style().day()))
                         .font(SessionsTypography.rowTitleStrong.weight(.heavy))
                 }
                 // The tile stops growing at 52pt, so its two lines stop too.
@@ -468,7 +468,7 @@ struct DiscoveryFavoriteCard: View {
                         .foregroundStyle(palette.text)
                         .lineLimit(1)
                     HStack(spacing: SessionsSpacing.xs) {
-                        Text(row.start.formatted(Self.whenStyle))
+                        Text(SessionsDateFormat.shortDayAndTime(row.start))
                             .font(SessionsTypography.caption.weight(.bold))
                             .foregroundStyle(brand.accentTextColor)
                             .lineLimit(1)
@@ -537,7 +537,7 @@ struct DiscoveryFavoriteCard: View {
         /// The session after the lead, on one quiet line: when, then what.
         private func thenRow(_ row: DiscoveryModel.FavoriteCard.Row, palette: DiscoveryCardPalette) -> some View {
             HStack(spacing: SessionsSpacing.sm) {
-                Text(row.start.formatted(Self.whenStyle))
+                Text(SessionsDateFormat.shortDayAndTime(row.start))
                     .font(SessionsTypography.caption.weight(.bold))
                     .foregroundStyle(brand.accentTextColor)
                     .lineLimit(1)
@@ -586,9 +586,6 @@ struct DiscoveryFavoriteCard: View {
                 .foregroundStyle(palette.subdued)
                 .accessibilityHidden(true)
         }
-
-        /// The tile is decorative, so the time carries its day too: "Tue, Dec 2, 6:00 PM".
-        private static let whenStyle = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()
     }
 }
 

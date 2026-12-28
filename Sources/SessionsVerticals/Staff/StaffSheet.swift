@@ -191,7 +191,8 @@ public struct StaffSheet: View {
     @Environment(VerticalsHost.self) private var host
     @Environment(\.dismiss) private var dismiss
     @Environment(\.brandTheme) private var brand
-    @Environment(\.locale) private var locale
+    /// The app's language, whatever the phone's region.
+    private var locale: Locale { SessionsDateFormat.locale }
     @State private var model: StaffProfileModel?
     @State private var loadStarted = false
 
@@ -401,7 +402,8 @@ struct StaffDateTile: View {
     static let dividerInset = SessionsSpacing.lg + width + SessionsSpacing.md
 
     @Environment(\.brandTheme) private var brand
-    @Environment(\.locale) private var locale
+    /// The app's language, whatever the phone's region.
+    private var locale: Locale { SessionsDateFormat.locale }
     /// Grows with Dynamic Type, so a large text size never clips the day.
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = StaffDateTile.width
 

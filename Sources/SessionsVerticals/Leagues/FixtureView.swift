@@ -76,7 +76,7 @@ public struct FixtureView: View {
                         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
                             if showsDate, let start = fixture.startAt {
                                 Label {
-                                    Text(start.formatted(.dateTime.weekday(.wide).month().day().hour().minute()))
+                                    Text("\(start.formatted(SessionsDateFormat.style().weekday(.wide).month().day())) · \(SessionsDateFormat.time(start))")
                                 } icon: {
                                     Image(systemName: "calendar").foregroundStyle(brand.accentTextColor)
                                 }

@@ -92,7 +92,7 @@ public enum BookingTimeline {
         reminder: ReminderStep? = nil,
         testBooking: TestBookingFate? = nil,
         now: Date = .now,
-        locale: Locale = .current
+        locale: Locale = SessionsDateFormat.locale
     ) -> [BookingTimelineRow] {
         var rows: [BookingTimelineRow] = []
         if justBooked {
@@ -154,10 +154,9 @@ public enum BookingTimeline {
 
     /// "Tuesday, December 1 · 4:30 PM" in the business's time zone — the
     /// line under the class name on the booked confirmation's hero.
-    public static func longDateTime(_ date: Date, timeZone: TimeZone, locale: Locale = .current) -> String {
-        let day = date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.wide).month(.wide).day())
-        let time = date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
-        return "\(day) · \(time)"
+    public static func longDateTime(_ date: Date, timeZone: TimeZone, locale: Locale = SessionsDateFormat.locale) -> String {
+        let day = date.formatted(SessionsDateFormat.style(timeZone: timeZone, locale: locale).weekday(.wide).month(.wide).day())
+        return "\(day) · \(SessionsDateFormat.time(date, timeZone: timeZone, locale: locale))"
     }
 
     /// The class's length in whole minutes, start to end; nil without an end
@@ -176,11 +175,9 @@ public enum BookingTimeline {
     }
 
     /// "Tue, Dec 1 · 4:30 PM" in the business's time zone — the web's
-    /// `formatShortDateTime`, with the time in the device's own clock style.
-    public static func shortDateTime(_ date: Date, timeZone: TimeZone, locale: Locale = .current) -> String {
-        let day = date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated).month(.abbreviated).day())
-        let time = date.formatted(Date.FormatStyle(locale: locale, timeZone: timeZone).hour().minute())
-        return "\(day) · \(time)"
+    /// `formatShortDateTime`, in the app's language ("mar. 1 déc. · 16 h 30").
+    public static func shortDateTime(_ date: Date, timeZone: TimeZone, locale: Locale = SessionsDateFormat.locale) -> String {
+        SessionsDateFormat.shortDayAndTime(date, timeZone: timeZone, locale: locale)
     }
 }
 

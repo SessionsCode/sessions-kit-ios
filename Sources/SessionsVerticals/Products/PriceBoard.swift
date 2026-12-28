@@ -199,7 +199,7 @@ public struct ProductExpiration: Decodable, Sendable, Hashable {
     static func shortDate(_ date: Date, timeZone: TimeZone, now: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        var style = Date.FormatStyle(timeZone: timeZone).month(.abbreviated).day()
+        var style = SessionsDateFormat.style(timeZone: timeZone).month(.abbreviated).day()
         if calendar.component(.year, from: date) != calendar.component(.year, from: now) {
             style = style.year()
         }

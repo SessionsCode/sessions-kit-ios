@@ -250,11 +250,22 @@ extension SessionFact {
     /// "Included"; or how to pay — the viewer's own pass, led by its tile, over
     /// what it has left ("Use your 10-class pass" over "4 left"), or "Passes
     /// available" over the drop-in price.
-    static func price(_ price: SessionPrice) -> SessionFact {
-        let title: Text = price.plusTax
-            ? Text("\(Text(price.label)) \(Text(L10n.string("sessionPrice.plusTax")).font(SessionsTypography.rowSubtitle).foregroundStyle(Color.sessionsSubduedText))")
-            : Text(price.label)
+    static func price(_ price: SessionPrice, onBook: (() -> Void)? = nil) -> SessionFact {
+        let title: Text
+        if let name = price.emphasis, let range = price.label.range(of: name) {
+            // "Use **Unlimited**": the pass's own name set apart, whatever
+            // the language puts around it.
+            title = Text("\(Text(verbatim: String(price.label[..<range.lowerBound])).fontWeight(.regular))\(Text(verbatim: name).fontWeight(.semibold))\(Text(verbatim: String(price.label[range.upperBound...])).fontWeight(.regular))")
+        } else if price.plusTax {
+            title = Text("\(Text(price.label)) \(Text(L10n.string("sessionPrice.plusTax")).font(SessionsTypography.rowSubtitle).foregroundStyle(Color.sessionsSubduedText))")
+        } else {
+            title = Text(price.label)
+        }
         var fact = SessionFact(id: "price", systemImage: "banknote", title: title, subtitle: price.subtitle)
+        if price.tile != nil, let onBook {
+            // A way to pay is a way in: the row books, as Book does.
+            fact.action = onBook
+        }
         if let tile = price.tile {
             // The pass's own small card, at the row icons' size: the web's
             // wallet tile in the price glyph's place.

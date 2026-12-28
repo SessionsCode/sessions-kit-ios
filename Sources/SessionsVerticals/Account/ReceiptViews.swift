@@ -439,7 +439,7 @@ public struct PurchaseReceiptSection: View {
         return VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
             SectionHeader(
                 L10n.string("receipt.heading", table: .account),
-                subtitle: L10n.format("receipt.purchasedOn", table: .account, order.placedAt.date.formatted(date: .abbreviated, time: .omitted))
+                subtitle: L10n.format("receipt.purchasedOn", table: .account, SessionsDateFormat.date(order.placedAt.date))
             )
             VStack(spacing: 0) {
                 ForEach(order.items, id: \.id) { item in
@@ -649,7 +649,7 @@ final class OutstandingBalancesModel {
                 Row(
                     id: order.id,
                     title: order.items.first?.name
-                        ?? L10n.format("balance.orderDescription", table: .account, order.placedAt.date.formatted(date: .abbreviated, time: .omitted)),
+                        ?? L10n.format("balance.orderDescription", table: .account, SessionsDateFormat.date(order.placedAt.date)),
                     placedAt: order.placedAt.date,
                     balanceDue: order.balanceDue,
                     currency: order.currency

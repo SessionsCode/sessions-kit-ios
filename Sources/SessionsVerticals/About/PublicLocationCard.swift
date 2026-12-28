@@ -20,7 +20,7 @@ public enum WeeklyHoursFormat {
 
     static let order = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
-    public static func lines(_ days: [Day], closedLabel: String?, locale: Locale = .current) -> [WeeklyHoursLine] {
+    public static func lines(_ days: [Day], closedLabel: String?, locale: Locale = SessionsDateFormat.locale) -> [WeeklyHoursLine] {
         let perDay: [String?] = order.map { day in
             let ranges = days.filter { $0.day == day }.flatMap(\.ranges)
             guard !ranges.isEmpty else { return nil }
@@ -53,7 +53,7 @@ public enum WeeklyHoursFormat {
         return calendar.shortWeekdaySymbols[(index + 1) % 7]
     }
 
-    /// `"HH:mm"` → the locale's short time ("6:00 AM" / "06 h 00").
+    /// `"HH:mm"` → the app's short time ("6:00 AM" / "6 h 00").
     private static func time(_ value: String, _ locale: Locale) -> String {
         let parts = value.split(separator: ":").compactMap { Int($0) }
         guard parts.count >= 2 else { return value }
@@ -62,9 +62,7 @@ public enum WeeklyHoursFormat {
         guard let date = calendar.date(from: DateComponents(year: 2024, month: 1, day: 1, hour: parts[0] % 24, minute: parts[1])) else {
             return value
         }
-        var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
-        style.timeZone = calendar.timeZone
-        return date.formatted(style)
+        return SessionsDateFormat.time(date, timeZone: calendar.timeZone, locale: locale)
     }
 }
 

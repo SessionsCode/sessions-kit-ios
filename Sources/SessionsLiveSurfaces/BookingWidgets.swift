@@ -169,7 +169,7 @@ private struct SpotPillLabelStyle: LabelStyle {
 func liveSurfacesWhen(_ date: Date, now: Date = .now) -> String {
     let calendar = Calendar.current
     let locale = LiveSurfacesL10n.locale
-    let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
+    let time = LiveSurfacesClock.time(date)
     if calendar.isDate(date, inSameDayAs: now) {
         return String(format: LiveSurfacesL10n.string("liveSurfaces.today %@"), time)
     }
@@ -179,22 +179,51 @@ func liveSurfacesWhen(_ date: Date, now: Date = .now) -> String {
     return "\(date.formatted(.dateTime.weekday(.abbreviated).locale(locale))), \(time)"
 }
 
-/// "12:00 – 12:50 PM" ("12 h 00 à 12 h 50" in French), or the start alone.
+/// "12:00 – 12:50 PM" ("12 h 00 – 12 h 50" in French), or the start alone.
 func liveSurfacesRange(_ start: Date, _ end: Date?) -> String {
-    let locale = LiveSurfacesL10n.locale
-    let time = Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)
-    guard let end, end > start else { return start.formatted(time) }
-    // Across midnight, each end's own time, never the dates an interval
-    // style adds when the day changes.
-    guard Calendar.current.isDate(start, inSameDayAs: end) else {
-        return "\(start.formatted(time)) – \(end.formatted(time))"
-    }
-    return (start..<end).formatted(Date.IntervalFormatStyle().hour().minute().locale(locale))
+    LiveSurfacesClock.range(start: start, end: end)
 }
 
-/// "12:00 PM" in the strings' language.
+/// "12:00 PM", "12 h 00" in the strings' language.
 func liveSurfacesTime(_ date: Date) -> String {
-    date.formatted(.dateTime.hour().minute().locale(LiveSurfacesL10n.locale))
+    LiveSurfacesClock.time(date)
+}
+
+/// A session's clock as the app writes it — `SessionsDateFormat` in the
+/// design system, which is too heavy for the widget extension to link, so
+/// the rule is repeated here and a test holds the two to one output: French
+/// writes "16 h 30" with an unpadded hour ("6 h 30", "6 h 30 – 7 h 20"), any
+/// other language its own short time. Read in the strings' language alone,
+/// never the phone's region, so a French app on an English-region phone never
+/// says "4:30 PM" on the Lock Screen while the app says "16 h 30".
+enum LiveSurfacesClock {
+    /// The strings' language, without the phone's region.
+    static var locale: Locale { Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en") }
+
+    static func time(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = locale) -> String {
+        if locale.language.languageCode == .french {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            let parts = calendar.dateComponents([.hour, .minute], from: date)
+            let minute = parts.minute ?? 0
+            return "\(parts.hour ?? 0)\u{00A0}h\u{00A0}\(minute < 10 ? "0" : "")\(minute)"
+        }
+        return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
+    }
+
+    static func range(start: Date, end: Date?, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = locale) -> String {
+        guard let end, end > start, end.timeIntervalSince(start) < 24 * 60 * 60 else {
+            return time(start, timeZone: timeZone, locale: locale)
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        // Across midnight, each end's own time, never the dates an interval
+        // style adds when the day changes.
+        if locale.language.languageCode != .french, calendar.isDate(start, inSameDayAs: end) {
+            return (start..<end).formatted(Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).hour().minute())
+        }
+        return "\(time(start, timeZone: timeZone, locale: locale)) – \(time(end, timeZone: timeZone, locale: locale))"
+    }
 }
 
 // MARK: - Next booking widget

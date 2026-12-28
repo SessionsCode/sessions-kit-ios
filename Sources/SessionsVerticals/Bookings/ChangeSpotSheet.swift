@@ -37,7 +37,7 @@ struct ChangeSpotSheet: View {
                 if let until = model.booking?.spotChangesUntil {
                     Text(until.isAtOrAfter(model.booking?.startAt ?? .distantFuture)
                         ? L10n.string("changeSpot.noteUntilStart")
-                        : String(format: L10n.string("changeSpot.noteUntil %@"), until.formatted(date: .abbreviated, time: .shortened)))
+                        : String(format: L10n.string("changeSpot.noteUntil %@"), "\(SessionsDateFormat.date(until)) · \(SessionsDateFormat.time(until))"))
                         .font(SessionsTypography.caption)
                         .foregroundStyle(Color.sessionsSubduedText)
                 }

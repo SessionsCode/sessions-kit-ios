@@ -53,6 +53,7 @@ public struct ScheduleTimeColumn: View {
     private let end: Date?
     private let tint: Color?
     private let endColor: Color
+    @Environment(\.timeZone) private var timeZone
 
     /// `endColor` is the end time's ink: subdued, or the primary text on a
     /// tinted row (a booked row's wash), where subdued grey drops under 4.5:1.
@@ -64,14 +65,16 @@ public struct ScheduleTimeColumn: View {
     }
 
     public var body: some View {
+        // In the app's language, as every other place a session's time is
+        // written: "16 h 30" in French (``SessionsDateFormat``).
         VStack(alignment: .leading, spacing: 2) {
-            Text(start, format: .dateTime.hour().minute())
+            Text(SessionsDateFormat.time(start, timeZone: timeZone))
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(tint ?? Color.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             if let end {
-                Text(end, format: .dateTime.hour().minute())
+                Text(SessionsDateFormat.time(end, timeZone: timeZone))
                     .font(SessionsTypography.caption)
                     .foregroundStyle(endColor)
                     .lineLimit(1)

@@ -255,10 +255,10 @@ struct ShowtimeRow: View {
         VerticalsLink(.session(id: showtime.id, title: title)) {
             HStack(spacing: SessionsSpacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(showtime.startAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                    Text(showtime.startAt.formatted(SessionsDateFormat.style().weekday(.abbreviated).month(.abbreviated).day()))
                         .font(SessionsTypography.rowSubtitle)
                         .foregroundStyle(Color.sessionsSubduedText)
-                    Text(showtime.startAt, style: .time)
+                    Text(SessionsDateFormat.time(showtime.startAt))
                         .font(SessionsTypography.rowTitleStrong.monospacedDigit())
                         .foregroundStyle(showtime.soldOut ? Color.sessionsSubduedText : brand.surfacePrimaryText)
                 }
@@ -597,8 +597,6 @@ struct ProductionHeadlineFacts: View {
 struct PerformanceSchedule: View {
     let production: Production
 
-    @Environment(\.locale) private var locale
-
     struct Day: Identifiable {
         let id: Date
         let showtimes: [ShowtimeSummary]
@@ -637,7 +635,7 @@ struct PerformanceSchedule: View {
         VStack(alignment: .leading, spacing: SessionsSpacing.lg) {
             ForEach(Self.months(production.showtimes, timeZone: production.timeZone)) { month in
                 VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                    Text(month.id.formatted(Date.FormatStyle(locale: locale, timeZone: production.timeZone).month(.wide)).uppercased(with: locale))
+                    Text(month.id.formatted(SessionsDateFormat.style(timeZone: production.timeZone).month(.wide)).uppercased(with: SessionsDateFormat.locale))
                         .font(SessionsTypography.caption.weight(.semibold))
                         .foregroundStyle(Color.sessionsSubduedText)
                         .padding(.horizontal, SessionsSpacing.md)
@@ -674,7 +672,7 @@ struct PerformanceDayRow: View {
                     PerformanceDateTile(date: day.id, timeZone: production.timeZone)
                     VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
                         HStack(spacing: SessionsSpacing.sm) {
-                            Text(showtime.startAt.formatted(Date.FormatStyle(timeZone: production.timeZone).hour().minute()))
+                            Text(SessionsDateFormat.time(showtime.startAt, timeZone: production.timeZone))
                                 .font(SessionsTypography.rowTitleStrong.monospacedDigit())
                                 .foregroundStyle(brand.surfacePrimaryText)
                             PerformanceAvailabilityTag(showtime: showtime)
@@ -731,7 +729,7 @@ struct PerformanceTimeChip: View {
     var body: some View {
         VerticalsLink(.session(id: showtime.id, title: production.name)) {
             VStack(spacing: 0) {
-                Text(showtime.startAt.formatted(Date.FormatStyle(timeZone: production.timeZone).hour().minute()))
+                Text(SessionsDateFormat.time(showtime.startAt, timeZone: production.timeZone))
                     .font(SessionsTypography.rowTitleStrong.monospacedDigit())
                     .foregroundStyle(showtime.soldOut ? Color.sessionsSubduedText : brand.surfacePrimaryText)
                 if let label = showtime.availabilityLabel {
@@ -759,15 +757,14 @@ struct PerformanceDateTile: View {
     static let side: CGFloat = 44
 
     @Environment(\.brandTheme) private var brand
-    @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .body) private var side: CGFloat = PerformanceDateTile.side
 
     var body: some View {
-        let style = Date.FormatStyle(locale: locale, timeZone: timeZone)
+        let style = SessionsDateFormat.style(timeZone: timeZone)
         VStack(spacing: 0) {
             Text(
                 date.formatted(style.weekday(.abbreviated))
-                    .uppercased(with: locale)
+                    .uppercased(with: SessionsDateFormat.locale)
                     .trimmingCharacters(in: CharacterSet(charactersIn: "."))
             )
             .font(SessionsTypography.captionSmall.weight(.bold))

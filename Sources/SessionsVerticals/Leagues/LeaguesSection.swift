@@ -131,7 +131,7 @@ struct LeagueOpensBadge: View {
     let opensAt: Date
 
     var body: some View {
-        StatusBadge(L10n.format("league.state.opens %@", opensAt.formatted(.dateTime.month(.wide).day())))
+        StatusBadge(L10n.format("league.state.opens %@", opensAt.formatted(SessionsDateFormat.style().month(.wide).day())))
     }
 }
 

@@ -70,7 +70,7 @@ public struct ProductSheetFacts: Sendable, Hashable {
     }
 
     static func shortDate(_ date: Date, timeZone: TimeZone) -> String {
-        date.formatted(Date.FormatStyle(timeZone: timeZone).month(.abbreviated).day().year())
+        date.formatted(SessionsDateFormat.style(timeZone: timeZone).month(.abbreviated).day().year())
     }
 
     static func adding(_ expiration: ProductOffer.Expiration, to date: Date) -> Date {

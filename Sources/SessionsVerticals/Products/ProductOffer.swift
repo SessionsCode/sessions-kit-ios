@@ -1,4 +1,5 @@
 import Foundation
+import SessionsDesignSystem
 import SessionsGraphQL
 import SessionsModels
 
@@ -549,7 +550,7 @@ public enum ProductTerms {
     public static func date(_ date: Date, timeZone: TimeZone, now: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        var style = Date.FormatStyle(timeZone: timeZone).month(.wide).day()
+        var style = SessionsDateFormat.style(timeZone: timeZone).month(.wide).day()
         if calendar.component(.year, from: date) != calendar.component(.year, from: now) {
             style = style.year()
         }

@@ -292,9 +292,7 @@ public extension OrderSummary {
     /// "Dec 3, 2026 · Harbour Yoga Downtown": when it was placed, and whose it is
     /// where the list spans businesses.
     func placedLine(showsBusiness: Bool, timeZone: TimeZone = .current) -> String {
-        var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
-        style.timeZone = timeZone
-        return [placedAt.formatted(style), showsBusiness ? business?.name : nil]
+        [SessionsDateFormat.date(placedAt, timeZone: timeZone), showsBusiness ? business?.name : nil]
             .compactMap { $0 }
             .joined(separator: " · ")
     }
@@ -305,13 +303,9 @@ public extension OrderSummary {
     /// product order.
     func sessionLine(showsBusiness: Bool, business fallback: Business? = nil, timeZone: TimeZone = .current) -> String? {
         guard isSessionOrder, let session = bookedSession else { return nil }
-        var day = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
-        day.timeZone = timeZone
-        var time = Date.FormatStyle(date: .omitted, time: .shortened)
-        time.timeZone = timeZone
         let parts: [String?] = [
-            session.startAt?.formatted(day),
-            session.startAt?.formatted(time),
+            session.startAt.map { SessionsDateFormat.shortDay($0, timeZone: timeZone) },
+            session.startAt.map { SessionsDateFormat.time($0, timeZone: timeZone) },
             showsBusiness ? (business ?? fallback)?.name : nil,
         ]
         let line = parts.compactMap { $0 }.joined(separator: " · ")

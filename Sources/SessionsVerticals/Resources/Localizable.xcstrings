@@ -6479,13 +6479,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a seat"
+            "value": "Choose your seat"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisir une place"
+            "value": "Choisissez votre place"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige tu asiento"
           }
         }
       }
@@ -6496,13 +6502,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose seats"
+            "value": "Choose your seats"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisir des places"
+            "value": "Choisissez vos places"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige tus asientos"
           }
         }
       }
@@ -13115,19 +13127,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose spots"
+            "value": "Choose your spots"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez les places"
+            "value": "Choisissez vos places"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige los lugares"
+            "value": "Elige tus lugares"
           }
         }
       }
@@ -13138,19 +13150,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a spot"
+            "value": "Choose your spot"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez une place"
+            "value": "Choisissez votre place"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige un lugar"
+            "value": "Elige tu lugar"
           }
         }
       }
@@ -22665,25 +22677,25 @@
         }
       }
     },
-    "sessionPrice.useYour %@": {
+    "sessionPrice.use %@": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use your %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilisez votre %@"
+            "value": "Use %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
             "value": "Usa tu %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisez votre %@"
           }
         }
       }

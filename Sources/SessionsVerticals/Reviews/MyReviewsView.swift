@@ -113,7 +113,7 @@ private struct MyReviewRow: View {
                 }
                 HStack(spacing: SessionsSpacing.sm) {
                     StarRatingDisplay(rating: review.rating)
-                    Text(review.createdAt.formatted(date: .abbreviated, time: .omitted))
+                    Text(SessionsDateFormat.date(review.createdAt))
                         .font(SessionsTypography.caption)
                         .foregroundStyle(Color.sessionsSubduedText)
                 }

@@ -80,7 +80,7 @@ struct MyAlert: Identifiable, Sendable, Hashable {
         case .evening: return L10n.string("alerts.timeEvening")
         case .custom:
             let format = { (minutes: Int) in
-                AvailabilityAlertModel.date(minutes: minutes).formatted(date: .omitted, time: .shortened)
+                SessionsDateFormat.time(AvailabilityAlertModel.date(minutes: minutes))
             }
             switch (window?.from, window?.until) {
             case let (from?, until?):

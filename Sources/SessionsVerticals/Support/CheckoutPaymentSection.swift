@@ -32,6 +32,10 @@ struct CheckoutPaymentSection<Options: View>: View {
     var cardFormInOptions = false
     /// Last in the card's row, under its form (the codes).
     var cardExtra: AnyView? = nil
+    /// The section's own "Payment" heading and its Test mode tag. Off where
+    /// the sheet's heading already says Payment and carries the tag, once
+    /// for the whole checkout (the session checkout sheet), as on the web.
+    var showsTestTag = true
     @ViewBuilder var options: () -> Options
 
     @Environment(\.brandTheme) private var brand
@@ -65,7 +69,9 @@ struct CheckoutPaymentSection<Options: View>: View {
 
     private var sectioned: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-            header
+            if showsTestTag {
+                header
+            }
             VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
                 if Options.self == EmptyView.self {
                     cardList(tagsTestMode: false)
@@ -90,6 +96,13 @@ struct CheckoutPaymentSection<Options: View>: View {
         }
     }
 
+    /// Whether the Payment heading carries the Test mode tag: in test mode,
+    /// only while Pay charges the card, and never where the sheet's own
+    /// heading already says it for the whole checkout.
+    static func headingTagsTestMode(testMode: Bool, cardSelected: Bool, sheetHeadingTags: Bool) -> Bool {
+        testMode && cardSelected && !sheetHeadingTags
+    }
+
     private var header: some View {
         HStack(alignment: .center, spacing: SessionsSpacing.sm) {
             Text(L10n.string("payment.heading"))
@@ -101,7 +114,7 @@ struct CheckoutPaymentSection<Options: View>: View {
                 .accessibilityAddTraits(.isHeader)
             // Only while Pay charges the card: a pass or credit charges
             // nothing, test mode or not.
-            if testMode, cardSelected {
+            if Self.headingTagsTestMode(testMode: testMode, cardSelected: cardSelected, sheetHeadingTags: !showsTestTag) {
                 TestModeTag()
                     .transition(.opacity)
             }
@@ -111,7 +124,8 @@ struct CheckoutPaymentSection<Options: View>: View {
 }
 
 extension CheckoutPaymentSection where Options == EmptyView {
-    init(testMode: Bool, testCard: Binding<TestCard>, tagsCardRow: Bool = false, cardExtra: AnyView? = nil) {
+    init(testMode: Bool, testCard: Binding<TestCard>, tagsCardRow: Bool = false, cardExtra: AnyView? = nil, showsTestTag: Bool = true) {
+        self.showsTestTag = showsTestTag
         self.testMode = testMode
         self._testCard = testCard
         self.cardSelected = true

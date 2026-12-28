@@ -286,7 +286,7 @@ public struct AccountSettingsSections<PaymentMethods: View, DangerZone: View>: V
             naming = PasskeyNaming(
                 initialName: L10n.format(
                     "passkeys.defaultNameWithDate", table: .account,
-                    Date.now.formatted(.dateTime.month(.wide).day().year())
+                    Date.now.formatted(SessionsDateFormat.style().month(.wide).day().year())
                 ),
                 heading: L10n.string("passkeys.nameHeading", table: .account),
                 message: L10n.string("passkeys.nameBody", table: .account),

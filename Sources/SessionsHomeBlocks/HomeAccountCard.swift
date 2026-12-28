@@ -1176,7 +1176,7 @@ struct HomeAccountCardContent: View {
     private func meta(_ booking: HomeAccountSummary.Booking, chips: Bool, instructorName: Bool) -> some View {
         HStack(spacing: SessionsSpacing.xs) {
             if let start = booking.startAt {
-                Text(start.formatted(whenStyle))
+                Text(when(start))
                     .font(SessionsTypography.caption.weight(.bold))
                     .foregroundStyle(brand.accentTextColor)
                     .lineLimit(1)
@@ -1203,7 +1203,7 @@ struct HomeAccountCardContent: View {
 
     private func nextAccessibilityLabel(_ booking: HomeAccountSummary.Booking) -> String {
         var parts = [L10n.string("homeAccount.upNext"), booking.title]
-        if let start = booking.startAt { parts.append(start.formatted(whenStyle)) }
+        if let start = booking.startAt { parts.append(when(start)) }
         parts += booking.chips.map { chip in
             if case .more(let count) = chip { L10n.homeAccountMoreSeats(count) } else { chipLabel(chip) }
         }
@@ -1211,8 +1211,10 @@ struct HomeAccountCardContent: View {
         return parts.joined(separator: ", ")
     }
 
-    private var whenStyle: Date.FormatStyle {
-        zoned(.dateTime.weekday(.abbreviated).hour().minute())
+    /// "Fri 4:30 PM", "ven. 16 h 30": the weekday and the time, on the
+    /// business's clock and in the app's language.
+    private func when(_ start: Date) -> String {
+        "\(start.formatted(zoned(SessionsDateFormat.style().weekday(.abbreviated)))) \(SessionsDateFormat.time(start, timeZone: timeZone))"
     }
 
     /// Dates read in the business's own time zone, as on the web.
@@ -1226,9 +1228,9 @@ struct HomeAccountCardContent: View {
     private func dateTile(_ date: Date?) -> some View {
         VStack(spacing: 0) {
             if let date {
-                Text(date.formatted(zoned(.dateTime.weekday(.abbreviated))).uppercased())
+                Text(date.formatted(zoned(SessionsDateFormat.style().weekday(.abbreviated))).uppercased(with: SessionsDateFormat.locale))
                     .font(SessionsTypography.captionSmall.weight(.bold))
-                Text(date.formatted(zoned(.dateTime.day())))
+                Text(date.formatted(zoned(SessionsDateFormat.style().day())))
                     .font(SessionsTypography.rowTitleStrong.weight(.heavy))
             }
         }
@@ -1569,7 +1571,7 @@ struct HomeAccountCardContent: View {
     }
 
     private func holdingDetail(_ holding: HomeAccountSummary.Holding) -> String? {
-        let style = zoned(.dateTime.month(.abbreviated).day())
+        let style = zoned(SessionsDateFormat.style().month(.abbreviated).day())
         switch holding.kind {
         case .giftCard:
             return holding.balanceRemaining.map { L10n.homeAccountGiftBalance(Money.format($0, currencyCode: currencyCode)) }

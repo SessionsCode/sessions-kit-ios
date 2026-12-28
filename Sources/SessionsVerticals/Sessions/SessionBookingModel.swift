@@ -129,7 +129,7 @@ public struct BookableSession: Sendable {
     public let eventDateLine: String?
     /// When it is: a one-off's event line, else the long date.
     public var whenLine: String {
-        eventDateLine ?? startAt.formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute())
+        eventDateLine ?? "\(startAt.formatted(SessionsDateFormat.style().weekday(.wide).month(.wide).day())) · \(SessionsDateFormat.time(startAt))"
     }
     public let locationName: String?
     /// The street address and where it is, for the booked check-in step.
@@ -316,7 +316,7 @@ public struct BookableSession: Sendable {
     /// 6:30–7:20 PM", "Tomorrow, 12:00–12:50 PM", "Friday, 9:00 AM" within
     /// the week, "Thu, Dec 3, 9:00 AM" beyond — the web's
     /// `formatSessionRelativeWhen`.
-    public func relativeWhen(now: Date = .now, locale: Locale = .autoupdatingCurrent) -> String {
+    public func relativeWhen(now: Date = .now, locale: Locale = SessionsDateFormat.locale) -> String {
         Self.relativeWhen(startAt: startAt, endAt: endAt, timeZone: timeZone, now: now, locale: locale)
     }
 
@@ -325,7 +325,7 @@ public struct BookableSession: Sendable {
         endAt: Date?,
         timeZone: TimeZone,
         now: Date = .now,
-        locale: Locale = .autoupdatingCurrent
+        locale: Locale = SessionsDateFormat.locale
     ) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -353,7 +353,7 @@ public struct BookableSession: Sendable {
         startAt: Date,
         endAt: Date?,
         locationName: String?,
-        locale: Locale = .autoupdatingCurrent,
+        locale: Locale = SessionsDateFormat.locale,
         timeZone: TimeZone = .autoupdatingCurrent
     ) -> String {
         let day = Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.wide).month(.wide).day()
@@ -363,6 +363,51 @@ public struct BookableSession: Sendable {
         return [startAt.formatted(day), time, locationName?.nilIfBlank]
             .compactMap { $0 }
             .joined(separator: " · ")
+    }
+
+    /// "Full Body TREMBLE · Sat, Dec 19 · 9:30 AM": what is being booked, the
+    /// day the short way and the start, on one line — the payment sheet's
+    /// subheading, and the booking sheet's bar once its summary card has
+    /// scrolled away (the web's `bookingOneLine`). An event over several
+    /// days says its dates instead.
+    static func bookingOneLine(
+        title: String,
+        startAt: Date,
+        eventDateLine: String? = nil,
+        locale: Locale = SessionsDateFormat.locale,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        let when = bookingWhen(startAt: startAt, eventDateLine: eventDateLine, locale: locale, timeZone: timeZone)
+        return [title.nilIfBlank, when]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    /// The one line's when, without the class: "Sat, Dec 19 · 9:30 AM",
+    /// "sam. 19 déc. · 9 h 30" — the day the short way and the start, in the
+    /// app's language as the card above says them (``SessionsDateFormat``).
+    /// A bar that has to shorten the line shortens the class, never this.
+    static func bookingWhen(
+        startAt: Date,
+        eventDateLine: String? = nil,
+        locale: Locale = SessionsDateFormat.locale,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        if let eventDateLine = eventDateLine?.nilIfBlank { return eventDateLine }
+        return [
+            SessionsDateFormat.shortDay(startAt, timeZone: timeZone, locale: locale),
+            SessionsDateFormat.time(startAt, timeZone: timeZone, locale: locale),
+        ].joined(separator: " · ")
+    }
+
+    /// This session's one line (``bookingOneLine(title:startAt:eventDateLine:locale:timeZone:)``).
+    public var bookingOneLine: String {
+        Self.bookingOneLine(title: title, startAt: startAt, eventDateLine: eventDateLine, timeZone: timeZone)
+    }
+
+    /// This session's when, for the one line (``bookingWhen(startAt:eventDateLine:locale:timeZone:)``).
+    public var bookingWhen: String {
+        Self.bookingWhen(startAt: startAt, eventDateLine: eventDateLine, timeZone: timeZone)
     }
 
     /// Sells ticket types or seats (a showtime), rather than one admission.
@@ -2528,20 +2573,12 @@ public final class SessionBookingModel {
     /// then paid with. Nil for a free class.
     public var nextPlaceCost: PlaceCost? { placeCost(max(1, placesCount) + 1) }
 
-    /// What the bottom bar's summary leads with: the pass being bought with
-    /// this booking, which is what the amount pays for, as the order summary
-    /// leads with it — else the class by name. Nil before the session loads.
-    public var barTitle: String? {
-        buyingPass?.name ?? detail?.title
-    }
-
-    /// The bar's quiet line under ``barTitle``: "3 spots" when there is more
-    /// than one place — after the class ("Barre · 3 spots") when a pass
-    /// leads the bar.
-    public var barDetail: String? {
-        let places = placesCount > 1 ? detail?.placeCountLabel(placesCount) : nil
-        guard buyingPass != nil else { return places }
-        return [detail?.title, places].compactMap { $0?.nilIfBlank }.joined(separator: " · ").nilIfBlank
+    /// What the bottom bar's summary says, over its total: how many places
+    /// ("1 place", "2 places"), as every client's bar says it — never the
+    /// class, which the summary card and the order summary name. Nil before
+    /// the session loads.
+    public var barCount: String? {
+        detail?.placeCountLabel(max(1, placesCount))
     }
 
     /// Paying by card for the session itself: no credit spent, no pass bought.

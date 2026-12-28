@@ -189,12 +189,12 @@ public struct BookingStatusCard: View {
                                 .font(SessionsTypography.sectionTitle)
                                 .foregroundStyle(.primary)
                             if let bookedOn {
-                                Text(String(format: L10n.string("bookingCard.bookedOn %@"), bookedOn.formatted(.dateTime.month().day().year())))
+                                Text(String(format: L10n.string("bookingCard.bookedOn %@"), bookedOn.formatted(SessionsDateFormat.style().month().day().year())))
                                     .font(SessionsTypography.rowSubtitle)
                                     .foregroundStyle(Color.sessionsSubduedText)
                             } else if isPreview {
                                 // The same line, its date still to come.
-                                Text(String(format: L10n.string("bookingCard.bookedOn %@"), Date.now.formatted(.dateTime.month().day().year())))
+                                Text(String(format: L10n.string("bookingCard.bookedOn %@"), Date.now.formatted(SessionsDateFormat.style().month().day().year())))
                                     .font(SessionsTypography.rowSubtitle)
                                     .skeleton()
                             }

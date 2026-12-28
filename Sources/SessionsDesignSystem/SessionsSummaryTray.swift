@@ -12,8 +12,10 @@ import UIKit.UIGestureRecognizerSubclass
 ///
 /// The tray is the bar's own surface, with no rule between them and a grabber
 /// at its top — on the bar too while the tray is put away, so it reads as
-/// something to pull up. Nothing dims: the content above stays as it is, and a tap
-/// anywhere on it or on the summary again puts the tray away. It moves as a
+/// something to pull up. Nothing dims, and the content above stays in reach,
+/// one layer with the tray as the web's drawer and Android's are: a tap on it
+/// does what it always does and leaves the tray up. The summary again, the
+/// grabber or a drag down puts it away. It moves as a
 /// sheet does: a finger on the bar or the tray carries it up and down 1:1,
 /// and on letting go it springs open or away by where it was headed (past
 /// halfway, or flicked); a pull past open gives less and less. Its content
@@ -82,7 +84,7 @@ public extension View {
     /// bar carries more than a name and one action (a step meter, a hold's
     /// countdown, a confirmation above Pay). The bar's own summary toggles
     /// `isPresented`; the tray rises out of its top edge, and a tap on the
-    /// content above puts it away, exactly as ``sessionsSummaryTray(isPresented:isBarShown:title:detail:isEnabled:accessibilityHint:trayLabel:tray:action:)``.
+    /// content above stays in reach, exactly as ``sessionsSummaryTray(isPresented:isBarShown:title:detail:isEnabled:accessibilityHint:trayLabel:tray:action:)``.
     ///
     /// - Parameters:
     ///   - isPresented: Whether the tray is up.
@@ -187,11 +189,60 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Up: the tray says it all line by line, so the bar keeps only the
+    /// turned chevron, and the tray's last line sits right on the bar.
+    private var collapsed: Bool { isPresented && isEnabled }
+
+    /// Up, the row takes no height of its own: its chevron stands in the
+    /// room the tray's bottom padding and the bar's top one already leave
+    /// between the order card and the action, centred on the bar's top edge
+    /// (the bar drops its spacing under a folded summary, so the action keeps
+    /// its own top padding). Android's `TrayFoldedChevronLift` is the same.
+    static var foldedRoom: CGFloat { SessionsSpacing.md * 2 }
+
     public var body: some View {
         Button { isPresented.toggle() } label: {
-            // The amount beside what it pays for; at accessibility text
-            // sizes, where the two can't share a line, the amount under it,
-            // kept whole on one line.
+            Group {
+                if collapsed {
+                    // The chevron, turned over, alone on a short row: what
+                    // puts the tray away, with no blank band of a faded
+                    // summary between the tray and the action.
+                    Image(systemName: "chevron.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.sessionsSubduedText)
+                        .rotationEffect(.degrees(180))
+                        .frame(maxWidth: .infinity, minHeight: Self.foldedRoom, maxHeight: Self.foldedRoom)
+                        // Spoken as what the row is, not the symbol's own
+                        // name ("Up"): the same words as the summary line
+                        // it stands in for, then "Expanded".
+                        .accessibilityLabel(Text([label, detail, value].compactMap { $0?.nilIfBlankSummary }.joined(separator: ", ")))
+                        .transition(.opacity)
+                } else {
+                    summaryLine
+                        .transition(.opacity)
+                }
+            }
+            // The whole width of the room is the press.
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityElement(children: .combine)
+        .modifier(SpokenLabel(text: spokenLabel))
+        .accessibilityValue(isEnabled ? Text(isPresented ? L10n.string("summaryTray.expanded") : L10n.string("summaryTray.collapsed")) : Text(""))
+        .accessibilityHint(isEnabled ? accessibilityHint.map { Text($0) } ?? Text("") : Text(""))
+        // Folded, the row lays out at no height and the chevron's room hangs
+        // above it, up over the bar's top padding and the tray's bottom one:
+        // drawn, pressed and focused there, so no band opens between the
+        // card and the action. Outside the button, so VoiceOver's frame is
+        // the room the chevron is drawn in.
+        .frame(height: collapsed ? 0 : nil, alignment: .bottom)
+    }
+
+    /// The amount beside what it pays for; at accessibility text sizes,
+    /// where the two can't share a line, the amount under it, kept whole on
+    /// one line.
+    private var summaryLine: some View {
             Group {
                 if typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
@@ -213,14 +264,6 @@ public struct SessionsSummaryToggle<Accessory: View>: View {
                 }
             }
             .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .accessibilityElement(children: .combine)
-        .modifier(SpokenLabel(text: spokenLabel))
-        .accessibilityValue(isEnabled ? Text(isPresented ? L10n.string("summaryTray.expanded") : L10n.string("summaryTray.collapsed")) : Text(""))
-        .accessibilityHint(isEnabled ? accessibilityHint.map { Text($0) } ?? Text("") : Text(""))
     }
 
     /// What is being bought, its chevron, and the quiet line under it.
@@ -332,23 +375,17 @@ private struct SessionsSummaryTrayBarModifier<Tray: View, Bar: View>: ViewModifi
 
     func body(content: Content) -> some View {
         content
-            .accessibilityHidden(open)
+            // No dimming and no catch layer: the sheet stays in reach with
+            // the tray up, for a finger and VoiceOver, one layer with the
+            // tray as on the web and Android. The summary, the grabber or a
+            // drag down puts it away.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-            .overlay {
-                // No dimming: an invisible layer that takes a tap anywhere
-                // on the sheet as "put the tray away", as a menu does.
-                if open {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        // Never mid-charge: what is being paid for stays up
-                        // until it is done.
-                        .onTapGesture { if !isBusy { isPresented = false } }
-                        .accessibilityHidden(true)
-                }
-            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isBarShown {
                     bar()
+                        // A ``SessionsActionBar`` closes up under a summary
+                        // that has folded to its chevron.
+                        .environment(\.sessionsSummaryFolded, open)
                         .overlay(alignment: .top) {
                             SummaryTrayRestingGrabber(shown: isEnabled && !open && drag == nil)
                         }
@@ -820,8 +857,8 @@ private struct SessionsSummaryTrayModifier<Tray: View, Action: View>: ViewModifi
     @State private var drag: CGFloat?
     /// The tray's height, measured, for how far is far enough.
     @State private var trayHeight: CGFloat = 0
-    /// Set when the tray is put away from within (the summary, a tap behind
-    /// it, a swipe, escape), so VoiceOver comes back to the summary. Not when
+    /// Set when the tray is put away from within (the summary, a swipe,
+    /// escape), so VoiceOver comes back to the summary. Not when
     /// the action closes it: Pay's payment sheet or spinner is where focus goes.
     @State private var refocusesSummary = false
 
@@ -829,23 +866,10 @@ private struct SessionsSummaryTrayModifier<Tray: View, Action: View>: ViewModifi
 
     func body(content: Content) -> some View {
         content
-            // While the tray stands on it, the sheet under it is out of reach
-            // for VoiceOver as it is for a finger.
-            .accessibilityHidden(open)
+            // No dimming and no catch layer: the sheet stays in reach with
+            // the tray up, as on the web and Android; the summary, the
+            // grabber or a drag down puts it away.
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-            .overlay {
-                // No dimming: an invisible layer that takes a tap anywhere
-                // on the sheet as "put the tray away", as a menu does.
-                if open {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            refocusesSummary = true
-                            isPresented = false
-                        }
-                        .accessibilityHidden(true)
-                }
-            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isBarShown {
                 SessionsSummaryTrayBar(
@@ -1128,5 +1152,13 @@ private struct BarSurface: View {
                 brand.surfaceSecondaryBackground.opacity(0.85)
             }
         }
+    }
+}
+
+private extension String {
+    /// Nil for an empty or all-space string, so a missing part leaves no
+    /// stray comma in a spoken label.
+    var nilIfBlankSummary: String? {
+        trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self
     }
 }

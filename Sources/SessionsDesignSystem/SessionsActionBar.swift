@@ -14,6 +14,7 @@ public struct SessionsActionBar<Summary: View, Action: View>: View {
     private let showsHairline: Bool
     @Environment(\.brandTheme) private var brand
     @Environment(\.sessionsBarHairline) private var hairline
+    @Environment(\.sessionsSummaryFolded) private var summaryFolded
 
     public init(
         showsHairline: Bool = true,
@@ -26,7 +27,10 @@ public struct SessionsActionBar<Summary: View, Action: View>: View {
     }
 
     public var body: some View {
-        VStack(spacing: SessionsSpacing.md) {
+        // Under a risen summary tray the summary has folded to a chevron of
+        // no height, standing in the bar's top padding: no spacing under it,
+        // so the action sits right under the tray's last line.
+        VStack(spacing: summaryFolded ? 0 : SessionsSpacing.md) {
             // A bar with nothing to sum up holds just its button.
             if Summary.self != EmptyView.self {
                 VStack(spacing: SessionsSpacing.xs) {
@@ -69,6 +73,11 @@ public extension EnvironmentValues {
     /// `Color.sessionsSeparator`, hidden under a raised tray. The staff app
     /// sets it: its sheets are dark, where the system separator barely shows.
     @Entry var sessionsBarHairline: Color? = nil
+
+    /// True while a summary tray stands risen on this bar, its
+    /// ``SessionsSummaryToggle`` folded to a chevron that takes no height:
+    /// set by the tray, read by ``SessionsActionBar``.
+    @Entry internal var sessionsSummaryFolded: Bool = false
 }
 
 public extension SessionsActionBar where Summary == EmptyView {

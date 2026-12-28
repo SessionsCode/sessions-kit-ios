@@ -76,7 +76,7 @@ public struct TeamAbsence: Sendable, Hashable {
         } else if let since {
             lines.append(L10n.format(
                 "leagues.availability.outSince %@", table: .leagues,
-                since.formatted(.dateTime.month(.abbreviated).day())
+                since.formatted(SessionsDateFormat.style().month(.abbreviated).day())
             ))
         }
         if let note { lines.append(note) }
@@ -85,7 +85,7 @@ public struct TeamAbsence: Sendable, Hashable {
 
     /// "Back Oct 1".
     static func backLine(_ date: Date) -> String {
-        L10n.format("leagues.availability.backOn %@", table: .leagues, date.formatted(.dateTime.month(.abbreviated).day()))
+        L10n.format("leagues.availability.backOn %@", table: .leagues, date.formatted(SessionsDateFormat.style().month(.abbreviated).day()))
     }
 }
 

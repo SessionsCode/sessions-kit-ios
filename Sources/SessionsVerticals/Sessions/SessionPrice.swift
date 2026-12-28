@@ -44,7 +44,7 @@ public struct TicketPriceQuote: Sendable, Hashable {
 }
 
 /// The viewer's own pass or membership that pays for a session, for the price
-/// row's "Use your 10-class pass" over "4 left": its name, the credits it has
+/// row's "Use 10-class pass" over "4 left": its name, the credits it has
 /// left (nil when it doesn't count down), and which it is, for its tile.
 public struct SessionPaymentCredit: Sendable, Hashable {
     public let name: String
@@ -75,7 +75,7 @@ public enum SessionPriceUnit: Sendable, Hashable {
 ///
 /// Before the viewer books, a price a pass can pay leads with that instead
 /// (the web's `sessionPaymentWaysRow`): their own pass or membership, led by
-/// its tile, over what it has left ("Use your 10-class pass" over "4 left",
+/// its tile, over what it has left ("Use 10-class pass" over "4 left",
 /// "Unlimited") — the price isn't theirs to pay, so it isn't said — else
 /// "Passes available" over the drop-in price, led by the business's pass card.
 public struct SessionPrice: Sendable, Hashable {
@@ -90,6 +90,10 @@ public struct SessionPrice: Sendable, Hashable {
     /// for sale ("Passes available"): the row leads with its tile in place of
     /// the price glyph.
     public let tile: ProductCardKind?
+    /// The part of `label` set apart in semibold: the viewer's own pass or
+    /// membership's name ("Use **10-class pass**"). Nil when the label names
+    /// nothing of theirs.
+    public private(set) var emphasis: String? = nil
 
     public init?(
         tickets: [QuotableTicket],
@@ -129,7 +133,8 @@ public struct SessionPrice: Sendable, Hashable {
         }
         let amount = Money.format(cents, currencyCode: currencyCode)
         if let credit {
-            label = L10n.string("sessionPrice.useYour \(credit.name)")
+            label = L10n.string("sessionPrice.use \(credit.name)")
+            emphasis = credit.name
             subtitle = credit.remaining.map { L10n.string("sessionPrice.creditsLeft \($0)") }
                 ?? L10n.string("sessionPrice.unlimited")
             tile = credit.isMembership ? .membership : .pass

@@ -81,7 +81,7 @@ enum LeagueFormat {
             return (start..<max(end, start.addingTimeInterval(1)))
                 .formatted(.interval.month(.abbreviated).day().year())
         case let (start?, nil):
-            return String(format: L10n.string("league.season.starts %@"), start.formatted(.dateTime.month(.abbreviated).day().year()))
+            return String(format: L10n.string("league.season.starts %@"), start.formatted(SessionsDateFormat.style().month(.abbreviated).day().year()))
         default:
             return nil
         }
@@ -89,9 +89,9 @@ enum LeagueFormat {
 
     /// "Sep 17 – Dec 3 · Thursdays": the dates without the year, then the
     /// weekday the season starts on, which a weekly league plays on.
-    static func seasonLine(start: Date?, end: Date?, locale: Locale = .current) -> String? {
+    static func seasonLine(start: Date?, end: Date?, locale: Locale = SessionsDateFormat.locale) -> String? {
         guard let start else { return nil }
-        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        var style = SessionsDateFormat.style().month(.abbreviated).day()
         style.locale = locale
         let dates = end.map { end in
             end > start ? "\(start.formatted(style)) \u{2013} \(end.formatted(style))" : start.formatted(style)
@@ -635,16 +635,14 @@ public struct LeagueFixture: Identifiable, Sendable, Hashable {
     public var whereLine: String? { LeagueFixtureLabel.where(venue: locationName, name: name) }
 
     /// The meta line's "when": the time alone under a list's day heading,
-    /// else the date and time ("Thu, Sep 17, 9:45 PM"), in the locale's own
-    /// format — the league match rows' meta lines.
-    public func when(underDayHeader: Bool, locale: Locale = .current) -> String? {
+    /// else the date and time ("Thu, Sep 17 · 9:45 PM"), in the app's
+    /// language — the league match rows' meta lines.
+    public func when(underDayHeader: Bool, locale: Locale = SessionsDateFormat.locale) -> String? {
         guard let startAt else { return nil }
         if underDayHeader {
-            return startAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+            return SessionsDateFormat.time(startAt, locale: locale)
         }
-        return startAt.formatted(
-            Date.FormatStyle(locale: locale).weekday(.abbreviated).month(.abbreviated).day().hour().minute()
-        )
+        return SessionsDateFormat.shortDayAndTime(startAt, locale: locale)
     }
 
     /// What a forfeit puts where a side's score sits.

@@ -159,9 +159,7 @@ struct SessionDetailsSheet: View {
         guard let start = content.startAt else { return content.eventDateLine }
         if let line = content.eventDateLine { return line }
         let zone = content.timeZone ?? .autoupdatingCurrent
-        let day = start.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).month(.abbreviated).day())
-        let time = start.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
-        return "\(day) · \(time)"
+        return "\(SessionsDateFormat.shortDay(start, timeZone: zone)) · \(SessionsDateFormat.time(start, timeZone: zone))"
     }
 }
 
@@ -170,16 +168,8 @@ extension SessionFact {
     /// 6:00 AM"), never the dates an interval style adds when the day
     /// changes. A start with no end, or one a day or more on, is the start.
     static func timeRange(start: Date, end: Date?, timeZone: TimeZone, locale: Locale) -> String {
-        let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)
-        guard let end, end > start, end.timeIntervalSince(start) < 24 * 60 * 60 else {
-            return start.formatted(time)
-        }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        if calendar.isDate(start, inSameDayAs: end) {
-            return (start..<end).formatted(Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).hour().minute())
-        }
-        return "\(start.formatted(time)) – \(end.formatted(time))"
+        // The platform's one formatter for a session's times.
+        SessionsDateFormat.timeRange(start: start, end: end, timeZone: timeZone, locale: locale)
     }
 
     /// The booked page's About line: start to end and how long, "10:00 PM –
@@ -230,12 +220,13 @@ extension BookingSummaryCard {
         let parts = [detail.locationName?.nilIfBlank, with].compactMap { $0 }
         self.init(
             title: detail.title,
-            when: detail.eventDateLine ?? BookableSession.bookingSubheading(
-                startAt: detail.startAt,
-                endAt: detail.endAt,
-                locationName: nil,
-                timeZone: detail.timeZone
-            ),
+            // The day the short way, "jeu. 24 déc. · 12 h 00 – 12 h 50", as
+            // the web's and Android's summary cards write it: the card's line
+            // has the time to say too.
+            when: detail.eventDateLine ?? [
+                SessionsDateFormat.shortDay(detail.startAt, timeZone: detail.timeZone),
+                SessionFact.timeRange(start: detail.startAt, end: detail.endAt, timeZone: detail.timeZone, locale: SessionsDateFormat.locale),
+            ].joined(separator: " · "),
             detail: parts.isEmpty ? nil : parts.joined(separator: " · "),
             // A show is the business's own: its poster leads, else the
             // business's mark — never the host's face. A class leads with

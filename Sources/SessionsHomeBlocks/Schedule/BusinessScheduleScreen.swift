@@ -93,6 +93,8 @@ public struct BusinessScheduleScreen: View {
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
     @Environment(\.businessVocabulary) private var vocabulary
+    /// The calendar the week list groups its days by.
+    @Environment(\.calendar) private var calendar
     @AppStorage private var modeRaw: String
     @State private var model: BusinessScheduleModel?
     @State private var leagues: LeaguesSectionModel?
@@ -140,6 +142,10 @@ public struct BusinessScheduleScreen: View {
 
     /// The screen's title, for the button or tab that opens it.
     public static var title: String { ScheduleCopy.title }
+
+    /// What the floating search button (`.searchButton`) takes at the foot
+    /// of the screen: the system's glass button and the gap above it.
+    static let searchButtonRoom: CGFloat = 48
 
     /// What's searched for: the host's query, else the screen's own.
     private var searchBinding: Binding<String> { searchText ?? $ownSearch }
@@ -298,6 +304,35 @@ public struct BusinessScheduleScreen: View {
             // In time order across days, so a carousel swipes chronologically.
             let ordered = filtered.sorted { $0.startAt.date < $1.startAt.date }
             ScrollViewReader { proxy in
+                Group {
+                if mode.wrappedValue == .week, !filtered.isEmpty {
+                    // The week as one list: its header and strip pinned as
+                    // the list's index, a heading per day pinned under them.
+                    // It scrolls itself.
+                    ScheduleCalendar(
+                        mode: .week,
+                        items: filtered,
+                        date: { $0.startAt.date },
+                        emptyDay: vocabulary.scheduleNoneUpcoming,
+                        agenda: true,
+                        isDayFilteredOut: { day in hidesSessions(on: day, rows: rows) },
+                        // The search button floats over the list's foot, in
+                        // its trailing corner: the next week's capsule ends
+                        // above it.
+                        bottomRoom: presentation == .searchButton ? Self.searchButtonRoom : 0
+                    ) { day in
+                        ScheduleDayList(
+                            rows: day,
+                            marksBooked: true,
+                            locations: locations,
+                            selectedLocation: selectedLocation,
+                            onSelect: { onOpenSession($0, ordered) },
+                            onVisibilityChange: { id, visible in
+                                if visible { visibleSessionIDs.insert(id) } else { visibleSessionIDs.remove(id) }
+                            }
+                        )
+                    }
+                } else {
                 ScrollView {
                     // Pinned: a week's header (the list) or the calendar's
                     // day strip (Week, Month) stays under the bar while the
@@ -332,6 +367,8 @@ public struct BusinessScheduleScreen: View {
                         }
                     }
                     .padding(.bottom, SessionsSpacing.lg)
+                }
+                }
                 }
                 .refreshable { await model.load() }
                 // A place swap folds rows in and out rather than popping them.
@@ -457,6 +494,18 @@ public struct BusinessScheduleScreen: View {
     private func shows(_ row: ScheduleSession) -> Bool {
         locations.scheduleShows(sessionAt: row.locationId, selected: selectedLocation)
             && (!narrows || (activeFilters.matches(row) && ScheduleFilters.searchMatches(search, row)))
+    }
+
+    /// Whether the search or filters hide sessions on `day` at the switcher's
+    /// place: the week list's day then says "No results", not that nothing
+    /// is on.
+    private func hidesSessions(on day: Date, rows: [ScheduleSession]) -> Bool {
+        guard narrows else { return false }
+        return rows.contains { row in
+            calendar.isDate(row.startAt.date, inSameDayAs: day)
+                && locations.scheduleShows(sessionAt: row.locationId, selected: selectedLocation)
+                && !shows(row)
+        }
     }
 
     /// Booked / Not booked, once the viewer holds a place on any loaded row:

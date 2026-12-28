@@ -99,7 +99,7 @@ public struct BookingRowCard: View {
     }
 
     private var when: String? {
-        startAt?.formatted(.dateTime.weekday().month().day().hour().minute())
+        startAt.map { SessionsDateFormat.shortDayAndTime($0) }
     }
 
     /// A league fixture, as the league's own rows draw it

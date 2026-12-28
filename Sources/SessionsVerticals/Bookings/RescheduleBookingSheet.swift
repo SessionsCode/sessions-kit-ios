@@ -43,7 +43,9 @@ struct RescheduleBookingSheet: View {
 
     private var zone: TimeZone { model.booking?.timeZone ?? .current }
 
-    private var dateTime: Date.FormatStyle { Date.FormatStyle(timeZone: zone) }
+    /// A day and its time on the session's clock, in the app's language:
+    /// "ven. 18 déc. · 16 h 30".
+    private func when(_ date: Date) -> String { SessionsDateFormat.shortDayAndTime(date, timeZone: zone) }
     private var days: [Date] { (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: weekStart) } }
 
     var body: some View {
@@ -57,7 +59,7 @@ struct RescheduleBookingSheet: View {
                             .font(SessionsTypography.caption)
                             .foregroundStyle(brand.criticalColor)
                     } else if until < (model.booking?.startAt ?? .distantFuture) {
-                        Text(String(format: L10n.string("reschedule.until %@"), until.formatted(dateTime.month(.abbreviated).day().year().hour().minute())))
+                        Text(String(format: L10n.string("reschedule.until %@"), "\(SessionsDateFormat.date(until, timeZone: zone)), \(SessionsDateFormat.time(until, timeZone: zone))"))
                             .font(SessionsTypography.caption)
                             .foregroundStyle(Color.sessionsSubduedText)
                     }
@@ -113,9 +115,9 @@ struct RescheduleBookingSheet: View {
                     picked = nil
                 } label: {
                     VStack(spacing: 2) {
-                        Text(date.formatted(dateTime.weekday(.narrow)))
+                        Text(date.formatted(SessionsDateFormat.style(timeZone: zone).weekday(.narrow)))
                             .font(SessionsTypography.caption)
-                        Text(date.formatted(dateTime.day()))
+                        Text(date.formatted(SessionsDateFormat.style(timeZone: zone).day()))
                             .font(SessionsTypography.rowTitleStrong)
                     }
                     .frame(maxWidth: .infinity, minHeight: 48)
@@ -164,7 +166,7 @@ struct RescheduleBookingSheet: View {
                         Button {
                             picked = current ? nil : slot.startAt.date
                         } label: {
-                            Text(slot.startAt.date.formatted(dateTime.hour().minute()))
+                            Text(SessionsDateFormat.time(slot.startAt.date, timeZone: zone))
                                 .font(SessionsTypography.rowSubtitle.weight(.medium))
                                 .frame(maxWidth: .infinity, minHeight: 40)
                                 .foregroundStyle(selected ? brand.accentOnColor : brand.surfacePrimaryText)
@@ -184,7 +186,7 @@ struct RescheduleBookingSheet: View {
         HStack {
             Text(label).foregroundStyle(Color.sessionsSubduedText)
             Spacer()
-            Text(date.formatted(dateTime.weekday(.abbreviated).month().day().hour().minute()))
+            Text(when(date))
                 .strikethrough(!strong)
                 .fontWeight(strong ? .semibold : .regular)
         }
@@ -228,7 +230,7 @@ struct RescheduleBookingSheet: View {
                 error = message
                 return
             }
-            await model.changed(String(format: L10n.string("reschedule.moved %@"), picked.formatted(dateTime.weekday(.abbreviated).month().day().hour().minute())))
+            await model.changed(String(format: L10n.string("reschedule.moved %@"), SessionsDateFormat.shortDayAndTimeInSentence(picked, timeZone: zone)))
             dismiss()
         } catch {
             self.error = L10n.string("reschedule.failed")

@@ -1,4 +1,5 @@
 import Foundation
+import SessionsDesignSystem
 import SessionsModels
 
 /// The words and times Discover draws, ported from the web discovery page and
@@ -9,20 +10,21 @@ enum DiscoveryFormat {
 
     /// "April 20 · 8:00am", or "August 7 · 1:30–2:15pm" with an end: the
     /// web's `formatSessionDateTime` without relative labels. The year shows
-    /// only for a date before this year, and English locales use the compact
-    /// "8:00–9:00am" clock; every other locale its own format.
+    /// only for a date before this year, and English uses the compact
+    /// "8:00–9:00am" clock; every other language the app's own form ("8 h 00
+    /// – 9 h 00"), in the app's language whatever the phone's region.
     static func sessionDateTime(
         start: Date,
         end: Date?,
         today: Date,
         timeZone: TimeZone,
-        locale: Locale = .current
+        locale: Locale = SessionsDateFormat.locale
     ) -> String {
         "\(sessionDate(start, today: today, timeZone: timeZone, locale: locale)) · \(time(start, end: end, timeZone: timeZone, locale: locale))"
     }
 
     /// "April 20", or "April 20, 2025" for a date in an earlier year.
-    static func sessionDate(_ date: Date, today: Date, timeZone: TimeZone, locale: Locale = .current) -> String {
+    static func sessionDate(_ date: Date, today: Date, timeZone: TimeZone, locale: Locale = SessionsDateFormat.locale) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).month(.wide).day()
@@ -33,16 +35,12 @@ enum DiscoveryFormat {
     }
 
     /// "8:00am", "8:00–9:00am", "11:30am–1:00pm" in English; the locale's own
-    /// short time (and interval) elsewhere.
-    static func time(_ start: Date, end: Date?, timeZone: TimeZone, locale: Locale = .current) -> String {
+    /// session time (and range) elsewhere: "8 h 00 – 9 h 00".
+    static func time(_ start: Date, end: Date?, timeZone: TimeZone, locale: Locale = SessionsDateFormat.locale) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         guard locale.language.languageCode == .english else {
-            let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone).hour().minute()
-            guard let end, start < end else { return start.formatted(style) }
-            var interval = Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: timeZone)
-            interval = interval.hour().minute()
-            return (start..<end).formatted(interval)
+            return SessionsDateFormat.timeRange(start: start, end: end, timeZone: timeZone, locale: locale)
         }
         let from = calendar.dateComponents([.hour, .minute], from: start)
         let fromHour = from.hour ?? 0
@@ -63,7 +61,7 @@ enum DiscoveryFormat {
         _ date: Date,
         timeZone: TimeZone,
         viewer: TimeZone = .current,
-        locale: Locale = .current
+        locale: Locale = SessionsDateFormat.locale
     ) -> String? {
         guard timeZone.secondsFromGMT(for: date) != viewer.secondsFromGMT(for: date) else { return nil }
         let style = Date.FormatStyle(locale: locale, timeZone: timeZone).timeZone(.specificName(.short))
@@ -92,10 +90,11 @@ enum DiscoveryFormat {
     /// "Booking-based", or "Next availability: Tue 10:00 AM" on the
     /// business's clock — a weekday and time, no date, as the web's
     /// `bookingAvailabilityLabel`.
-    static func bookingAvailability(_ next: Date?, timeZone: TimeZone, locale: Locale = .current) -> String {
+    static func bookingAvailability(_ next: Date?, timeZone: TimeZone, locale: Locale = SessionsDateFormat.locale) -> String {
         guard let next else { return L10n.string("discover.bookingBased", table: .discovery) }
-        let style = Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated).hour().minute()
-        return L10n.format("discover.nextAvailability", table: .discovery, next.formatted(style))
+        let day = next.formatted(SessionsDateFormat.style(timeZone: timeZone, locale: locale).weekday(.abbreviated))
+        let time = SessionsDateFormat.time(next, timeZone: timeZone, locale: locale)
+        return L10n.format("discover.nextAvailability", table: .discovery, "\(day) \(time)")
     }
 
     // MARK: Businesses

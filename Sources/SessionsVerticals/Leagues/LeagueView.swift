@@ -453,7 +453,7 @@ struct LeagueScheduleList: View {
                         }
                         Text(day == .distantFuture
                             ? L10n.string("league.schedule.unscheduled")
-                            : day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                            : day.formatted(SessionsDateFormat.style().weekday(.wide).month(.wide).day()))
                             .font(SessionsTypography.caption.weight(.semibold))
                             .foregroundStyle(Color.sessionsSubduedText)
                     }

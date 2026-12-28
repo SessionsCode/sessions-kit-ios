@@ -23,6 +23,8 @@ public struct SessionBookingView: View {
     /// The first load has started; it runs once per page.
     @State private var loadStarted = false
     @State private var checkingOut = false
+    /// The summary card has scrolled away: the bar keeps a line of it.
+    @State private var summaryGone = false
     /// Told as soon as a place is booked, while this sheet still covers
     /// whatever is beneath it, so that can be settled before this leaves.
     private let onBooked: (() -> Void)?
@@ -92,6 +94,16 @@ public struct SessionBookingView: View {
         .toolbar {
             if let onClose, !showsOutcome {
                 SessionsCloseToolbarItem(action: onClose)
+            }
+            // "Your booking", centred, and under it what is booked on one
+            // line once the summary card that says it has gone under the
+            // bar: one heading of fixed styles in every state, never the
+            // system subtitle, which moves the title aside and restyles both
+            // as the order summary rises.
+            if !showsOutcome {
+                ToolbarItem(placement: .principal) {
+                    BookingSheetHeading(detail: summaryGone ? model?.detail : nil)
+                }
             }
         }
         // Made on appear, not only in the task, so a kept answer draws on
@@ -190,6 +202,14 @@ public struct SessionBookingView: View {
                         )
                     }
                 }
+                // Room above and below the card, so it stands apart from
+                // the bar and from the choices under it.
+                .padding(.top, SessionsSpacing.sm)
+                .padding(.bottom, SessionsSpacing.xs)
+                // Gone under the bar, the bar says what it booked.
+                .onScrollVisibilityChange(threshold: 0.2) { visible in
+                    if summaryGone == visible { summaryGone = !visible }
+                }
 
                 if detail.myBookingStatus == "waitlisted" {
                     Label(
@@ -235,7 +255,7 @@ public struct SessionBookingView: View {
                     WaitingRoomCard(place: .joining)
                 } else {
                     if let deadline = model.admissionDeadline {
-                        Text(String(format: L10n.string("waitingRoom.admitted %@"), deadline.formatted(date: .omitted, time: .shortened)))
+                        Text(String(format: L10n.string("waitingRoom.admitted %@"), SessionsDateFormat.time(deadline)))
                             .font(SessionsTypography.rowTitleStrong)
                     }
                     let showsSeats = !detail.sections.isEmpty && !detail.soldOut && !model.joinsWaitlist
@@ -314,7 +334,7 @@ public struct SessionBookingView: View {
         .onChange(of: model.admissionDeadline) { _, deadline in
             guard let deadline else { return }
             AccessibilityNotification.Announcement(
-                String(format: L10n.string("waitingRoom.admitted %@"), deadline.formatted(date: .omitted, time: .shortened))
+                String(format: L10n.string("waitingRoom.admitted %@"), SessionsDateFormat.time(deadline))
             ).post()
         }
         // Paying here holds a capped session's places as the payment opens,
@@ -336,7 +356,9 @@ public struct SessionBookingView: View {
             trayLabel: L10n.string("booking.orderSummary")
         ) {
             // The total is the bar's, right under it: never said twice.
-            BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
+            // What pays reads first; the class line is quiet and dateless,
+            // as the summary card above says when.
+            BookingPaymentSummary(model: model, detail: detail, showsTotal: false, quietItems: true)
         } bar: {
             CheckoutPayBar(model: model, close: { dismiss() }, changeOrder: { model.changeOrder() })
         }
@@ -352,7 +374,9 @@ public struct SessionBookingView: View {
             trayLabel: L10n.string("booking.orderSummary")
         ) {
             // The total is the bar's, right under it: never said twice.
-            BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
+            // What pays reads first; the class line is quiet and dateless,
+            // as the summary card above says when.
+            BookingPaymentSummary(model: model, detail: detail, showsTotal: false, quietItems: true)
         } bar: {
             if !paysInline(model, detail), showsCheckout(model, detail) {
                 let opensSummary = !model.joinsWaitlist && (detail.ticketTypes.isEmpty || model.tickets.partySize > 0)
@@ -360,15 +384,13 @@ public struct SessionBookingView: View {
                 // two are one surface.
                 SessionsActionBar(showsHairline: !model.placeHold.holding && !model.showsOrderSummary) {
                     SessionsSummaryToggle(
-                        // The class by name, as the web's bar says it, with
-                        // "3 spots" under it when there is more than one. A
-                        // show's basket names its bands: "2× Adult, 1× Senior".
-                        // Buying a pass to book with, the pass leads, over
-                        // the class.
+                        // How many places, over what they come to ("1 place
+                        // · 1 credit"), as the web's bar says it: never the
+                        // class, which the card above names. A show's basket
+                        // names its bands: "2× Adult, 1× Senior".
                         detail.ticketTypes.isEmpty
-                            ? model.barTitle ?? detail.title
+                            ? model.barCount ?? detail.placeCountLabel(1)
                             : ticketBandSummary(model.tickets) ?? detail.placeCountLabel(0),
-                        detail: detail.ticketTypes.isEmpty ? model.barDetail : nil,
                         // A class: the amount due the order summary
                         // totals, so the two never disagree. Tickets:
                         // the picker's own list-price total, never
@@ -464,6 +486,58 @@ public struct SessionBookingView: View {
             .foregroundStyle(Color.sessionsSubduedText)
             .frame(maxWidth: .infinity, alignment: .leading)
             .sessionsCardSurface(padding: SessionsSpacing.md)
+    }
+}
+
+/// The booking sheet's heading in its bar: "Your booking", and under it,
+/// once the summary card has scrolled away, the class, the day and the start
+/// on one line. The class gives way first, so the start always shows
+/// ("Full Body TRE… · sam. 19 déc. · 9 h 30").
+private struct BookingSheetHeading: View {
+    /// The session, while its one line shows; nil for the title alone.
+    let detail: BookableSession?
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(L10n.string("session.yourBooking"))
+                .font(.headline)
+                .foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if let detail {
+                BookingOneLineText(detail: detail)
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(Color.sessionsSubduedText)
+                    .transition(.opacity)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .sessionsAnimation(value: detail == nil)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What is booked on one line: the class, then its day and start. Short of
+/// room, the class truncates and the when stays whole.
+struct BookingOneLineText: View {
+    let detail: BookableSession
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if let title = detail.title.nilIfBlank {
+                Text(title)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(verbatim: "·")
+                    .padding(.horizontal, 4)
+                    .fixedSize()
+            }
+            Text(detail.bookingWhen)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(detail.bookingOneLine)
     }
 }
 
@@ -865,12 +939,12 @@ struct SeatPicker: View {
         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
             // A multi-seat pick has its own sheet, titled "Choose seats".
             if !model.picksMany {
-                // A theatre's seats, a studio's spots.
-                SectionHeader(model.seatDriven || model.showsPartyList
-                    ? BookableSession.chooseSeatsHeading(many: true, saysTickets: detail.saysTicketsForPlaces)
-                    : detail.requiresSeat
-                        ? BookableSession.chooseSeatsHeading(many: false, saysTickets: detail.saysTicketsForPlaces)
-                        : L10n.string("showtimes.seating"))
+                // A theatre's seats, a studio's spots: "Choose your spot",
+                // "Choose your spots" once the party is more than one, as
+                // every client says it.
+                SectionHeader(model.seatDriven || model.showsPartyList || detail.requiresSeat
+                    ? BookableSession.chooseSeatsHeading(many: model.placesCount > 1, saysTickets: detail.saysTicketsForPlaces)
+                    : L10n.string("showtimes.seating"))
             }
             if !detail.opensSectionFirst {
                 seats(nil)
@@ -1053,16 +1127,10 @@ struct SeatPicker: View {
                     AccessibilityNotification.Announcement(SessionsErrorState.standardAnnouncement).post()
                 }
             }
+            // The key sits in the map's own bar (`SeatMapView`); under the
+            // band, only what holds the button back.
+            if (model.seatsStillNeeded > 0 && !model.heldSeatIds.isEmpty) || model.seatMessage != nil {
             VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                if model.seatsLoad == .loaded || model.layoutFromKeptAnswer {
-                    SeatLegend(
-                        showsWithheld: model.layout.contains { $0.state == .withheld },
-                        showsAccessible: model.layout.contains { $0.accessible && !$0.wheelchair && $0.kind != "companion" },
-                        showsWheelchair: model.layout.contains { $0.wheelchair },
-                        showsCompanion: model.layout.contains { $0.kind == "companion" },
-                        stage: model.seatStage
-                    )
-                }
                 if model.seatsStillNeeded > 0, !model.heldSeatIds.isEmpty {
                     // More tickets than seats: checkout seats every ticket, so
                     // say what holds the button back.
@@ -1075,6 +1143,7 @@ struct SeatPicker: View {
                 }
             }
             .padding(SessionsSpacing.md)
+            }
         }
         .sessionsAnimation(value: model.seatMessage)
         // The map's wash runs edge to edge, inside the card's corners.
@@ -1158,6 +1227,17 @@ struct SeatMapView: View {
     /// phone-width house of a dozen seats a row fits without scrolling.
     private let minimumSeat: CGFloat = 16
 
+    /// What the seat colours mean, in the bar under the map beside the zoom.
+    private var legend: some View {
+        SeatLegend(
+            showsWithheld: model.layout.contains { $0.state == .withheld },
+            showsAccessible: model.layout.contains { $0.accessible && !$0.wheelchair && $0.kind != "companion" },
+            showsWheelchair: model.layout.contains { $0.wheelchair },
+            showsCompanion: model.layout.contains { $0.kind == "companion" },
+            stage: model.seatStage
+        )
+    }
+
     /// Seats drawn a little fuller than the layout's spacing radius, as the
     /// web's dots nearly touch: the numbers get room without the house
     /// outgrowing the card.
@@ -1166,7 +1246,9 @@ struct SeatMapView: View {
     var body: some View {
         let geometry = layoutGeometry(zoom: zoom)
         // Runs out over the card's padding (`seats(_:)`) when zoomed.
-        SpotMapZoomScroll(fittedHeight: layoutGeometry(zoom: 1).size.height, zoom: $zoom, bleed: SessionsSpacing.md, bleedTop: SessionsSpacing.md) {
+        // The key shares the bar under the map with the zoom, so no seat
+        // sits under the buttons.
+        SpotMapZoomScroll(fittedHeight: layoutGeometry(zoom: 1).size.height, zoom: $zoom, bleed: SessionsSpacing.md, bleedTop: SessionsSpacing.md, legend: AnyView(legend)) {
             Canvas { context, _ in
                 draw(in: &context, geometry: geometry)
             }
@@ -1567,15 +1649,9 @@ private struct SeatLegend: View {
             item(stage.label ?? (stage.isScreen ? L10n.string("showtimes.screen") : L10n.string("showtimes.stage"))) { mark }
         }
         // The map's own state colours, so the key matches the seats.
-        // The free seats' neutral fill with a faint ink ring, as the web's
-        // `.LegendAvailable`, so the small dot holds its edge on a dark card.
-        item(L10n.string("showtimes.legend.available")) {
-            Circle()
-                .fill(SpotMapDrawing.colors(.available, brand: brand).body)
-                .overlay { Circle().stroke(SpotMapDrawing.ink(brand).opacity(0.4), lineWidth: 1) }
-        }
-        item(L10n.string("showtimes.legend.selected")) { Circle().fill(SpotMapDrawing.colors(.selected, brand: brand).body) }
-        item(L10n.string("showtimes.legend.taken")) { Circle().fill(SpotMapDrawing.colors(.unavailable, brand: brand).body) }
+        item(L10n.string("showtimes.legend.available")) { StateSwatch(state: .available) }
+        item(L10n.string("showtimes.legend.selected")) { StateSwatch(state: .selected) }
+        item(L10n.string("showtimes.legend.taken")) { StateSwatch(state: .unavailable) }
     }
 
     @ViewBuilder
@@ -1607,11 +1683,35 @@ private struct SeatLegend: View {
 
     private static let accessSwatch: CGFloat = 18
 
-    private func item(_ label: String, size: CGFloat = 12, @ViewBuilder swatch: () -> some View) -> some View {
+    private func item(_ label: String, size: CGFloat = 14, @ViewBuilder swatch: () -> some View) -> some View {
         HStack(spacing: SessionsSpacing.xs) {
             swatch().frame(width: size, height: size)
+            // Whole on one line: short of room the key takes a second row
+            // (``ViewThatFits`` above), never "Sélection-/née".
             Text(label)
+                .lineLimit(1)
+                .fixedSize()
         }
+    }
+}
+
+/// One state's key, in the two fills a place is drawn with on the map
+/// (``SpotMapDrawing/colors(_:brand:)``): the body inside, its frame as a
+/// ring round it — so a free reformer's beige frame reads as the free key's,
+/// not a dark dot. A hairline of the map's ink outside keeps each one's edge
+/// on the map bar's tint in light and dark, where a taken place's fills sit
+/// close to the bar's own.
+private struct StateSwatch: View {
+    let state: SpotMapSpot.State
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        let fills = SpotMapDrawing.colors(state, brand: brand)
+        Circle()
+            .fill(fills.body)
+            .overlay { Circle().strokeBorder(fills.detail, lineWidth: 2.5) }
+            .overlay { Circle().strokeBorder(SpotMapDrawing.ink(brand).opacity(0.35), lineWidth: 0.75) }
     }
 }
 
@@ -1868,12 +1968,7 @@ struct SessionCheckoutSheet: View {
                     // The step names itself; what it books goes under it.
                     if let detail = model.detail {
                         ToolbarItem(placement: .principal) {
-                            // The heading alone: the summary below names the
-                            // class, who runs it, when and which spot.
-                            Text(L10n.string("session.checkoutHeading"))
-                                .font(.headline)
-                                .accessibilityAddTraits(.isHeader)
-                                .accessibilityLabel(Text(verbatim: "\(L10n.string("session.checkoutHeading")), \(detail.title)"))
+                            CheckoutHeading(model: model, detail: detail)
                         }
                     }
                     if model.phase == .choosing {
@@ -1899,12 +1994,13 @@ struct SessionCheckoutSheet: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
-                // A ticket order's summary is its ticket types, so when and
-                // where stay up here; a class's summary line says them.
+                // A ticket order's summary is its ticket types, so where and
+                // what stay up here; a class's summary line says them. Not
+                // when: the subheading already says the day and the start,
+                // as on the web and Android.
                 if let detail = model.detail, !detail.ticketTypes.isEmpty || detail.saysTicketsForPlaces {
                     SessionsCard {
                         VStack(alignment: .leading, spacing: SessionsSpacing.sm) {
-                            Label(detail.startAt.formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute()), systemImage: "calendar")
                             if let line = orderLine(detail) {
                                 Label(line, systemImage: "ticket")
                             }
@@ -1924,12 +2020,26 @@ struct SessionCheckoutSheet: View {
                     .opacity(model.holdLost ? 0.4 : 1)
                 }
 
-                // What it all comes to — the session, a pass being bought,
-                // tax and what is due — rises from the bar's total as a
-                // tray: never a second summary in the body.
-                CheckoutPaymentFields(model: model)
+                // How to pay; the sheet's heading says Test mode, once.
+                CheckoutPaymentFields(model: model, testTagOnHeading: true)
+
+                // The order summary, line by line down to what is due, right
+                // above Pay: the sheet shows it whole, so the class isn't
+                // named twice over Pay. The subheading names the class, so
+                // its line is the bill's quiet first row; what pays reads
+                // first.
+                if !model.joinsWaitlist, let detail = model.detail {
+                    // "Amount due" only when money is: a bill a pass settles
+                    // ends on the pass's own line.
+                    BookingPaymentSummary(model: model, detail: detail, showsTotal: model.amountDue > 0, quietItems: true, showsHeldSeats: true)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(L10n.string("booking.orderSummary"))
+                }
             }
-            .padding()
+            .padding(.horizontal)
+            // Room between the heading and how to pay.
+            .padding(.top, SessionsSpacing.lg)
+            .padding(.bottom)
             .dismissesKeyboardOnTap()
         }
         #if os(iOS)
@@ -1939,17 +2049,16 @@ struct SessionCheckoutSheet: View {
         // Android size it, rather than a full-height sheet with an empty
         // middle; a card's fields or a long order grows it to the top.
         .sheetFitsContent()
-        // The bar's total raises the order summary out of it as a tray over
-        // the dimmed sheet.
+        // Pay alone in the bar: no summary row and no tray, the order
+        // summary stands above it. The tray's bar still runs the progress
+        // line along its top while the booking is made.
         .sessionsSummaryTray(
-            isPresented: $model.showsOrderSummary,
-            isEnabled: !model.joinsWaitlist && model.detail != nil,
+            isPresented: .constant(false),
+            isEnabled: false,
             isBusy: model.showsCheckoutProgress,
-            trayLabel: L10n.string("booking.orderSummary")
+            trayLabel: nil
         ) {
-            if let detail = model.detail {
-                BookingPaymentSummary(model: model, detail: detail, showsTotal: false)
-            }
+            EmptyView()
         } bar: {
             CheckoutPayBar(
                 model: model,
@@ -1957,7 +2066,8 @@ struct SessionCheckoutSheet: View {
                 changeOrder: {
                     model.changeOrder()
                     dismiss()
-                }
+                },
+                showsSummary: false
             )
         }
     }
@@ -1978,12 +2088,51 @@ struct SessionCheckoutSheet: View {
     }
 }
 
+/// The checkout's heading in its bar: "Payment", with the flask Test tag
+/// straight after it when the business takes test payments — the whole
+/// checkout is a test, so the ways to pay don't say it again — and under it
+/// what is being booked on one line, with a held place's ring and minutes
+/// beside it (the summary row that carried the hold is gone from the bar).
+private struct CheckoutHeading: View {
+    let model: SessionBookingModel
+    let detail: BookableSession
+
+    var body: some View {
+        VStack(spacing: 1) {
+            HStack(spacing: SessionsSpacing.xs + 2) {
+                Text(L10n.string("session.checkoutHeading"))
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                if model.isTestMode {
+                    TestModeTag()
+                }
+            }
+            HStack(spacing: SessionsSpacing.xs) {
+                // The class gives way first; the day and start stay whole.
+                BookingOneLineText(detail: detail)
+                if PlaceHoldBadge.shows(model.placeHold, lost: model.holdLost) {
+                    Text(verbatim: "·")
+                        .accessibilityHidden(true)
+                    PlaceHoldBadge(placeHold: model.placeHold, lost: model.holdLost)
+                        .fixedSize()
+                }
+            }
+            .font(SessionsTypography.caption)
+            .foregroundStyle(Color.sessionsSubduedText)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// How to pay: a guest buyer's own details, a pass or the card, codes and the
 /// add-ons — and how a hold ended, when it ended without being lost. Drawn on
 /// the stacked checkout, or on the "Your booking" sheet itself when the
 /// booking has nothing to choose.
 struct CheckoutPaymentFields: View {
     @Bindable var model: SessionBookingModel
+    /// The sheet's heading says Test mode for the whole checkout, so the
+    /// Payment section doesn't say it again.
+    var testTagOnHeading = false
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
@@ -2028,7 +2177,8 @@ struct CheckoutPaymentFields: View {
                     testMode: model.isTestMode,
                     testCard: $model.testCard,
                     cardSelected: chargesCard,
-                    cardFormInOptions: true
+                    cardFormInOptions: true,
+                    showsTestTag: !testTagOnHeading
                 ) {
                     // The web's payment option list: one radio list, the
                     // method as the card it is, its name over what it holds.
@@ -2074,7 +2224,8 @@ struct CheckoutPaymentFields: View {
                 CheckoutPaymentSection(
                     testMode: model.isTestMode,
                     testCard: $model.testCard,
-                    cardExtra: showsCodes ? AnyView(codes) : nil
+                    cardExtra: showsCodes ? AnyView(codes) : nil,
+                    showsTestTag: !testTagOnHeading
                 )
                 .disabled(model.phase == .submitting)
                 .transition(.sessionsCollapse)
@@ -2505,6 +2656,10 @@ struct CheckoutPayBar: View {
     let close: () -> Void
     /// A lost hold's "Change your order": back to the choices.
     let changeOrder: () -> Void
+    /// The summary line beside Pay that raises the order summary. Off on the
+    /// checkout sheet, whose order summary stands whole right above Pay and
+    /// whose subheading carries the hold.
+    var showsSummary = true
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
@@ -2514,13 +2669,47 @@ struct CheckoutPayBar: View {
     @AccessibilityFocusState private var payFocused: Bool
 
     var body: some View {
+        Group {
+            if showsSummary || model.joinsWaitlist {
+                summaryBar
+            } else {
+                SessionsActionBar(showsHairline: !model.showsCheckoutProgress) { actionContent }
+            }
+        }
+        // A refusal is said in the sheet under the order summary: put it
+        // away so the buyer reads it.
+        .onChange(of: model.error) { _, error in
+            if error != nil { model.showsOrderSummary = false }
+        }
+        // Said once each — the last minute, how the hold ended — never the
+        // ticking time.
+        // `initial`: a checkout opened inside the last minute says so too.
+        // Always said: VoiceOver may already be on Pay when it turns, and
+        // moving focus to where it is says nothing; the button's hint keeps
+        // the reason for whoever comes back to it.
+        .onChange(of: model.placeHold.announcement, initial: true) { _, announcement in
+            guard let announcement else { return }
+            AccessibilityNotification.Announcement(announcement).post()
+        }
+        // Only a lost hold pulls VoiceOver's place to the button: any other
+        // ending leaves the buyer where they are.
+        .onChange(of: model.holdLost) { _, lost in
+            if lost { payFocused = true }
+        }
+        // A suspended app's timers don't run: re-read the clock on return.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.placeHold.tick() }
+        }
+    }
+
+    private var summaryBar: some View {
         // No hairline while the order summary stands on the bar (the two are
         // one surface), or while the progress line takes the bar's top edge.
         // Nothing else runs along that edge: the hold's countdown is the
         // ring in the summary's quiet line, so the bar sits still until
         // something is in flight.
         let showsHold = PlaceHoldBadge.shows(model.placeHold, lost: model.holdLost)
-        SessionsActionBar(showsHairline: !model.showsCheckoutProgress && !model.showsOrderSummary) {
+        return SessionsActionBar(showsHairline: !model.showsCheckoutProgress && !model.showsOrderSummary) {
             if model.joinsWaitlist {
                 Text(L10n.string("session.waitlist.noCharge"))
                     .font(SessionsTypography.rowSubtitle)
@@ -2535,12 +2724,9 @@ struct CheckoutPayBar: View {
                 // How many places and what they come to — in credits when a
                 // pass covers them — opening the order summary line by line.
                 SessionsSummaryToggle(
-                    // The class by name, as the web's bar says it, with
-                    // "3 spots" under it when there is more than one — or,
-                    // buying a pass to book it with, the pass, which is what
-                    // the amount pays for, over the class.
-                    model.barTitle ?? L10n.string("booking.total"),
-                    detail: model.barDetail,
+                    // How many places, and what they come to: never the
+                    // class, which the card above names.
+                    model.barCount ?? L10n.string("booking.total"),
                     value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
                     isPresented: $model.showsOrderSummary,
                     accessibilityHint: L10n.string("booking.orderSummary.hint"),
@@ -2550,6 +2736,12 @@ struct CheckoutPayBar: View {
                 )
             }
         } action: {
+            actionContent
+        }
+    }
+
+    /// Pay, with what a lost hold or the door's age rule says above it.
+    private var actionContent: some View {
             VStack(spacing: SessionsSpacing.md) {
                 // A lost hold opens here, above the button it turned: what
                 // happened, then the way on, where the buyer's thumb already
@@ -2580,31 +2772,6 @@ struct CheckoutPayBar: View {
             }
             .sessionsAnimation(value: model.holdLost)
             .sessionsAnimation(value: model.ageRuleLabel)
-        }
-        // A refusal is said in the sheet under the order summary: put it
-        // away so the buyer reads it.
-        .onChange(of: model.error) { _, error in
-            if error != nil { model.showsOrderSummary = false }
-        }
-        // Said once each — the last minute, how the hold ended — never the
-        // ticking time.
-        // `initial`: a checkout opened inside the last minute says so too.
-        // Always said: VoiceOver may already be on Pay when it turns, and
-        // moving focus to where it is says nothing; the button's hint keeps
-        // the reason for whoever comes back to it.
-        .onChange(of: model.placeHold.announcement, initial: true) { _, announcement in
-            guard let announcement else { return }
-            AccessibilityNotification.Announcement(announcement).post()
-        }
-        // Only a lost hold pulls VoiceOver's place to the button: any other
-        // ending leaves the buyer where they are.
-        .onChange(of: model.holdLost) { _, lost in
-            if lost { payFocused = true }
-        }
-        // A suspended app's timers don't run: re-read the clock on return.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.placeHold.tick() }
-        }
     }
 
     /// Pay, and what it turns into when the hold is lost: the same button,
@@ -3116,8 +3283,15 @@ struct BookingPartyList: View {
     #else
     private var stacksGuestCard: Bool { false }
     #endif
-    /// The guest just taken off, for a few seconds' Undo.
-    @State private var removed: RemovedPartyGuest?
+    /// The guest just taken off, for a few seconds' Undo, with the name
+    /// their row had ("Guest 1") for the message.
+    @State private var removed: RemovedRow?
+
+    struct RemovedRow: Equatable {
+        let guest: RemovedPartyGuest
+        let title: String
+        var id: String { guest.id }
+    }
 
     /// The spot column's width, filled pill or empty, so every name and card
     /// starts at the same x.
@@ -3146,33 +3320,20 @@ struct BookingPartyList: View {
                     addGuestRow
                         .transition(.sessionsCollapse)
                 }
+                // Undo, for a few seconds after a guest is taken off: the
+                // list's last row, inside its card, naming who left
+                // ("Guest 1 removed").
+                if let removed {
+                    Divider()
+                    undoRow(removed)
+                        .transition(.sessionsCollapse)
+                }
             }
             .padding(.horizontal, SessionsSpacing.md)
             .padding(.vertical, SessionsSpacing.xs)
             .sessionsCardSurface(padding: 0)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.string("session.party.heading"))
-            // Undo, for a few seconds after a guest is taken off: quiet, under the list.
-            if let removed {
-                HStack {
-                    Text(L10n.format("session.party.removed %@", removed.guest.name.nilIfBlank ?? L10n.string("session.party.guestGeneric")))
-                        .font(SessionsTypography.rowSubtitle)
-                        .foregroundStyle(Color.sessionsSubduedText)
-                    Spacer()
-                    Button(L10n.string("session.party.undo")) {
-                        let gone = removed
-                        self.removed = nil
-                        Task { await model.restorePartyGuest(gone) }
-                    }
-                    .font(SessionsTypography.rowSubtitle.weight(.semibold))
-                    .frame(minHeight: 44)
-                }
-                .transition(.opacity)
-                .task(id: removed.id) {
-                    try? await Task.sleep(for: .seconds(6))
-                    self.removed = nil
-                }
-            }
         }
         .sessionsAnimation(value: removed?.id)
         // A tick under the thumb as someone joins or leaves the party.
@@ -3184,6 +3345,39 @@ struct BookingPartyList: View {
 
     /// Booking only for someone else, the first place is already a guest's.
     private var firstIsGuest: Bool { model.attendee == .guest }
+
+    /// "Guest 1 removed", quiet, in the faces' column, with the undo arrow
+    /// alone in the × column: "Undo" stays its name for VoiceOver.
+    private func undoRow(_ removed: RemovedRow) -> some View {
+        HStack(spacing: SessionsSpacing.sm) {
+            Image(systemName: "person.badge.minus")
+                .font(SessionsTypography.caption.weight(.semibold))
+                .foregroundStyle(Color.sessionsSubduedText)
+                .frame(width: Self.avatarSize)
+                .accessibilityHidden(true)
+            Text(L10n.format("session.party.removed %@", removed.title))
+                .font(SessionsTypography.rowSubtitle)
+                .foregroundStyle(Color.sessionsSubduedText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                self.removed = nil
+                Task { await model.restorePartyGuest(removed.guest) }
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                    .foregroundStyle(brand.surfacePrimaryText)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.string("session.party.undo"))
+        }
+        .padding(.vertical, 2)
+        .task(id: removed.id) {
+            try? await Task.sleep(for: .seconds(6))
+            if self.removed?.id == removed.id { self.removed = nil }
+        }
+    }
 
     /// "+1 credit", "+$42.00": one more place, in credits while the pass or
     /// membership paying — held, or bought with this booking — covers a
@@ -3433,7 +3627,9 @@ struct BookingPartyList: View {
     private func removeButton(_ guest: PartyGuest, index: Int, height: CGFloat) -> some View {
         Button {
             Task {
-                if let gone = await model.removePartyGuest(guest.id) { removed = gone }
+                // Named as its row was, before the rows after it renumber.
+                let title = guestTitle(guest, index: index)
+                if let gone = await model.removePartyGuest(guest.id) { removed = RemovedRow(guest: gone, title: title) }
             }
         } label: {
             Image(systemName: "xmark")
@@ -3600,6 +3796,17 @@ struct BookingPaymentSummary: View {
     /// Ends on the total. Off in the summary tray, which stands on a bar
     /// that already says it: the total is never said twice.
     var showsTotal = true
+    /// The class line drawn quietly — a smaller face, regular weight, the
+    /// subdued colour — where the sheet already names it and its day above
+    /// (the checkout's subheading, the booking sheet's card), so what pays
+    /// for it reads first. Its second line is then the spots held, never
+    /// the date said a second time.
+    var quietItems = false
+    /// With `quietItems`, the class line's second line says the spots held
+    /// ("Place 3"): over Pay, where nothing else on the sheet says them. Off
+    /// in the booking sheet's tray, whose party list just above says them,
+    /// as on Android.
+    var showsHeldSeats = false
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
@@ -3791,13 +3998,20 @@ struct BookingPaymentSummary: View {
             // nothing else: the spots and the party are the sheet's, above.
             HStack(alignment: .top, spacing: SessionsSpacing.sm) {
                 summaryLead
+                    // Smaller, in the same column, so the pass under it
+                    // still starts on its edge.
+                    .scaleEffect(quietItems ? 0.8 : 1, anchor: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line.label)
-                        .font(SessionsTypography.rowTitle)
-                        .foregroundStyle(brand.surfacePrimaryText)
-                    Text(detail.relativeWhen())
-                        .font(SessionsTypography.caption)
-                        .foregroundStyle(Color.sessionsSubduedText)
+                        .font(quietItems ? SessionsTypography.rowSubtitle : SessionsTypography.rowTitle)
+                        .foregroundStyle(quietItems ? Color.sessionsSubduedText : brand.surfacePrimaryText)
+                    if let second = quietItems
+                        ? (showsHeldSeats ? seatsLabel(model.heldSeatLabels, spots: !detail.saysTicketsForPlaces) : nil)
+                        : detail.relativeWhen() {
+                        Text(second)
+                            .font(SessionsTypography.caption)
+                            .foregroundStyle(Color.sessionsSubduedText)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let amount {

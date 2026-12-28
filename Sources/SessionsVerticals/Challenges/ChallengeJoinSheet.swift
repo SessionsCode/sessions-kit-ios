@@ -156,7 +156,7 @@ public struct ChallengeJoinSheet: View {
 
     /// "Oct 1 – Oct 31", the web sheet's subheading.
     private var window: String {
-        let style = Date.FormatStyle().month(.abbreviated).day()
+        let style = SessionsDateFormat.style().month(.abbreviated).day()
         return "\(challenge.startAt.formatted(style)) – \(challenge.endAt.formatted(style))"
     }
 

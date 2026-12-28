@@ -114,7 +114,7 @@ public struct SignUpsAlertButton: View {
                 activityName: activityName,
                 businessName: businessName,
                 // "October 31", as the web's league sheet writes it.
-                opensLabel: opensAt.map { L10n.format("alerts.signUpsOpen %@", table: .bookings, $0.formatted(.dateTime.month(.wide).day())) }
+                opensLabel: opensAt.map { L10n.format("alerts.signUpsOpen %@", table: .bookings, $0.formatted(SessionsDateFormat.style().month(.wide).day())) }
             )
             self.model = model
             await model.load()

@@ -364,9 +364,9 @@ private struct DaySlotPicker: View {
                                 model.selectedDay = day
                             } label: {
                                 VStack(spacing: 2) {
-                                    Text(day.formatted(.dateTime.weekday(.abbreviated)))
+                                    Text(day.formatted(SessionsDateFormat.style().weekday(.abbreviated)))
                                         .font(SessionsTypography.caption)
-                                    Text(day.formatted(.dateTime.day()))
+                                    Text(day.formatted(SessionsDateFormat.style().day()))
                                         .font(SessionsTypography.rowTitleStrong)
                                     brand.radii.roundShape
                                         .fill(open ? (selected ? brand.accentOnColor : brand.accentColor) : .clear)
@@ -389,7 +389,7 @@ private struct DaySlotPicker: View {
                 }
             }
 
-            Text(model.selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+            Text(model.selectedDay.formatted(SessionsDateFormat.style().weekday(.wide).month(.wide).day()))
                 .font(SessionsTypography.rowTitleStrong)
 
             let slots = model.slotsForSelectedDay
@@ -401,7 +401,7 @@ private struct DaySlotPicker: View {
                         .font(SessionsTypography.rowSubtitle)
                         .foregroundStyle(Color.sessionsSubduedText)
                     if let next = model.nextAvailability {
-                        Button(String(format: L10n.string("booking.nextAvailable %@"), next.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))) {
+                        Button(String(format: L10n.string("booking.nextAvailable %@"), next.formatted(SessionsDateFormat.style().weekday(.abbreviated).month(.abbreviated).day()))) {
                             model.showNextAvailability()
                         }
                         .buttonStyle(.sessions(.secondary, fullWidth: false))
@@ -415,7 +415,7 @@ private struct DaySlotPicker: View {
                             model.selectedSlot = slot
                         } label: {
                             VStack(spacing: 0) {
-                                Text(slot.startAt, style: .time)
+                                Text(SessionsDateFormat.time(slot.startAt))
                                     .font(SessionsTypography.rowTitleStrong.monospacedDigit())
                                 if let remaining = slot.spotsRemaining, let capacity = slot.capacity, remaining < capacity,
                                    RemainingCount.isShown(remaining, capacity: capacity) {
@@ -712,9 +712,7 @@ struct AppointmentCheckoutSheet: View {
     /// "Fri, Nov 27 · 10:30–11:15 AM" — the time the summary card books.
     private var whenLabel: String? {
         guard let slot = model.selectedSlot else { return nil }
-        let day = slot.startAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        let range = (slot.startAt..<slot.endAt).formatted(.interval.hour().minute())
-        return "\(day) · \(range)"
+        return "\(SessionsDateFormat.shortDay(slot.startAt)) · \(SessionsDateFormat.timeRange(start: slot.startAt, end: slot.endAt))"
     }
 
     /// What the booking costs on the pass picked: "1 credit", or nil when no

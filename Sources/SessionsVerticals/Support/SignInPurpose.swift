@@ -1,4 +1,5 @@
 import Foundation
+import SessionsDesignSystem
 
 /// Why the viewer is being asked to sign in — shown in the sign-in sheet, the
 /// way the web's sheet names its purpose ("Sign in to book") and says what it
@@ -47,8 +48,9 @@ public struct SignInPurpose: Sendable, Hashable {
             subject = String(
                 format: L10n.string("signIn.purpose.on %@ %@"),
                 subject,
-                // "Tue, Sep 22, 2:00 PM" — no year, as the web's reads.
-                date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                // "Tue, Sep 22, 2:00 PM" — no year, as the web's reads; a
+                // comma, not a row's "·", inside the sentence.
+                SessionsDateFormat.shortDayAndTimeInSentence(date)
             )
         }
         if let business, !business.isEmpty {

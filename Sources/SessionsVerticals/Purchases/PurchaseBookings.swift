@@ -184,16 +184,13 @@ struct PurchaseBookingsSection: View {
         }
     }
 
-    /// "Tue, Dec 16, 6:00 PM · Guest: Sam".
+    /// "Tue, Dec 16 · 6:00 PM · Guest: Sam".
     private func subtitle(_ booking: EntitlementBookingsQuery.Data.Booking) -> String? {
         var parts: [String] = []
         if let start = booking.session?.startAt?.date {
             // On the business's clock, as its schedule says it.
-            var style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()
-            if let zone = booking.session?.activity?.business?.localization?.timezone.flatMap(TimeZone.init(identifier:)) {
-                style.timeZone = zone
-            }
-            parts.append(start.formatted(style))
+            let zone = booking.session?.activity?.business?.localization?.timezone.flatMap(TimeZone.init(identifier:))
+            parts.append(SessionsDateFormat.shortDayAndTime(start, timeZone: zone ?? .autoupdatingCurrent))
         }
         if booking.isGuestBooking == true {
             if let name = booking.participant?.name?.nilIfBlank {

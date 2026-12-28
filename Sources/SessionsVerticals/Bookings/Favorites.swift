@@ -224,15 +224,30 @@ public final class FavoritesModel {
 /// A heart that adds an instructor to the viewer's favourites, or takes them
 /// off. Signed out, it signs the viewer in first.
 public struct FavoriteInstructorButton: View {
+    public enum Style: Equatable, Sendable {
+        /// The bare heart, in the subdued colour until it's on.
+        case plain
+        /// Beside a profile header's big photo, as the business home keeps
+        /// its heart beside its mark (``FavoriteBusinessButton/Style/profile``):
+        /// a soft round in the accent's tint, the heart in its text colour.
+        case profile
+    }
+
     let staffId: ID
     let name: String
+    let style: Style
+    /// The profile round, growing with Dynamic Type.
+    @ScaledMetric(relativeTo: .body) private var round: CGFloat = 30
 
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(staffId: ID, name: String) {
+    public init(staffId: ID, name: String, style: Style = .plain) {
         self.staffId = staffId
         self.name = name
+        self.style = style
     }
 
     public var body: some View {
@@ -246,12 +261,26 @@ public struct FavoriteInstructorButton: View {
                 }
             }
         } label: {
-            Image(systemName: on ? "heart.fill" : "heart")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(on ? brand.accentTextColor : Color.sessionsSubduedText)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-                .symbolEffect(.bounce, value: on)
+            switch style {
+            case .plain:
+                Image(systemName: on ? "heart.fill" : "heart")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(on ? brand.accentTextColor : Color.sessionsSubduedText)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .symbolEffect(.bounce, value: on)
+            case .profile:
+                Image(systemName: on ? "heart.fill" : "heart")
+                    .font(.system(size: round / 2, weight: .semibold))
+                    .foregroundStyle(brand.accentTextColor)
+                    .symbolEffect(.bounce, value: reduceMotion ? false : on)
+                    .frame(width: round, height: round)
+                    .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Circle())
+                    // A 44 pt target around the 30 pt round.
+                    .padding(7)
+                    .contentShape(Rectangle())
+                    .padding(-7)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L10n.string(on ? "favorites.remove" : "favorites.add"))

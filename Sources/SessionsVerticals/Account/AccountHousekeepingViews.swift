@@ -78,7 +78,7 @@ struct ConnectedAppsSection: View {
     }
 
     private func connectedOn(_ grant: OAuthGrantData) -> String {
-        L10n.format("apps.connectedOn", table: .account, grant.createdAt.date.formatted(date: .abbreviated, time: .omitted))
+        L10n.format("apps.connectedOn", table: .account, SessionsDateFormat.date(grant.createdAt.date))
     }
 
     private func load() async {

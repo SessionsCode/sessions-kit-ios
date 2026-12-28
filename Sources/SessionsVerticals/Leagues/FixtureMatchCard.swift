@@ -254,10 +254,10 @@ struct FixtureMatchCard: View {
                 .fixedSize()
         case .upcoming(let start):
             VStack(spacing: 2) {
-                Text(start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                Text(start.formatted(SessionsDateFormat.style().weekday(.abbreviated).month(.abbreviated).day()))
                     .font(SessionsTypography.caption)
                     .foregroundStyle(Color.sessionsSubduedText)
-                Text(start.formatted(date: .omitted, time: .shortened))
+                Text(SessionsDateFormat.time(start))
                     .font(SessionsTypography.rowTitleStrong.monospacedDigit())
                     .foregroundStyle(Color.primary)
             }

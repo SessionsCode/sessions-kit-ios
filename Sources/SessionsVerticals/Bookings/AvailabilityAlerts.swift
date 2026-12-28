@@ -367,8 +367,8 @@ final class AvailabilityAlertModel {
         case .afternoon: when.append(L10n.string("alerts.summaryAfternoon"))
         case .evening: when.append(L10n.string("alerts.summaryEvening"))
         case .custom:
-            let from = alert.timeOfDay?.from.map { Self.date(minutes: $0).formatted(date: .omitted, time: .shortened) } ?? ""
-            let until = alert.timeOfDay?.until.map { Self.date(minutes: $0).formatted(date: .omitted, time: .shortened) } ?? ""
+            let from = alert.timeOfDay?.from.map { SessionsDateFormat.time(Self.date(minutes: $0)) } ?? ""
+            let until = alert.timeOfDay?.until.map { SessionsDateFormat.time(Self.date(minutes: $0)) } ?? ""
             when.append(String(format: L10n.string("alerts.summaryBetween %@ %@"), from, until))
         }
         let whenText = when.isEmpty ? L10n.string("alerts.summaryAnyTime") : when.joined(separator: " ")

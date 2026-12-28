@@ -20,6 +20,7 @@ public struct SpotMapZoomScroll<Content: View>: View {
     /// How far one − or + steps.
     static var step: CGFloat { 1.5 }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.brandTheme) private var brand
     @State private var position = ScrollPosition()
     @State private var offset: CGPoint = .zero
@@ -51,7 +52,12 @@ public struct SpotMapZoomScroll<Content: View>: View {
     /// end of the scroll, so the map rests where it did and never stops flush
     /// against an edge. Wherever more of the map lies past an edge, that edge
     /// fades.
-    public init(fittedHeight: CGFloat, zoom: Binding<CGFloat>, bleed: CGFloat = 0, bleedTop: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) {
+    ///
+    /// `legend`, when given, shares one bar under the map with the − and +
+    /// buttons — the key at the leading edge, the zoom at the trailing — so
+    /// nothing floats over the map and no seat sits under the buttons.
+    public init(fittedHeight: CGFloat, zoom: Binding<CGFloat>, bleed: CGFloat = 0, bleedTop: CGFloat = 0, legend: AnyView? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.legend = legend
         self.fittedHeight = fittedHeight
         self._zoom = zoom
         self.bleed = bleed
@@ -59,18 +65,49 @@ public struct SpotMapZoomScroll<Content: View>: View {
         self.content = content
     }
 
+    /// The key that shares the bar under the map with the zoom buttons.
+    let legend: AnyView?
+
+    /// The room kept under the map at the end of its scroll: the strip the
+    /// floating buttons sit in, or none when they sit in the bar below.
+    private var bottomRoom: CGFloat { legend == nil ? Self.controlsRoom : 0 }
+
     public var body: some View {
+        if let legend {
+            VStack(spacing: SessionsSpacing.sm) {
+                scroller
+                if typeSize.isAccessibilitySize {
+                    // The key gets the width; the zoom goes under it.
+                    VStack(alignment: .trailing, spacing: SessionsSpacing.sm) {
+                        legend.frame(maxWidth: .infinity, alignment: .leading)
+                        controls
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: SessionsSpacing.md) {
+                        legend.frame(maxWidth: .infinity, alignment: .leading)
+                        controls
+                    }
+                }
+            }
+        } else {
+            scroller.overlay(alignment: .bottomTrailing) {
+                controls.padding(SessionsSpacing.sm)
+            }
+        }
+    }
+
+    private var scroller: some View {
         ScrollView([.horizontal, .vertical], showsIndicators: false) {
             content()
                 .padding(.horizontal, bleed)
                 .padding(.top, bleedTop)
                 // A strip under the map for the − and + buttons, so they
                 // never sit over a row's letter or its last seat.
-                .padding(.bottom, Self.controlsRoom)
+                .padding(.bottom, bottomRoom)
         }
         // Fitted, the map fills this box exactly and only scrolls sideways
         // when its seats would be too small to tap, as it always has.
-        .frame(height: fittedHeight + Self.controlsRoom + bleedTop)
+        .frame(height: fittedHeight + bottomRoom + bleedTop)
         .scrollBounceBehavior(.basedOnSize)
         // Two fingers are the pinch's alone, as on Android: left on, the
         // scroller's own two-finger pan could put back the scroll it started
@@ -90,7 +127,6 @@ public struct SpotMapZoomScroll<Content: View>: View {
         // Out over the card's padding.
         .padding(.horizontal, -bleed)
         .padding(.top, -bleedTop)
-        .overlay(alignment: .bottomTrailing) { controls }
     }
 
     /// Scrolls to where the last zoom asked, as far as the map laid out so
@@ -132,7 +168,7 @@ public struct SpotMapZoomScroll<Content: View>: View {
             leading: offset.x > bleed + 0.5,
             trailing: offset.x < room.width - bleed - 0.5,
             top: offset.y > bleedTop + 0.5,
-            bottom: offset.y < room.height - Self.controlsRoom - 0.5
+            bottom: offset.y < room.height - bottomRoom - 0.5
         )
     }
 
@@ -194,7 +230,7 @@ public struct SpotMapZoomScroll<Content: View>: View {
         let next = min(max(next, 1), Self.maximum)
         let ratio = next / from
         let x = SpotMapPinch.zoom(axes.x, from: focusFrom.x, to: focusTo.x, ratio: ratio, lead: bleed, trail: bleed, viewport: viewport.width)
-        let y = SpotMapPinch.zoom(axes.y, from: focusFrom.y, to: focusTo.y, ratio: ratio, lead: bleedTop, trail: Self.controlsRoom, viewport: viewport.height)
+        let y = SpotMapPinch.zoom(axes.y, from: focusFrom.y, to: focusTo.y, ratio: ratio, lead: bleedTop, trail: bottomRoom, viewport: viewport.height)
         zoom = next
         pendingScroll = (CGPoint(x: x.scroll, y: y.scroll), CGSize(width: x.length, height: y.length))
         // Held at 1× or 4×, the map keeps its size and no layout comes to
@@ -223,7 +259,6 @@ public struct SpotMapZoomScroll<Content: View>: View {
             control("plus", label: L10n.string("spotMap.zoomIn"), enabled: zoom < Self.maximum) { step(Self.step) }
         }
         .background(.regularMaterial, in: brand.radii.roundShape)
-        .padding(SessionsSpacing.sm)
     }
 
     private func control(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -231,8 +266,12 @@ public struct SpotMapZoomScroll<Content: View>: View {
             Image(systemName: symbol)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(brand.surfacePrimaryText)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 36)
+                // The capsule stays the strip's height; the finger gets a
+                // full 44 by 44, reaching into the strip's padding.
+                .padding(.vertical, 4)
                 .contentShape(Rectangle())
+                .padding(.vertical, -4)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

@@ -227,10 +227,10 @@ enum AccountDates {
     /// "Today · 3:45 PM", "Yesterday · 9:02 AM", or a medium date and time.
     static func relativeDateTime(_ date: Date, now: Date = .now) -> String {
         let calendar = Calendar.current
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = SessionsDateFormat.time(date)
         if calendar.isDateInToday(date) { return "\(L10n.string("common.dates.today", table: .account)) · \(time)" }
         if calendar.isDateInYesterday(date) { return "\(L10n.string("common.dates.yesterday", table: .account)) · \(time)" }
-        return "\(date.formatted(date: .abbreviated, time: .omitted)) · \(time)"
+        return "\(SessionsDateFormat.date(date)) · \(time)"
     }
 
     /// "Today", "Yesterday", or a medium date.
@@ -238,7 +238,7 @@ enum AccountDates {
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return L10n.string("common.dates.today", table: .account) }
         if calendar.isDateInYesterday(date) { return L10n.string("common.dates.yesterday", table: .account) }
-        return date.formatted(date: .abbreviated, time: .omitted)
+        return SessionsDateFormat.date(date)
     }
 }
 

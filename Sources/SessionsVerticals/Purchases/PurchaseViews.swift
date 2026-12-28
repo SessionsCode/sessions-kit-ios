@@ -410,7 +410,7 @@ extension OwnedProduct {
     @MainActor @ViewBuilder
     func walletCard(issuer: ProductCardIssuer?, money: (Int) -> String, bookLabel: String, onBook: (() -> Void)?) -> some View {
         let expires = (expiresAt ?? (isMembership ? nil : currentPeriodEnd)).map {
-            $0.date.formatted(.dateTime.month(.abbreviated).day().year())
+            $0.date.formatted(SessionsDateFormat.style().month(.abbreviated).day().year())
         }
         let total = totalSessions
         let punches = kind == .pass ? total.flatMap { $0 > 1 && $0 <= 20 ? $0 : nil } : nil
@@ -473,7 +473,7 @@ public extension EnvironmentValues {
 
 enum PurchaseDates {
     static func day(_ date: DateTime) -> String {
-        date.date.formatted(date: .abbreviated, time: .omitted)
+        SessionsDateFormat.date(date.date)
     }
 
     /// "Renews Oct 31" for a membership, "Expires Oct 31" for anything else;

@@ -490,7 +490,7 @@ public struct ScheduleDayHeading: View {
     }
 
     public var body: some View {
-        Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+        Text(date.formatted(SessionsDateFormat.style().weekday(.wide).month(.wide).day()))
             .font(level == .section ? SessionsTypography.sectionTitle : SessionsTypography.rowTitleStrong)
             .accessibilityAddTraits(.isHeader)
     }

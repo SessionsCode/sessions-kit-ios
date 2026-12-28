@@ -2,8 +2,8 @@ import SwiftUI
 import SessionsDesignSystem
 import SessionsModels
 
-/// The top of a staff member's profile: their photo with the favourite heart
-/// level with it at the trailing edge (where a business's page keeps its
+/// The top of a staff member's profile: their big photo with the favourite heart
+/// beside it, level with its foot (where a business's page keeps its
 /// heart, by its mark), their name and pronouns, then the bio and the row of
 /// round social icons the business footer uses — the web sheet's header and
 /// `InstructorBio`, in one block. It is a `SessionsResourceHeader`, so in a
@@ -41,13 +41,17 @@ public struct StaffProfileHeader: View {
 
     public var body: some View {
         SessionsResourceHeader(staff.name, subtitle: pronouns) {
-            HStack(alignment: .center) {
+            // The big photo with the heart beside it, level with its foot,
+            // as the business home keeps its heart beside its mark; the
+            // name is the heading under them.
+            HStack(alignment: .bottom, spacing: SessionsSpacing.sm + 2) {
                 Avatar(name: staff.name, url: staff.photoURL, thumbHash: staff.photoThumbHash, size: avatarSize)
                     .accessibilityHidden(true)
-                Spacer(minLength: SessionsSpacing.md)
                 if showsFavorite {
-                    FavoriteInstructorButton(staffId: staff.id, name: staff.name)
+                    FavoriteInstructorButton(staffId: staff.id, name: staff.name, style: .profile)
+                        .padding(.bottom, 4)
                 }
+                Spacer(minLength: 0)
             }
         } accessory: {
             if (bio?.isEmpty == false) || !links.isEmpty {

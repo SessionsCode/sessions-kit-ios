@@ -289,7 +289,7 @@ public struct Production: Identifiable, Sendable, Hashable {
     public var runDatesLine: String? {
         let start = runStartDate.flatMap(Self.runDate)
         let end = runEndDate.flatMap(Self.runDate)
-        let style = Date.FormatStyle.dateTime.month(.wide).day()
+        let style = SessionsDateFormat.style().month(.wide).day()
         switch (start, end) {
         case let (start?, end?):
             return String(format: L10n.string("showtimes.run %@ %@"), start.formatted(style), end.formatted(style))
@@ -345,7 +345,7 @@ public enum EventDateLine {
     /// French reads "22 h" / "22 h 30", any other 24-hour locale "22:00".
     /// No end gives the start alone; an end a day or more later names both
     /// dates: "Fri, Nov 6, 10 PM – Sun, Nov 8, 2 AM".
-    public static func format(start: Date, end: Date?, timeZone: TimeZone, locale: Locale = .current) -> String {
+    public static func format(start: Date, end: Date?, timeZone: TimeZone, locale: Locale = SessionsDateFormat.locale) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         calendar.locale = locale

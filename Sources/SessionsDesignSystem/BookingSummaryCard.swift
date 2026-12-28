@@ -69,10 +69,14 @@ public struct BookingSummaryCard<Trailing: View>: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 if let detail {
+                    // One line on every client, the end giving way: "TREMBLE
+                    // Ottawa · with Matthew Br…", never "with" left at a
+                    // line's end over the name.
                     Text(detail)
                         .font(SessionsTypography.rowSubtitle)
                         .foregroundStyle(Color.sessionsSubduedText)
-                        .lineLimit(2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -137,9 +137,8 @@ public struct SessionDetailView: View {
         }
         guard let start else { return nil }
         let zoneNow = zone ?? chrome.chrome.flatMap { TimeZone(identifier: $0.timezone) } ?? .autoupdatingCurrent
-        let day = start.formatted(Date.FormatStyle(timeZone: zoneNow).weekday(.abbreviated).month(.abbreviated).day())
-        let time = start.formatted(Date.FormatStyle(timeZone: zoneNow).hour().minute())
-        return "\(day) · \(time)"
+        // The app's language, as every session time is written.
+        return "\(SessionsDateFormat.shortDay(start, timeZone: zoneNow)) · \(SessionsDateFormat.time(start, timeZone: zoneNow))"
     }
 
     /// The session's key image for its row in the business's menu, where
@@ -643,7 +642,9 @@ public struct SessionDetailView: View {
                 // Its mark leads the heading and the business's More rows.
                 business: chrome.chrome.map {
                     BookingRowCard.Business(name: $0.name, iconURL: $0.iconURL)
-                }
+                },
+                // "Use Unlimited" books, whenever Book would.
+                onBook: payload.flatMap { payload in model.flatMap { model in bookAction(payload: payload, model: model) } }
             )
             // Its own height, never the runway's below: the frame under it
             // only sets a floor, and a page taller than that floor would
@@ -890,6 +891,31 @@ public struct SessionDetailView: View {
             ?? L10n.string("sessionDetail.register")
     }
 
+    /// What Book does, while it books: opens the shared booking flow, signing
+    /// the viewer in first when they're signed out. Nil when the page's
+    /// button does something else (pay online, manage a place) or nothing.
+    private func bookAction(payload: SessionDetailModel.Payload, model: SessionDetailModel) -> (() -> Void)? {
+        switch model.primaryAction(isSignedIn: session.isSignedIn) {
+        case .register:
+            return { bookingTarget = BookingTarget(id: payload.summary.id, title: payload.summary.title) }
+        case .signIn:
+            // Signed out, the same Register signs the viewer in first, reloads
+            // the session as them (they may already hold a place) and then
+            // opens the booking — no "Sign in to book" and no second tap.
+            return {
+                session.requestSignIn(.purpose(.book(payload.summary.title, on: payload.summary.startAt?.date, with: nil))) {
+                    Task {
+                        await model.load()
+                        guard case .register? = model.primaryAction(isSignedIn: true) else { return }
+                        bookingTarget = BookingTarget(id: payload.summary.id, title: payload.summary.title)
+                    }
+                }
+            }
+        case .openInSafari, .cancel, .none:
+            return nil
+        }
+    }
+
     @ViewBuilder
     private func primaryButton(payload: SessionDetailModel.Payload, model: SessionDetailModel) -> some View {
         let action = model.primaryAction(isSignedIn: session.isSignedIn)
@@ -898,7 +924,7 @@ public struct SessionDetailView: View {
             // Every session books through the shared flow: ticket types and
             // seats, who's attending, the waitlist, payment and the form.
             Button {
-                bookingTarget = BookingTarget(id: payload.summary.id, title: payload.summary.title)
+                bookAction(payload: payload, model: model)?()
             } label: {
                 Text(primaryLabel(payload.summary))
             }
@@ -916,17 +942,9 @@ public struct SessionDetailView: View {
             // primary slot is empty here.
             EmptyView()
         case .signIn:
-            // Signed out, the same Register signs the viewer in first, reloads
-            // the session as them (they may already hold a place) and then
-            // opens the booking — no "Sign in to book" and no second tap.
+            // Signs the viewer in first (`bookAction`).
             Button {
-                session.requestSignIn(.purpose(.book(payload.summary.title, on: payload.summary.startAt?.date, with: nil))) {
-                    Task {
-                        await model.load()
-                        guard case .register? = model.primaryAction(isSignedIn: true) else { return }
-                        bookingTarget = BookingTarget(id: payload.summary.id, title: payload.summary.title)
-                    }
-                }
+                bookAction(payload: payload, model: model)?()
             } label: {
                 Text(primaryLabel(payload.summary))
             }

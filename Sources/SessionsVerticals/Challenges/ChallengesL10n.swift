@@ -1,4 +1,5 @@
 import Foundation
+import SessionsDesignSystem
 
 /// The challenge screens' copy, from this module's own `Challenges` table —
 /// the web's `pages.challengeDetails.*` and `pages.businessPublic.celebration.*`
@@ -59,7 +60,7 @@ extension L10n {
 
         /// "Finished #2 · Oct 3", "Finished Oct 3", or "Rank 2".
         static func finished(rank: Int?, date: Date?) -> String? {
-            let day = date?.formatted(.dateTime.month(.abbreviated).day())
+            let day = date?.formatted(SessionsDateFormat.style().month(.abbreviated).day())
             switch (rank, day) {
             case (let rank?, let day?): return L10n.format("challenge.finished.rankAndDate", table: .challenges, rank, day)
             case (nil, let day?): return L10n.format("challenge.finished.date", table: .challenges, day)

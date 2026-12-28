@@ -150,7 +150,7 @@ struct FeaturedLeagueView: View {
     /// before anywhere west of Greenwich, so it is read in UTC: the day the
     /// league list (`LeagueFormat.season`) shows.
     static func season(_ league: HomeBlockLeague) -> String? {
-        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        var style = SessionsDateFormat.style().month(.abbreviated).day()
         style.timeZone = TimeZone(identifier: "UTC")!
         switch (league.startDate?.date, league.endDate?.date) {
         case let (start?, end?): return "\(start.formatted(style)) – \(end.formatted(style))"

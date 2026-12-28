@@ -340,7 +340,7 @@ struct PurchaseGiftCard: View {
 
     /// "Oct 20, 2026" — the medium date the web prints.
     static func day(_ date: Date) -> String {
-        date.formatted(date: .abbreviated, time: .omitted)
+        SessionsDateFormat.date(date)
     }
 }
 

@@ -430,7 +430,7 @@ public enum StandingsFormat {
     public static func formSummary(
         _ game: StandingsFormGame,
         shape: StandingsTableShape,
-        locale: Locale = .current,
+        locale: Locale = SessionsDateFormat.locale,
         timeZone: TimeZone = .current
     ) -> (headline: String, detail: String) {
         formSummary(game, shape: shape, bundle: .module, locale: locale, timeZone: timeZone)
@@ -455,7 +455,7 @@ public enum StandingsFormat {
             let (ours, theirs) = sets ? (game.setsFor, game.setsAgainst) : (game.scoreFor, game.scoreAgainst)
             headline = "\(word) \(number(ours))\u{2013}\(number(theirs))"
         }
-        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        var style = SessionsDateFormat.style().month(.abbreviated).day()
         style.locale = locale
         style.timeZone = timeZone
         let date = game.playedAt.formatted(style)
@@ -494,7 +494,7 @@ public enum StandingsFormat {
         _ game: StandingsFormGame,
         team: (name: String, mark: TeamMark),
         shape: StandingsTableShape,
-        locale: Locale = .current,
+        locale: Locale = SessionsDateFormat.locale,
         timeZone: TimeZone = .current
     ) -> MatchCard {
         let headline: String
@@ -503,7 +503,7 @@ public enum StandingsFormat {
         } else {
             headline = formLabel(game.result)
         }
-        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        var style = SessionsDateFormat.style().month(.abbreviated).day()
         style.locale = locale
         style.timeZone = timeZone
         let usesSets = shape.columns.contains { [.setsWon, .setsLost, .setDifference].contains($0) }

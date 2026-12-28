@@ -207,7 +207,8 @@ struct StaffPeek: View {
     let host: VerticalsHost
 
     @Environment(\.brandTheme) private var brand
-    @Environment(\.locale) private var locale
+    /// The app's language, whatever the phone's region.
+    private var locale: Locale { SessionsDateFormat.locale }
     @State private var model: StaffProfileModel?
 
     private var loaded: StaffProfile? {

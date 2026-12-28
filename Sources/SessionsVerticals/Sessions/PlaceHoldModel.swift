@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SessionsDesignSystem
 import SessionsModels
 
 /// How a hold that ran out while the buyer was still checking out was settled.
@@ -253,7 +254,7 @@ public final class PlaceHoldModel {
             time: timeLeft(remaining, short: true),
             accessibleText: String(
                 format: L10n.string("placeHold.payUntil %@ %@"),
-                target.expiresAt.formatted(date: .omitted, time: .shortened),
+                SessionsDateFormat.time(target.expiresAt),
                 count
             ),
             urgent: remaining <= Self.lastMinute,

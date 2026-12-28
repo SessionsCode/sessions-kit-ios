@@ -559,6 +559,9 @@ public struct SessionDetailBody: View {
     /// The business the session is at: its mark leads the heading (over the
     /// photo's foot) and the More rows that are the business's.
     let business: BookingRowCard.Business?
+    /// Books the session, as the page's Book button does: the payment-way
+    /// row ("Use Unlimited") leads into it. Nil while Book wouldn't book.
+    let onBook: (() -> Void)?
 
     public struct BookMore {
         let businessName: String
@@ -614,8 +617,10 @@ public struct SessionDetailBody: View {
         bookMore: BookMore? = nil,
         guests: [BookedGuest] = [],
         onGuestChanged: @escaping @MainActor () -> Void = {},
-        business: BookingRowCard.Business? = nil
+        business: BookingRowCard.Business? = nil,
+        onBook: (() -> Void)? = nil
     ) {
+        self.onBook = onBook
         self.business = business
         self.content = content
         self.booking = booking
@@ -875,7 +880,7 @@ public struct SessionDetailBody: View {
 
     /// The day alone: the time row under it says start to end and how long.
     private var dateLine: String? {
-        content.startAt.map { content.eventDateLine ?? $0.formatted(Date.FormatStyle(timeZone: content.timeZone ?? .autoupdatingCurrent).weekday(.wide).month(.wide).day()) }
+        content.startAt.map { content.eventDateLine ?? $0.formatted(SessionsDateFormat.style(timeZone: content.timeZone ?? .autoupdatingCurrent).weekday(.wide).month(.wide).day()) }
     }
 
     /// The title, large, and when under it, the business's mark over the
@@ -981,7 +986,7 @@ public struct SessionDetailBody: View {
         if booking?.status == .confirmed {
             // On the booked card's timeline.
         } else if let price = content.price {
-            facts.append(.price(price))
+            facts.append(.price(price, onBook: content.isPreview ? nil : onBook))
         } else if content.isPreview {
             // Two lines, as every loaded price row has (how to pay, or what
             // the price is per), so the row keeps its height when it lands.
@@ -1034,10 +1039,8 @@ public struct SessionDetailBody: View {
 
     /// "Tuesday, October 21 · 12:00 PM – 1:00 PM".
     static func dateLine(start: Date, end: Date?) -> String {
-        let day = start.formatted(.dateTime.weekday(.wide).month(.wide).day())
-        let from = start.formatted(date: .omitted, time: .shortened)
-        guard let end else { return "\(day) · \(from)" }
-        return "\(day) · \(from) – \(end.formatted(date: .omitted, time: .shortened))"
+        let day = start.formatted(Date.FormatStyle(locale: SessionsDateFormat.locale).weekday(.wide).month(.wide).day())
+        return "\(day) · \(SessionsDateFormat.timeRange(start: start, end: end))"
     }
 
 }
@@ -1222,9 +1225,8 @@ struct SessionDetailHeading: View {
         guard let startAt = content.startAt else { return nil }
         if let line = content.eventDateLine { return line }
         let zone = content.timeZone ?? .autoupdatingCurrent
-        let day = startAt.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide).month(.wide).day())
-        let time = startAt.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
-        return "\(day) · \(time)"
+        let day = startAt.formatted(SessionsDateFormat.style(timeZone: zone).weekday(.wide).month(.wide).day())
+        return "\(day) · \(SessionsDateFormat.time(startAt, timeZone: zone))"
     }
 
     @ViewBuilder

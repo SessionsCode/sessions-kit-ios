@@ -20,7 +20,7 @@ enum ChallengeMeta {
         registrationCount: Int,
         vocabulary: BusinessVocabulary
     ) -> String {
-        let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        let style = SessionsDateFormat.style().month(.abbreviated).day()
         var parts = [
             L10n.dateRange(startAt.formatted(style), endAt.formatted(style)),
             vocabulary.challengeCount(sessionCount),
