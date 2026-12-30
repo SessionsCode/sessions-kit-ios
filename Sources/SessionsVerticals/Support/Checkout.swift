@@ -21,6 +21,7 @@ enum L10n {
         case commerce = "Commerce"
         case discovery = "Discovery"
         case leagues = "Leagues"
+        case migration = "Migration"
         case products = "Products"
         case reviews = "Reviews"
         case schedule = "Schedule"
