@@ -488,12 +488,18 @@ enum PurchaseDates {
 
     /// "On hold until Oct 31", "On hold from Oct 3 to Oct 31", or "On hold"
     /// for one with no end date — the web's `onHoldUntil` / `holdScheduled`.
-    static func holdLine(_ hold: EntitlementHoldPeriod, now: Date = .now) -> String {
+    /// `formatDay` tells a day; the booking sheet passes one in the
+    /// business's time zone.
+    static func holdLine(
+        _ hold: EntitlementHoldPeriod,
+        now: Date = .now,
+        formatDay: (Date) -> String = { PurchaseDates.day(DateTime($0)) }
+    ) -> String {
         switch hold.state(now: now) {
         case .running(let lastDay):
-            return String(format: L10n.string("purchases.onHoldUntil %@"), day(DateTime(lastDay)))
+            return String(format: L10n.string("purchases.onHoldUntil %@"), formatDay(lastDay))
         case .scheduled(let from, let lastDay):
-            return String(format: L10n.string("purchases.holdScheduled %@ %@"), day(DateTime(from)), day(DateTime(lastDay)))
+            return String(format: L10n.string("purchases.holdScheduled %@ %@"), formatDay(from), formatDay(lastDay))
         case .openEnded:
             return L10n.string("purchases.onHold")
         }

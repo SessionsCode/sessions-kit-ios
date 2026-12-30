@@ -108,6 +108,27 @@ public enum SessionPageAction {
     }
 }
 
+/// A membership the buyer holds here that would pay for a session but is on
+/// hold on its day: shown in the payment list, never chosen.
+public struct HeldBookingMembership: Identifiable, Sendable, Hashable {
+    public let id: ID
+    public let name: String
+    /// Nil only for an answer that left it out; read as on hold, no dates.
+    public let hold: EntitlementHoldPeriod?
+
+    /// Why it can't be chosen, as the web says it: "On hold until Dec 19",
+    /// "On hold from Dec 10 to Dec 19" for a hold still to come, or "On hold"
+    /// with no end date — its days in the business's time zone, the last day
+    /// on hold rather than the exclusive end.
+    public func holdLine(timeZone: TimeZone, now: Date = .now) -> String {
+        guard let hold else { return L10n.string("purchases.onHold") }
+        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        style.timeZone = timeZone
+        // Purchases' own wording, with its days in the business's zone.
+        return PurchaseDates.holdLine(hold, now: now) { $0.formatted(style) }
+    }
+}
+
 public struct BookableSession: Sendable {
     public let id: ID
     public let title: String
@@ -216,6 +237,11 @@ public struct BookableSession: Sendable {
     /// in the session's waiting room before they can pick or pay.
     public let highDemand: Bool
     public let creditOptions: [BookingCreditOption]
+    /// The buyer's memberships here that would pay for this session but are
+    /// on hold on its day (`PaymentResolution.heldMemberships`), which
+    /// `creditOptions` leaves out: the payment list keeps them in their place
+    /// as rows that can't be chosen, saying why.
+    public let heldMemberships: [HeldBookingMembership]
     /// The gift card the buyer holds here whose balance covers a place
     /// (`GiftCardPaymentOption`), as the server lists it: after the passes
     /// and memberships, before buying a pass. Paid with by its code.
@@ -625,6 +651,14 @@ public struct BookableSession: Sendable {
                 productId: option.pass?.id ?? option.membership?.id,
                 expiresAt: entitlement.expiresAt?.date,
                 artURL: (option.pass?.featuredImage ?? option.membership?.featuredImage)?.url.flatMap(URL.init(string:))
+            )
+        }
+        heldMemberships = (data.paymentResolution?.heldMemberships ?? []).compactMap { held in
+            guard held.product.typename == "Membership" else { return nil }
+            return HeldBookingMembership(
+                id: held.id,
+                name: held.product.name?.nilIfBlank ?? L10n.string("products.membership"),
+                hold: held.hold
             )
         }
         giftCardOption = (data.paymentResolution?.options ?? []).lazy.compactMap { option -> HeldGiftCard? in
@@ -2508,6 +2542,14 @@ public final class SessionBookingModel {
     /// own second place, which is a guest.
     public var joinsWaitlist: Bool {
         detail?.joinsWaitlist(for: attendee, soldOutAtPay: soldOutAtPay) ?? false
+    }
+
+    /// The buyer's memberships here on hold on this session's day, as the
+    /// payment list leads with them: none on a waitlist join, which pays
+    /// nothing, or with nothing to charge — the web's `heldMembershipItems`.
+    public var shownHeldMemberships: [HeldBookingMembership] {
+        guard let detail, !joinsWaitlist, subtotal > 0 else { return [] }
+        return detail.heldMemberships
     }
 
     /// Pay last found this session sold out, until the buyer leaves.

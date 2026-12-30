@@ -2183,7 +2183,10 @@ struct CheckoutPaymentFields: View {
 
             // The web's Payment section: how Pay pays, and in test mode the
             // test card it pays with.
-            if !model.creditOptions.isEmpty || !model.buyablePasses.isEmpty || model.offeredGiftCard != nil {
+            // A membership on hold on this day brings the list too, beside
+            // the card it leaves the buyer with, so they see why it isn't
+            // paying.
+            if !model.creditOptions.isEmpty || !model.buyablePasses.isEmpty || model.offeredGiftCard != nil || !heldMembershipRows.isEmpty {
                 CheckoutPaymentSection(
                     testMode: model.isTestMode,
                     testCard: $model.testCard,
@@ -2228,7 +2231,7 @@ struct CheckoutPaymentFields: View {
                             if model.giftCardRemainder > 0 {
                                 CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
                             }
-                        case .credit:
+                        case .credit, .held:
                             EmptyView()
                         }
                     }
@@ -2375,6 +2378,8 @@ enum PaymentChoice: Hashable {
     /// A gift card the buyer holds here, spent by its code.
     case giftCard
     case buyPass
+    /// A membership on hold on the session's day: a row, never a choice.
+    case held(ID)
 }
 
 extension CheckoutPaymentFields {
@@ -2408,9 +2413,28 @@ extension CheckoutPaymentFields {
                     model.giftCardId = model.offeredGiftCard?.id
                 case .buyPass:
                     model.chooseBuyPass()
+                case .held:
+                    break
                 }
             }
         )
+    }
+
+    /// A membership here on hold on this day, as a row that can't be chosen
+    /// saying so ("On hold until Dec 19"), leading the list where the member
+    /// would look for it — the web's `heldMembershipItems`
+    /// (`SessionBookingModel.shownHeldMemberships`).
+    var heldMembershipRows: [PaymentOptionRow<PaymentChoice>] {
+        guard let detail = model.detail else { return [] }
+        return model.shownHeldMemberships.map { held in
+            PaymentOptionRow(
+                value: .held(held.id),
+                method: .pass(businessName: detail.businessName, iconURL: detail.businessIconURL, membership: true),
+                primary: held.name,
+                secondary: held.holdLine(timeZone: detail.timeZone),
+                disabled: true
+            )
+        }
     }
 
     /// The list's rows: each pass or membership the buyer holds, "Buy a
@@ -2419,7 +2443,8 @@ extension CheckoutPaymentFields {
     /// the product checkout draws a pass being bought.
     var paymentRows: [PaymentOptionRow<PaymentChoice>] {
         let iconURL = model.detail?.businessIconURL
-        var rows = model.creditOptions.map { option in
+        var rows = heldMembershipRows
+        rows += model.creditOptions.map { option in
             PaymentOptionRow(
                 value: PaymentChoice.credit(option.id),
                 method: .pass(businessName: model.detail?.businessName ?? option.name, iconURL: iconURL, membership: option.kind == .membership),

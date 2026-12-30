@@ -119,6 +119,10 @@ struct SessionBookingQuery: CachedGraphQLOperation {
         paymentResolution(forGuest: $forGuest, places: 1, partialGiftCards: true) {
           covered
           price
+          # Memberships left out of `options` because they're on hold on this
+          # session's day: the payment list shows them as rows that can't be
+          # chosen, saying so, as on the web.
+          heldMemberships { id hold { from until } product { __typename ... on Membership { name } } }
           options {
             __typename
             # Its artwork too, for the booked card's tile right after booking.
@@ -432,9 +436,27 @@ struct SessionBookingQuery: CachedGraphQLOperation {
                     case creditCost, entitlement, pass, membership, passes, passCreditCosts
                 }
             }
+            /// A membership that would have paid but is on hold on the
+            /// session's day (`heldMemberships`).
+            struct HeldMembership: Decodable, Sendable {
+                struct Product: Decodable, Sendable {
+                    let typename: String
+                    let name: String?
+
+                    enum CodingKeys: String, CodingKey {
+                        case typename = "__typename"
+                        case name
+                    }
+                }
+                let id: ID
+                let hold: EntitlementHoldPeriod?
+                let product: Product
+            }
             let covered: Bool
             let price: Int
             let options: [Option]
+            /// Optional so a cached answer from before it was asked still decodes.
+            var heldMemberships: [HeldMembership]? = nil
         }
 
         let id: ID

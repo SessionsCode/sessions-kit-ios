@@ -26,6 +26,11 @@ struct PaymentOptionRow<Value: Hashable>: Identifiable {
     /// The caution Test mode tag after the name: the card's row, on a
     /// business in test mode.
     var tagsTestMode = false
+    /// Shown but not choosable: something the buyer holds that can't pay
+    /// for this, kept in its usual place so they aren't left wondering where
+    /// it went. `secondary` says why ("On hold until Dec 19"). The web's
+    /// `PaymentOptionListItem.disabled`.
+    var disabled = false
     var id: Value { value }
 }
 
@@ -73,8 +78,9 @@ struct PaymentOptionList<Value: Hashable, Details: View>: View {
                 selection = row.value
             } label: {
                 HStack(spacing: 12) {
-                    PaymentRadio(selected: selected, accent: brand.accentColor)
+                    PaymentRadio(selected: selected, accent: brand.accentColor, disabled: row.disabled)
                     PaymentMethodTile(method: row.method)
+                        .opacity(row.disabled ? 0.5 : 1)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: SessionsSpacing.sm) {
                             Text(row.primary)
@@ -86,7 +92,9 @@ struct PaymentOptionList<Value: Hashable, Details: View>: View {
                             Text(secondary)
                                 .font(SessionsTypography.rowSubtitle)
                                 .foregroundStyle(Color.sessionsSubduedText)
-                                .lineLimit(2)
+                                // A disabled row's reason is the only thing
+                                // saying why it can't pay: never cut short.
+                                .lineLimit(row.disabled ? nil : 2)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -97,7 +105,13 @@ struct PaymentOptionList<Value: Hashable, Details: View>: View {
                 .frame(minHeight: 60)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            // `.plain` greys out a disabled label's text by itself, which
+            // would fade the name and the reason (the only thing saying why
+            // it can't pay); the row dims its radio and tile itself instead.
+            .modifier(PaymentRowButtonStyle(disabled: row.disabled))
+            // Disabled, not just untappable: VoiceOver names it dimmed, and
+            // reads its reason (`secondary`) with it.
+            .disabled(row.disabled)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             // A button of its own (it opens what test mode means), so it
@@ -149,17 +163,41 @@ struct CardPaymentDetails: View {
     }
 }
 
+/// A payment row's button style: `.plain`, except that a disabled row keeps
+/// its text in full ink. The web subdues a disabled row's name; native keeps
+/// it in primary ink so the row stays legible, and dims its radio and tile.
+private struct PaymentRowButtonStyle: ViewModifier {
+    let disabled: Bool
+
+    func body(content: Content) -> some View {
+        if disabled {
+            content.buttonStyle(UndimmedButtonStyle())
+        } else {
+            content.buttonStyle(.plain)
+        }
+    }
+}
+
+/// Draws the label as it is, with no dimming when disabled.
+private struct UndimmedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
 /// The radio: a ring that takes the accent, with the accent's dot once chosen.
 struct PaymentRadio: View {
     let selected: Bool
     let accent: Color
+    /// A row that can't be chosen: a faint ring on a faint fill, as the web's.
+    var disabled = false
 
     var body: some View {
         ZStack {
             Circle()
-                .fill(selected ? accent.opacity(0.12) : .clear)
+                .fill(selected ? accent.opacity(0.12) : disabled ? Color.primary.opacity(0.05) : .clear)
             Circle()
-                .strokeBorder(selected ? accent : Color.primary.opacity(0.3), lineWidth: 2)
+                .strokeBorder(selected ? accent : Color.primary.opacity(disabled ? 0.1 : 0.3), lineWidth: 2)
             Circle()
                 .fill(accent)
                 .frame(width: 11, height: 11)
