@@ -136,7 +136,10 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
           }
           # What paid for the place, for the money row in place of the list
           # price: the pass or membership a line was settled with, and every
-          # order's money, what it still owes and what came back.
+          # order's money, what it still owes and what came back — this
+          # booking's own share of it on a basket of classes.
+          paidAmount
+          refundedAmount
           items { id fundedBy { id kind product { id name featuredImage { id url } } } }
           # The receipt the booked page opens beside what was paid.
           purchase {
@@ -170,6 +173,8 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
           confirmationCode
           participant { id name avatar { url thumbhash } }
           spot { id label }
+          paidAmount
+          refundedAmount
           items { id fundedBy { id kind product { id name featuredImage { id url } } } }
           purchase {
             id
@@ -390,6 +395,11 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 let createdAt: DateTime?
                 let url: URLResource?
                 let cancellationPreview: CancellationPreviewData?
+                /// This booking's own money paid and refunded: on a basket
+                /// of classes, its lines' share, not the whole order's.
+                /// Optional: the waitlist booking doesn't ask.
+                var paidAmount: Int? = nil
+                var refundedAmount: Int? = nil
                 let items: [BookingItem]
                 let purchase: Purchase?
                 /// Places a party added and paid for later; absent on the waitlist booking.
@@ -460,6 +470,9 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 var confirmationCode: String? = nil
                 let participant: Participant?
                 let spot: Spot?
+                /// The place's own money, not the whole order's.
+                var paidAmount: Int? = nil
+                var refundedAmount: Int? = nil
                 let items: [MyBooking.BookingItem]
                 let purchase: MyBooking.Purchase?
             }

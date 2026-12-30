@@ -74,12 +74,16 @@ public struct BookingPayment: Sendable, Hashable {
         }
     }
 
-    /// Money paid, every order together. Only money: a write-off and the
-    /// release a cancellation records fund an order without anyone paying.
+    /// Money paid for the booking, every order together. Only money: a
+    /// write-off and the release a cancellation records fund an order without
+    /// anyone paying. The booking's own (`Booking.paidAmount`) when the
+    /// server says it: on a basket of classes, its lines' share.
     public let paid: Int
     /// What every order still owes.
     public let balanceDue: Int
-    /// What has been refunded already (a party that gave up some places).
+    /// What has been refunded already (a party that gave up some places) —
+    /// the booking's own (`Booking.refundedAmount`) when the server says it,
+    /// so another class's refund on the same basket is not counted.
     public let refunded: Int
     public let credit: Credit?
     /// The cards that paid, the same card on several orders as one.
@@ -92,12 +96,16 @@ public struct BookingPayment: Sendable, Hashable {
     /// without it.
     public let receiptLink: String?
 
-    public init(orders: [Order], credit: Credit?, hasItems: Bool, receiptLink: String? = nil) {
+    /// `paid` and `refunded`, when given, are the booking's own
+    /// (`Booking.paidAmount`, `refundedAmount`) and win over the orders'
+    /// totals: on a basket of three $35 classes with one refunded, the
+    /// orders' read "$70.00" with another class's "$35.00 refunded".
+    public init(orders: [Order], credit: Credit?, hasItems: Bool, receiptLink: String? = nil, paid ownPaid: Int? = nil, refunded ownRefunded: Int? = nil) {
         self.receiptLink = receiptLink
         let money = orders.flatMap(\.fundings).filter { $0.source != "waived" && $0.source != "released" }
-        self.paid = money.reduce(0) { $0 + $1.amount }
+        self.paid = ownPaid ?? money.reduce(0) { $0 + $1.amount }
         self.balanceDue = orders.reduce(0) { $0 + max($1.balanceDue, 0) }
-        self.refunded = orders.reduce(0) { $0 + $1.refunded }
+        self.refunded = ownRefunded ?? orders.reduce(0) { $0 + $1.refunded }
         self.credit = credit
         var cards: [Order.Card] = []
         for card in orders.flatMap(\.cards) {

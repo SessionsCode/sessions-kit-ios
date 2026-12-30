@@ -432,7 +432,10 @@ final class SessionDetailModel {
                 avatarThumbHash: guest.participant?.avatar?.thumbhash,
                 spotId: guest.spot?.id.rawValue,
                 spotLabel: guest.spot?.label,
-                payment: Self.payment(purchase: guest.purchase, laterPurchases: [], items: guest.items),
+                payment: Self.payment(
+                    purchase: guest.purchase, laterPurchases: [], items: guest.items,
+                    paidAmount: guest.paidAmount, refundedAmount: guest.refundedAmount
+                ),
                 confirmationCode: guest.confirmationCode?.nilIfBlank
             )
         }
@@ -456,7 +459,10 @@ final class SessionDetailModel {
     /// What paid for the booking: every order's money, and the pass or
     /// membership a line was settled with.
     nonisolated static func payment(of booking: PublicSessionDetailsQuery.Data.Session.MyBooking) -> BookingPayment {
-        payment(purchase: booking.purchase, laterPurchases: booking.laterPurchases ?? [], items: booking.items)
+        payment(
+            purchase: booking.purchase, laterPurchases: booking.laterPurchases ?? [], items: booking.items,
+            paidAmount: booking.paidAmount, refundedAmount: booking.refundedAmount
+        )
     }
 
     /// What paid for a booking's orders and lines — the viewer's own or a
@@ -464,7 +470,9 @@ final class SessionDetailModel {
     nonisolated static func payment(
         purchase: PublicSessionDetailsQuery.Data.Session.MyBooking.Purchase?,
         laterPurchases: [PublicSessionDetailsQuery.Data.Session.MyBooking.Purchase],
-        items: [PublicSessionDetailsQuery.Data.Session.MyBooking.BookingItem]
+        items: [PublicSessionDetailsQuery.Data.Session.MyBooking.BookingItem],
+        paidAmount: Int? = nil,
+        refundedAmount: Int? = nil
     ) -> BookingPayment {
         let all = [purchase].compactMap { $0 } + laterPurchases
         let orders = all.map { order in
@@ -487,7 +495,10 @@ final class SessionDetailModel {
         // The receipt to open beside "Paid $X": the booking's own order's, else
         // the first later one's. A pending checkout has nothing to receipt.
         let receiptLink = all.first { $0.status != "pending" && $0.receipt != nil }?.receipt?.url
-        return BookingPayment(orders: orders, credit: credit, hasItems: !items.isEmpty, receiptLink: receiptLink)
+        return BookingPayment(
+            orders: orders, credit: credit, hasItems: !items.isEmpty, receiptLink: receiptLink,
+            paid: paidAmount, refunded: refundedAmount
+        )
     }
 
     /// Resolves the tap action for the primary CTA given the current auth
