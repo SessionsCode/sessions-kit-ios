@@ -762,6 +762,12 @@
             "state" : "translated",
             "value" : "Anonyme"
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anónimo"
+          }
         }
       }
     },
@@ -771,13 +777,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Done"
+            "value" : "Completed"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Réussi"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completado"
           }
         }
       }
@@ -796,6 +808,12 @@
             "state" : "translated",
             "value" : "Soyez le premier au classement !"
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Sé el primero en la tabla!"
+          }
         }
       }
     },
@@ -812,6 +830,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucune participation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin participaciones"
           }
         }
       }
@@ -830,6 +854,12 @@
             "state" : "translated",
             "value" : "Participer au défi"
           }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Únete al reto"
+          }
         }
       }
     },
@@ -846,6 +876,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Classement du défi"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clasificación del reto"
           }
         }
       }

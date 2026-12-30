@@ -58,13 +58,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Complete"
+            "value": "Completed"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminé"
+            "value": "Réussi"
           }
         }
       }
@@ -149,7 +149,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Défi terminé"
+            "value": "Défi réussi"
           }
         }
       }
@@ -268,7 +268,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminé #%1$lld · %2$@"
+            "value": "Réussi au rang %1$lld · %2$@"
           }
         }
       }
@@ -279,13 +279,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finished %@"
+            "value": "Completed %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminé le %@"
+            "value": "Réussi le %@"
           }
         }
       }
@@ -319,7 +319,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Défi terminé"
+            "value": "Défi réussi"
           }
         }
       }
@@ -336,7 +336,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous avez terminé en premier"
+            "value": "Vous avez réussi en premier"
           }
         }
       }

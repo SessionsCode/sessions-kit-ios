@@ -398,7 +398,7 @@ public struct SessionBookingView: View {
                         // it. Nothing picked yet isn't "Free".
                         // Places a pass pays for are credits, never a dollar figure.
                         value: detail.ticketTypes.isEmpty
-                            ? model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)
+                            ? model.creditTotal(money: host.money) ?? (model.giftCardPaysInFull ? host.money(0) : host.moneyOrFree(model.amountDue))
                             : host.money(model.tickets.partySize == 0 ? 0 : model.pickerTotal),
                         isPresented: Binding(get: { model.showsOrderSummary }, set: { model.showsOrderSummary = $0 }),
                         isEnabled: opensSummary,
@@ -2195,7 +2195,12 @@ struct CheckoutPaymentFields: View {
                             // what the card pays, so they leave with it when
                             // a pass or credit is chosen.
                             VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                                CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                                // A gift card code paying it all leaves the
+                                // card nothing to charge: no card form, as a
+                                // free order has none, only the codes.
+                                if !model.giftCardPaysInFull {
+                                    CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                                }
                                 if showsCodes { codes }
                             }
                             .id(Self.openedChoice)
@@ -2226,6 +2231,9 @@ struct CheckoutPaymentFields: View {
                 CheckoutPaymentSection(
                     testMode: model.isTestMode,
                     testCard: $model.testCard,
+                    // A gift card code paying it all leaves the card nothing
+                    // to charge: only the codes stay in its row.
+                    showsCardForm: !model.giftCardPaysInFull,
                     cardExtra: showsCodes ? AnyView(codes) : nil,
                     showsTestTag: !testTagOnHeading
                 )
@@ -2730,7 +2738,7 @@ struct CheckoutPayBar: View {
                     // How many places, and what they come to: never the
                     // class, which the card above names.
                     model.barCount ?? L10n.string("booking.total"),
-                    value: model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue),
+                    value: model.creditTotal(money: host.money) ?? (model.giftCardPaysInFull ? host.money(0) : host.moneyOrFree(model.amountDue)),
                     isPresented: $model.showsOrderSummary,
                     accessibilityHint: L10n.string("booking.orderSummary.hint"),
                     // The hold leads that quiet line, "◔ 6 min · 3 spots",
@@ -3929,7 +3937,11 @@ struct BookingPaymentSummary: View {
                 section {
                     SessionsSummaryRow(
                         L10n.string("checkout.amountDue"),
-                        value: model.buyingPass == nil ? (model.creditTotal(money: host.money) ?? host.moneyOrFree(model.amountDue)) : host.moneyOrFree(model.amountDue),
+                        // A gift card paying it all leaves $0.00 due,
+                        // under its own line, never "Free".
+                        value: model.buyingPass == nil
+                            ? (model.creditTotal(money: host.money) ?? (model.giftCardPaysInFull ? host.money(0) : host.moneyOrFree(model.amountDue)))
+                            : host.moneyOrFree(model.amountDue),
                         emphasis: .total
                     )
                 }
@@ -3965,6 +3977,9 @@ struct BookingPaymentSummary: View {
         if model.buyingPass == nil {
             if totals.tip > 0 { rows.append((L10n.string("booking.tip"), host.money(totals.tip))) }
             if totals.donation > 0 { rows.append((L10n.string("booking.donationLine"), host.money(totals.donation))) }
+            // What the gift card pays, last: the amount due under it is
+            // what the card is charged.
+            if model.giftCardCredit > 0 { rows.append((L10n.string("checkout.giftCard"), "−\(host.money(model.giftCardCredit))")) }
         }
         guard !rows.isEmpty else { return [] }
         return [(L10n.string("checkout.subtotal"), host.money(totals.subtotal))] + rows

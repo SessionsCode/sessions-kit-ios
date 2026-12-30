@@ -2612,7 +2612,17 @@ public final class SessionBookingModel {
 
     /// What the order comes to in money, whichever way is picked: what Pay
     /// charges while money pays, else the party at the class's price.
-    private var totalBeforeGiftCard: Int { paysByCard ? amountDue : subtotal }
+    private var totalBeforeGiftCard: Int { paysByCard ? orderTotal : subtotal }
+
+    /// What the gift card the order spends takes off it: the code applied
+    /// from its sheet, as the quote credits it, else the held card while it
+    /// pays. 0 without one, or while a pass or credit pays.
+    public var giftCardCredit: Int {
+        guard buyingPass == nil, spendingCreditId == nil else { return 0 }
+        if appliedGiftCardCode != nil { return appliedGiftCardAmount ?? 0 }
+        guard let card = spendingGiftCard else { return 0 }
+        return card.split(total: totalBeforeGiftCard).covered
+    }
 
     /// The gift card row's line: its last four and balance, or — short of
     /// the order — what it pays and what the card takes.
@@ -2728,14 +2738,25 @@ public final class SessionBookingModel {
         return (preview.subtotal, preview.taxTotal, preview.taxBreakdown ?? [], preview.tipTotal, preview.donationTotal ?? 0, preview.discountTotal, preview.total)
     }
 
-    /// What Pay will charge, as the checkout's summary totals it: the
+    /// What the order comes to before a gift card pays any of it: the
     /// server's quote once it lands (tax, discount and tip in), else the
     /// list price — or, on a pass or membership, what it leaves to the card.
-    public var amountDue: Int {
+    /// The quote's `total` never takes a gift card off: its `applied` says
+    /// what the card covers.
+    public var orderTotal: Int {
         if let pass = buyingPass { return previewTotals?.total ?? pass.effectivePrice }
         if spendingCreditId != nil { return creditAmountDue }
         return previewTotals?.total ?? subtotal + (tipAmount ?? 0) + (donationAmount ?? 0)
     }
+
+    /// What the card is charged, as the checkout's summary totals it: the
+    /// order past what a gift card pays (the web's amount due).
+    public var amountDue: Int { max(0, orderTotal - giftCardCredit) }
+
+    /// A gift card pays the whole order: the checkout reads as a free one
+    /// does (nothing due, no card form, Book), except that what is due says
+    /// $0.00 under the gift card line rather than "Free".
+    public var giftCardPaysInFull: Bool { giftCardCredit > 0 && amountDue == 0 }
 
     /// The picker's own total under its Continue: the order at list price
     /// ("1 ticket · $47.50"), as the web's picker footer reads it. Never the

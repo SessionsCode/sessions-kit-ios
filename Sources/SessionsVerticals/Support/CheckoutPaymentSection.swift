@@ -30,6 +30,9 @@ struct CheckoutPaymentSection<Options: View>: View {
     /// The `options` list holds the card's form inside the card's row, so
     /// the section doesn't draw it under the list.
     var cardFormInOptions = false
+    /// The card's form in its row: false while nothing is left for the card
+    /// to charge (a gift card paying the whole order), leaving `cardExtra`.
+    var showsCardForm = true
     /// Last in the card's row, under its form (the codes).
     var cardExtra: AnyView? = nil
     /// The section's own "Payment" heading and its Test mode tag. Off where
@@ -61,7 +64,9 @@ struct CheckoutPaymentSection<Options: View>: View {
             selection: .constant(0)
         ) { _ in
             VStack(alignment: .leading, spacing: SessionsSpacing.md) {
-                CardPaymentDetails(testMode: testMode, testCard: $testCard)
+                if showsCardForm {
+                    CardPaymentDetails(testMode: testMode, testCard: $testCard)
+                }
                 if let cardExtra { cardExtra }
             }
         }
@@ -124,12 +129,14 @@ struct CheckoutPaymentSection<Options: View>: View {
 }
 
 extension CheckoutPaymentSection where Options == EmptyView {
-    init(testMode: Bool, testCard: Binding<TestCard>, tagsCardRow: Bool = false, cardExtra: AnyView? = nil, showsTestTag: Bool = true) {
+    init(testMode: Bool, testCard: Binding<TestCard>, tagsCardRow: Bool = false, showsCardForm: Bool = true, cardExtra: AnyView? = nil, showsTestTag: Bool = true) {
         self.showsTestTag = showsTestTag
+        self.showsCardForm = showsCardForm
         self.testMode = testMode
         self._testCard = testCard
         self.cardSelected = true
         self.tagsCardRow = tagsCardRow
+        self.showsCardForm = showsCardForm
         self.cardExtra = cardExtra
         self.options = { EmptyView() }
     }
