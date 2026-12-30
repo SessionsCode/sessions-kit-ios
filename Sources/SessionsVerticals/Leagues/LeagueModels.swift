@@ -1150,6 +1150,18 @@ public final class LeagueSignUpModel {
     /// Paid for but not yet fulfilled; the next submit only completes it.
     @ObservationIgnored private var paidPurchase: ID?
     public var error: String?
+    /// The last refusal was a division's, and the server found another of the
+    /// league's divisions that could still take the entry. The sheet offers
+    /// "Pick a different one" under it while this sheet has one to offer.
+    private var refusalOffersOtherDivision = false
+    /// The entry modes checkout turned away from each division while the
+    /// sheet was up. The division stays in the picker, unavailable for those
+    /// modes only: a division out of team places can still take a free agent.
+    public private(set) var refusedModes: [ID: Set<Mode>] = [:]
+    /// The divisions as the league read after a refusal, on fresh capacity and
+    /// team counts — as the web sheet re-reads the league when it goes back to
+    /// its divisions. Empty until that read lands (or when it fails).
+    private var freshDivisions: [ID: LeagueDivision] = [:]
 
     private let host: VerticalsHost
 
@@ -1164,8 +1176,78 @@ public final class LeagueSignUpModel {
         if let team = eligibleTeams.first { teamChoice = .existing(team.id) }
     }
 
-    public var openDivisions: [LeagueDivision] {
-        detail.divisions.filter { $0.acceptsTeams || $0.acceptsIndividuals }
+    /// Every division, as the web sheet's picker lists them: one that can't
+    /// take the entry stays in place, disabled and tagged with why. After a
+    /// refusal, as the league read again — so the division that just filled
+    /// doesn't read "Full" beside the team count the sheet opened on.
+    public var pickerDivisions: [LeagueDivision] { detail.divisions.map { freshDivisions[$0.id] ?? $0 } }
+
+    /// Why a division can't be picked for the entry being made — `.full` or
+    /// `.closed`, the web sheet's tags — or nil while it can be. A division
+    /// stays pickable while it takes the other kind of entry (choosing it
+    /// switches the mode, as before), unless checkout turned this kind of
+    /// entry away from it.
+    public func unavailability(_ division: LeagueDivision) -> LeagueRegistrationState? {
+        let availability = availability(of: division)
+        let refused = refusedModes[division.id]?.contains(mode) == true
+        guard refused || !availability.acceptsEntries else { return nil }
+        // Turned away while, as last read, it still takes entries — the other
+        // kind, or the league couldn't be read again: out of places, the
+        // refusal a sheet left open meets most.
+        if availability.acceptsEntries || availability.isFull { return .full }
+        return .closed
+    }
+
+    /// Whether the division takes this kind of entry now: as last read, less
+    /// what checkout turned away while the sheet was up.
+    func accepts(_ division: LeagueDivision, _ mode: Mode) -> Bool {
+        if refusedModes[division.id]?.contains(mode) == true { return false }
+        let availability = availability(of: division)
+        return mode == .team ? availability.acceptsTeams : availability.acceptsIndividuals
+    }
+
+    private func availability(of division: LeagueDivision) -> DivisionAvailability {
+        freshDivisions[division.id]?.availability ?? division.availability
+    }
+
+    /// The divisions "Pick a different one" can hand the entry to.
+    private var otherDivisions: [LeagueDivision] {
+        detail.divisions.filter { unavailability($0) == nil && accepts($0, mode) }
+    }
+
+    /// "Pick a different one" shows under the refusal: the server found a
+    /// division that can take the entry, and this sheet has one to offer.
+    public var offersOtherDivision: Bool {
+        refusalOffersOtherDivision && !otherDivisions.isEmpty
+    }
+
+    /// "Pick a different one": puts the refusal away and hands the choice of
+    /// division back to the buyer — the one other division that can take the
+    /// entry is chosen for them, several are left for them to pick. The
+    /// refused division stays in the picker, tagged.
+    public func pickDifferentDivision() {
+        error = nil
+        refusalOffersOtherDivision = false
+        let remaining = otherDivisions
+        divisionId = remaining.count == 1 ? remaining.first?.id : nil
+    }
+
+    /// The division picker is drawn: more than one division, or none chosen.
+    public var showsDivisionPicker: Bool {
+        !detail.divisions.isEmpty && (detail.divisions.count > 1 || divisionId == nil)
+    }
+
+    /// Re-reads the league after a division turned the entry away, so the
+    /// picker tags it (and every other division) on fresh capacity. A failed
+    /// read leaves the picker as it was, the refused division still tagged.
+    private func refreshDivisionAvailability() async {
+        guard let data = try? await host.client.run(LeagueDetailsQuery(variables: .init(id: detail.id))),
+              let fresh = LeagueModel.detail(from: data)
+        else { return }
+        freshDivisions = Dictionary(fresh.divisions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // The chosen division may have closed meanwhile: settle the mode
+        // against what it takes now.
+        reconcileMode()
     }
 
     public var division: LeagueDivision? {
@@ -1246,13 +1328,19 @@ public final class LeagueSignUpModel {
     }
 
     private func reconcileMode() {
-        guard let division else { return }
-        if mode == .team, !division.acceptsTeams, division.acceptsIndividuals {
+        // A division turned this kind of entry away keeps the mode: the
+        // refusal stands, tagged in the picker, rather than switching a team
+        // captain to a free agent unasked.
+        guard let division, unavailability(division) == nil else { return }
+        if mode == .team, !accepts(division, .team), accepts(division, .individual) {
             mode = .individual
-        } else if mode == .individual, !division.acceptsIndividuals, division.acceptsTeams {
+        } else if mode == .individual, !accepts(division, .individual), accepts(division, .team) {
             mode = .team
         }
-        if case .existing(let id) = teamChoice, !eligibleTeams.contains(where: { $0.id == id }) {
+        // A team drafted on an attempt the division refused stays chosen: it's
+        // in no division yet, so "Pick a different one" doesn't drop it for a
+        // blank "Create team" (and a second team of the same name).
+        if case .existing(let id) = teamChoice, !teamOptions.contains(where: { $0.id == id }) {
             teamChoice = eligibleTeams.first.map { .existing($0.id) } ?? .new
         }
     }
@@ -1261,6 +1349,9 @@ public final class LeagueSignUpModel {
     /// attached until the team is created at submit. `nil` data is a picture
     /// that couldn't be read.
     public func uploadNewTeamIcon(_ data: Data?) async {
+        // The icon's own error (or none) replaces a division's refusal, so
+        // "Pick a different one" isn't left under a message about the icon.
+        refusalOffersOtherDivision = false
         guard let data else {
             error = L10n.string("leagues.branding.iconUploadFailed", table: .leagues)
             return
@@ -1279,13 +1370,9 @@ public final class LeagueSignUpModel {
 
     public var canSubmit: Bool {
         guard phase == .editing, !isUploadingIcon, let division else { return false }
-        switch mode {
-        case .team:
-            guard division.acceptsTeams else { return false }
-            if teamChoice == .new, newTeamName.nilIfBlank == nil { return false }
-        case .individual:
-            guard division.acceptsIndividuals else { return false }
-        }
+        // Turned away while the sheet was up: Pay waits for another pick.
+        guard accepts(division, mode) else { return false }
+        if mode == .team, teamChoice == .new, newTeamName.nilIfBlank == nil { return false }
         return form.isComplete
     }
 
@@ -1293,6 +1380,9 @@ public final class LeagueSignUpModel {
         guard canSubmit, let division else { return }
         phase = .submitting
         error = nil
+        refusalOffersOtherDivision = false
+        let entryMode = mode
+        var refusedDivision = false
 
         var teamId: ID?
         if mode == .team {
@@ -1345,7 +1435,18 @@ public final class LeagueSignUpModel {
             )),
             mintPayload: \.checkout,
             complete: { CompleteLeagueEntryPurchaseMutation(variables: .init(purchase: $0)) },
-            completePayload: \.completePurchase
+            completePayload: \.completePurchase,
+            onRefused: { errors in
+                // The division couldn't take this kind of entry but another
+                // can: the way out the web sheet links to, offered under the
+                // refusal. The division stays in the picker, unavailable for
+                // this kind of entry only.
+                if errors.contains(where: \.offersOtherDivisions) {
+                    refusedModes[division.id, default: []].insert(entryMode)
+                    refusalOffersOtherDivision = true
+                    refusedDivision = true
+                }
+            }
         )
         switch outcome {
         case .completed:
@@ -1365,6 +1466,7 @@ public final class LeagueSignUpModel {
             phase = .editing
         case .failed(let message):
             fail(message)
+            if refusedDivision { await refreshDivisionAvailability() }
         }
     }
 

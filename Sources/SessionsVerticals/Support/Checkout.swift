@@ -67,21 +67,35 @@ enum L10n {
     }
 }
 
-/// `OperationError { field message }` from a mutation payload.
+/// `OperationError { field message }` from a mutation payload, with
+/// `formattedMessage` where a document selects it.
 public struct OperationErrorData: Decodable, Sendable, Hashable {
     public let field: [String]?
     public let message: String
+    /// `message` with an inline Markdown link to the way out, when the server
+    /// has one to offer. Only documents that select it carry it.
+    public var formattedMessage: String? = nil
 }
 
 extension OperationErrorData {
-    private enum CodingKeys: String, CodingKey { case field, message }
+    private enum CodingKeys: String, CodingKey { case field, message, formattedMessage }
 
     /// `field` is the schema's `JSONPath` string, read as its segments.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             field: try container.decodeJSONPathIfPresent(forKey: .field),
-            message: try container.decode(String.self, forKey: .message))
+            message: try container.decode(String.self, forKey: .message),
+            formattedMessage: try container.decodeIfPresent(String.self, forKey: .formattedMessage))
+    }
+
+    /// A league division turned the entry away — full, closed, or not taking
+    /// this kind of entry — and the server found another of the league's
+    /// divisions that could still take it: its formatted message links to the
+    /// league's division list ("[Pick a different one](sessions://activity/…?view=divisions)").
+    public var offersOtherDivisions: Bool {
+        guard let formattedMessage else { return false }
+        return formattedMessage.contains("sessions://activity/") && formattedMessage.contains("view=divisions")
     }
 }
 

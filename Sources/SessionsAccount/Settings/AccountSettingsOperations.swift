@@ -141,4 +141,28 @@ struct DeleteAccountMutation: GraphQLOperation {
     }
     let variables = Variables()
 }
+/// Whether the signed-in person has any passkey: an account card offers one
+/// while they have none, as the web's `/account` does (Go's Account tab, the
+/// white label's Account).
+public struct AccountPasskeyStatusQuery: GraphQLOperation {
+    public static let operationName = "AccountPasskeyStatus"
+    public static let document = """
+    query AccountPasskeyStatus {
+      me { passkeys { id } }
+    }
+    """
+
+    public struct Data: Decodable, Sendable {
+        public struct Me: Decodable, Sendable {
+            public struct Passkey: Decodable, Sendable { public let id: ID }
+            public let passkeys: [Passkey]
+        }
+        public let me: Me?
+    }
+
+    public let variables = EmptyVariables()
+
+    public init() {}
+}
+
 #endif

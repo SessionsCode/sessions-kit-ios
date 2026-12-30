@@ -178,7 +178,7 @@ extension SessionFact {
     static func timeLine(start: Date?, end: Date?, timeZone: TimeZone? = nil) -> String? {
         guard let start else { return nil }
         if let end, end.timeIntervalSince(start) >= 24 * 60 * 60 { return nil }
-        let locale = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
+        let locale = SessionsDateFormat.locale
         let range = timeRange(start: start, end: end, timeZone: timeZone ?? .autoupdatingCurrent, locale: locale)
         return [range, durationText(start: start, end: end, locale: locale)].compactMap { $0 }.joined(separator: " · ")
     }
@@ -187,7 +187,7 @@ extension SessionFact {
     /// already says the day. A start with no end is the start alone.
     static func time(start: Date?, end: Date?, timeZone: TimeZone? = nil) -> SessionFact? {
         guard let start else { return nil }
-        let locale = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
+        let locale = SessionsDateFormat.locale
         let zone = timeZone ?? .autoupdatingCurrent
         let title = timeRange(start: start, end: end, timeZone: zone, locale: locale)
         return SessionFact(

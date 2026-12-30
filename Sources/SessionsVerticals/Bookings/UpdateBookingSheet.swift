@@ -1552,25 +1552,23 @@ struct UpdateBookingSheet: View {
 /// party paid for in two charges on the same card is refunded in two, but
 /// reads as one line, "Refund •••• 4242  $25.00".
 struct RefundDestination: Identifiable, Hashable {
+    let id: String
     let source: String
     let card: SeatReleasePreview.Refund.Card?
     let giftCardCode: String?
     var amount: Int
 
-    var id: String {
-        [source, card?.brand ?? "", card?.last4 ?? "", giftCardCode ?? ""].joined(separator: "|")
-    }
-
-    /// The shares with money in them, one per destination, in the order
-    /// each first appears.
+    /// The shares with money in them, one per destination
+    /// (`refundDestinationKey`), in the order each first appears. A share
+    /// that names no card or gift card keeps a line of its own.
     static func merging(_ shares: [SeatReleasePreview.Refund]) -> [RefundDestination] {
         var merged: [RefundDestination] = []
         for share in shares where share.amount > 0 {
-            let next = RefundDestination(source: share.source, card: share.card, giftCardCode: share.giftCardCode, amount: share.amount)
-            if let index = merged.firstIndex(where: { $0.id == next.id }) {
+            let key = refundDestinationKey(source: share.source, cardBrand: share.card?.brand, cardLast4: share.card?.last4, giftCardCode: share.giftCardCode)
+            if let key, let index = merged.firstIndex(where: { $0.id == key }) {
                 merged[index].amount += share.amount
             } else {
-                merged.append(next)
+                merged.append(RefundDestination(id: key ?? "unnamed:\(merged.count)", source: share.source, card: share.card, giftCardCode: share.giftCardCode, amount: share.amount))
             }
         }
         return merged

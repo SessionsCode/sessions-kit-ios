@@ -275,7 +275,7 @@ public struct FavoriteInstructorButton: View {
                     .foregroundStyle(brand.accentTextColor)
                     .symbolEffect(.bounce, value: reduceMotion ? false : on)
                     .frame(width: round, height: round)
-                    .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Circle())
+                    .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: brand.radii.roundShape)
                     // A 44 pt target around the 30 pt round.
                     .padding(7)
                     .contentShape(Rectangle())
@@ -364,7 +364,7 @@ public struct FavoriteBusinessButton: View {
                         // The size of the tag beside it, in its tint (a
                         // touch more on a near-black page, as the tag).
                         .frame(width: 30, height: 30)
-                        .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Circle())
+                        .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: brand.radii.roundShape)
                         // A 44 pt target around the 30 pt button, without
                         // moving it off the mark's foot.
                         .padding(7)

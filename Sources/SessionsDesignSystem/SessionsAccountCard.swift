@@ -130,12 +130,12 @@ public struct SessionsAccountCard<MenuItems: View>: View {
             // from the person's details. It arrives after the card (it waits
             // on their passkeys), so it pops in rather than appearing.
             if case .signedIn = state, let onAddPasskey {
-                passkeyStrip(onAddPasskey)
+                SessionsPasskeyOfferStrip(onAdd: onAddPasskey)
                     .sessionsPopIn()
                     .transition(.asymmetric(insertion: .opacity, removal: .opacity))
             }
         }
-        .animation(SessionsMotion.reveal, value: onAddPasskey == nil)
+        .sessionsAnimation(value: onAddPasskey == nil)
         .animation(.easeInOut(duration: 0.25), value: stateKind)
         // The cross-fade is silent to VoiceOver, so say what the card settled
         // on once it stops loading (TalkBack hears it through a live region).
@@ -319,42 +319,6 @@ public struct SessionsAccountCard<MenuItems: View>: View {
         }
     }
 
-    /// "Sign in faster with a passkey", and a short Add at its end.
-    private func passkeyStrip(_ add: @escaping () -> Void) -> some View {
-        HStack(spacing: SessionsSpacing.sm) {
-            Image(systemName: "person.badge.key")
-                .font(SessionsTypography.caption.weight(.semibold))
-                .foregroundStyle(brand.accentTextColor)
-                .accessibilityHidden(true)
-            Text(L10n.string("account.card.passkey.title", table: .signIn))
-                .font(SessionsTypography.caption.weight(.semibold))
-                .foregroundStyle(brand.surfacePrimaryText)
-                // Wraps rather than truncates: French and Spanish run past
-                // one line on a phone and would cut off before "passkey".
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button(action: add) {
-                Text(L10n.string("account.card.passkey.add", table: .signIn))
-                    .font(SessionsTypography.caption.weight(.bold))
-                    .foregroundStyle(brand.accentTextColor)
-                    .fixedSize()
-                    .contentShape(Rectangle().inset(by: -10))
-            }
-            .buttonStyle(.plain)
-            // "Add" alone says nothing out of context.
-            .accessibilityLabel(L10n.string("account.card.passkey.menu", table: .signIn))
-        }
-        .padding(.horizontal, SessionsSpacing.md)
-        .padding(.vertical, SessionsSpacing.sm)
-        // A neutral inset on the plain card: the icon and Add carry the
-        // accent, so the strip sits in the list instead of tinting it.
-        .background(
-            brand.surfacePrimaryText.opacity(0.05),
-            in: RoundedRectangle(cornerRadius: brand.radii.nested.sm, style: .continuous)
-        )
-        .padding(.top, SessionsSpacing.xs)
-    }
 
     /// The pill's fill in Sessions' own apps: the app's sign-in accent, else
     /// (Go) the violet of the Sessions mark.
@@ -532,4 +496,60 @@ extension Color {
 
 private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+/// "Sign in faster with a passkey", and a short Add at its end: the offer at
+/// the foot of an account identifier's card while the person has no passkey
+/// (`SessionsAccountCard`'s, and the white label's "You at <business>"
+/// card). A neutral inset meant for a card's plain surface. Android's
+/// `SessionsPasskeyOfferStrip`.
+public struct SessionsPasskeyOfferStrip: View {
+    @Environment(\.brandTheme) private var brand
+    private let onAdd: () -> Void
+
+    public init(onAdd: @escaping () -> Void) {
+        self.onAdd = onAdd
+    }
+
+    /// "Add a passkey": the same offer as a menu item, for a card's ⋯.
+    public static var menuTitle: String {
+        L10n.string("account.card.passkey.menu", table: .signIn)
+    }
+
+    public var body: some View {
+        HStack(spacing: SessionsSpacing.sm) {
+            Image(systemName: "person.badge.key")
+                .font(SessionsTypography.caption.weight(.semibold))
+                .foregroundStyle(brand.accentTextColor)
+                .accessibilityHidden(true)
+            Text(L10n.string("account.card.passkey.title", table: .signIn))
+                .font(SessionsTypography.caption.weight(.semibold))
+                .foregroundStyle(brand.surfacePrimaryText)
+                // Wraps rather than truncates: French and Spanish run past
+                // one line on a phone and would cut off before "passkey".
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: onAdd) {
+                Text(L10n.string("account.card.passkey.add", table: .signIn))
+                    .font(SessionsTypography.caption.weight(.bold))
+                    .foregroundStyle(brand.accentTextColor)
+                    .fixedSize()
+                    // A caption line plus 14pt each way: 44pt to tap.
+                    .contentShape(Rectangle().inset(by: -14))
+            }
+            .buttonStyle(.plain)
+            // "Add" alone says nothing out of context.
+            .accessibilityLabel(L10n.string("account.card.passkey.menu", table: .signIn))
+        }
+        .padding(.horizontal, SessionsSpacing.md)
+        .padding(.vertical, SessionsSpacing.sm)
+        // A neutral inset on the plain card: the icon and Add carry the
+        // accent, so the strip sits in the list instead of tinting it.
+        .background(
+            brand.surfacePrimaryText.opacity(0.05),
+            in: RoundedRectangle(cornerRadius: brand.radii.nested.sm, style: .continuous)
+        )
+        .padding(.top, SessionsSpacing.xs)
+    }
 }

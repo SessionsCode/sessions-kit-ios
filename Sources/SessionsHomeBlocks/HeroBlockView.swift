@@ -609,7 +609,7 @@ private struct HeroStatusTagButton: View {
             .frame(minHeight: 30)
             // A 12% tint all but vanishes on a near-black page; a touch more
             // keeps it reading as a pill.
-            .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
+            .background(brand.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: brand.radii.roundShape)
             // A 44 pt target around the 30 pt pill, without moving it off
             // the mark's foot.
             .padding(.vertical, 7)

@@ -66,13 +66,26 @@ public struct BuyerAccountView: View {
     /// link sheet passes it, as Go's business account does.
     private let redeemGiftCardCode: String?
     @State private var upcoming: AccountScheduleModel?
+    /// Lets the card offer a passkey while the person has none (a strip at
+    /// its foot and "Add a passkey" in its menu), as the web's account card
+    /// does. The white label sets it: it has no Sessions-wide account page
+    /// to carry the offer. Sessions Kit, inside a business's own app, can't
+    /// hold a passkey.
+    private let offersPasskey: Bool
+    /// Whether they have no passkey yet. False until their passkeys load, so
+    /// the offer never flashes for someone who has one.
+    @State private var needsPasskey = false
+    /// Account settings opened from that offer: it starts the passkey sheet.
+    @State private var startsPasskey = false
 
     public init(
         showsUpcoming: Bool = false,
+        offersPasskey: Bool = false,
         redeemGiftCardCode: String? = nil,
         developerSettings: (() -> AnyView)? = nil
     ) {
         self.showsUpcoming = showsUpcoming
+        self.offersPasskey = offersPasskey
         self.redeemGiftCardCode = redeemGiftCardCode
         self.developerSettings = developerSettings
     }
@@ -180,6 +193,11 @@ public struct BuyerAccountView: View {
                 }
             }
             .verticalsDestinations()
+            // Asked again on every return to the account, so adding one in
+            // Account settings puts the offer away.
+            .task(id: "\(phaseID)-\(path.isEmpty && presentedRoute == nil)") {
+                await loadPasskeyStatus()
+            }
             .task(id: "\(chrome.chrome?.id.rawValue ?? "")-\(phaseID)") {
                 guard case .signedIn = session.phase, let business = chrome.chrome else {
                     summary = nil
@@ -235,7 +253,21 @@ public struct BuyerAccountView: View {
 
     @ViewBuilder
     private func destination(_ route: AccountRoute) -> some View {
-        AccountRouteDestination(route: route, challenges: loadedChallenges) { await model?.load() }
+        AccountRouteDestination(route: route, challenges: loadedChallenges, startsPasskey: startsPasskey) { await model?.load() }
+    }
+
+    /// Whether the signed-in person has a passkey yet, where the card offers
+    /// one; quiet on failure (the offer stays hidden).
+    private func loadPasskeyStatus() async {
+        guard offersPasskey, case .signedIn = session.phase else {
+            needsPasskey = false
+            return
+        }
+        guard path.isEmpty, presentedRoute == nil else { return }
+        startsPasskey = false
+        guard let result = try? await session.client.run(AccountPasskeyStatusQuery()),
+              let passkeys = result.me?.passkeys else { return }
+        needsPasskey = passkeys.isEmpty
     }
 
     private var loadedChallenges: [ChallengesModel.ChallengeItem] {
@@ -364,7 +396,15 @@ public struct BuyerAccountView: View {
                     onOpenBookings: { open(.schedule) },
                     onOpenHolding: { id in openHolding(id) },
                     onOpenSettings: { open(.settings) },
-                    onSignOut: { Task { await session.signOut() } }
+                    onSignOut: { Task { await session.signOut() } },
+                    // No passkey yet: Add opens Account settings with the
+                    // passkey sheet started.
+                    onAddPasskey: needsPasskey
+                        ? {
+                            startsPasskey = true
+                            open(.settings)
+                        }
+                        : nil
                 )
             )
         }

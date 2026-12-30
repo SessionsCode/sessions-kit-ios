@@ -402,18 +402,7 @@ final class SessionDetailModel {
                 waitlistPosition: $0.waitlistPosition,
                 createdAt: $0.createdAt?.date,
                 detailURL: $0.url.flatMap { URL(string: $0.go) },
-                cancellationPreview: $0.cancellationPreview.map { preview in
-                    CancellationPreview(
-                        refundAmount: preview.refundAmount,
-                        penaltyAmount: preview.penaltyAmount,
-                        billedFeeAmount: preview.billedFeeAmount,
-                        forfeitedCredits: preview.forfeitedCredits,
-                        withinWindow: preview.withinWindow,
-                        restoredCredits: preview.restoredCredits,
-                        restoresGiftCard: preview.refundBreakdown.contains { $0.source == "giftCard" && $0.amount > 0 },
-                        refundSources: preview.refundBreakdown.filter { $0.amount > 0 }.map(\.source)
-                    )
-                },
+                cancellationPreview: $0.cancellationPreview?.model,
                 purchaseTotal: $0.purchase?.total,
                 fundedByMembership: $0.items.contains { $0.fundedBy?.kind == "membership" },
                 payment: Self.payment(of: $0),

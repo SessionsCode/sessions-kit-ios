@@ -37,6 +37,36 @@ public struct CancellationPreview: Sendable, Hashable {
 
     enum Decision { case fullRefund, partialRefund, noRefund }
 
+    /// One share of `refundBreakdown`: an amount and where it goes back to.
+    public struct RefundShare: Sendable, Hashable {
+        public let amount: Int
+        public let source: String
+        public let cardBrand: String?
+        public let cardLast4: String?
+        public let giftCardCode: String?
+
+        public init(amount: Int, source: String, cardBrand: String? = nil, cardLast4: String? = nil, giftCardCode: String? = nil) {
+            self.amount = amount
+            self.source = source
+            self.cardBrand = cardBrand
+            self.cardLast4 = cardLast4
+            self.giftCardCode = giftCardCode
+        }
+    }
+
+    /// `refundSources` for a breakdown: one source per place the money goes
+    /// back to, the web's `mergeRefundDestinations`. A party bought in two
+    /// charges to the same card comes back as one share per charge, which to
+    /// the buyer is one refund to that card, not a split.
+    public static func refundSources(of shares: [RefundShare]) -> [String] {
+        var seen = Set<String>()
+        return shares.filter { share in
+            guard share.amount > 0 else { return false }
+            guard let key = refundDestinationKey(source: share.source, cardBrand: share.cardBrand, cardLast4: share.cardLast4, giftCardCode: share.giftCardCode) else { return true }
+            return seen.insert(key).inserted
+        }.map(\.source)
+    }
+
     /// The web's `refundDecisionFor`.
     var decision: Decision {
         if refundAmount <= 0 { return restoredCredits > 0 ? .fullRefund : .noRefund }
@@ -162,4 +192,17 @@ public enum CancellationNotice {
     public static func action(onWaitlist: Bool) -> String {
         onWaitlist ? L10n.string("session.cancel.leaveWaitlist") : L10n.string("session.cancel.action")
     }
+}
+
+/// Which place a refund share goes back to, the web's
+/// `mergeRefundDestinations` key: shares with the same key are one refund.
+/// The same card (brand and last four), the same gift card, or money handed
+/// back outside Sessions; nil for a share that doesn't name its card or gift
+/// card, which stays on its own, because two unnamed cards are not one
+/// destination. Cancel's refund line and Update booking's both read it.
+func refundDestinationKey(source: String, cardBrand: String?, cardLast4: String?, giftCardCode: String?) -> String? {
+    if let cardLast4 { return "\(source):card:\(cardBrand ?? ""):\(cardLast4)" }
+    if source == "giftCard" { return giftCardCode.map { "giftCard:\($0)" } }
+    if cardBrand != nil || source == "stripe" { return nil }
+    return source
 }

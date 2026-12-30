@@ -193,12 +193,14 @@ func liveSurfacesTime(_ date: Date) -> String {
 /// design system, which is too heavy for the widget extension to link, so
 /// the rule is repeated here and a test holds the two to one output: French
 /// writes "16 h 30" with an unpadded hour ("6 h 30", "6 h 30 – 7 h 20"), any
-/// other language its own short time. Read in the strings' language alone,
-/// never the phone's region, so a French app on an English-region phone never
-/// says "4:30 PM" on the Lock Screen while the app says "16 h 30".
+/// other language its own short time. Read in the strings' language with the
+/// phone's region and clock, as `SessionsDateFormat.locale` is: a French app on
+/// an English-region phone never says "4:30 PM" on the Lock Screen while the
+/// app says "16 h 30", and an English app on a 24-hour phone says "16:30" in
+/// both.
 enum LiveSurfacesClock {
-    /// The strings' language, without the phone's region.
-    static var locale: Locale { Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en") }
+    /// The strings' language, with the phone's region and clock.
+    static var locale: Locale { LiveSurfacesL10n.locale }
 
     static func time(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent, locale: Locale = locale) -> String {
         if locale.language.languageCode == .french {

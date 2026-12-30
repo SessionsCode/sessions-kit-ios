@@ -640,6 +640,11 @@ public struct HomeAccountCardActions {
     /// Signs out: the menu's last item. Nil leaves the menu off the card
     /// (a screen's skeleton).
     public var onSignOut: (() -> Void)?
+    /// Set while the person has no passkey, where the host offers one (the
+    /// white label's Account): a strip at the card's foot ("Sign in
+    /// faster with a passkey", Add) and "Add a passkey" in the menu, as the
+    /// web's account card offers it.
+    public var onAddPasskey: (() -> Void)?
 
     public init(
         onOpenSession: @escaping (ID, String) -> Void,
@@ -652,8 +657,10 @@ public struct HomeAccountCardActions {
         onOpenHolding: ((ID) -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil,
         onSignOut: (() -> Void)? = nil,
+        onAddPasskey: (() -> Void)? = nil,
         onOpenSessionPreview: ((SessionDetailPreview) -> Void)? = nil
     ) {
+        self.onAddPasskey = onAddPasskey
         self.onOpenSessionPreview = onOpenSessionPreview
         self.onOpenBookings = onOpenBookings
         self.onOpenHolding = onOpenHolding
@@ -827,6 +834,44 @@ struct HomeAccountCardContent: View {
     private var chipRadius: CGFloat { brand.radii.nested.xs }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            bands
+            // No passkey yet: the offer at the foot, under the bands (wide
+            // too, as a row of its own). It waits on their passkeys, so it
+            // lands after the card and pops in.
+            if summary != nil, let add = actions.onAddPasskey {
+                SessionsPasskeyOfferStrip(onAdd: add)
+                    .padding(.top, SessionsSpacing.sm)
+                    .sessionsPopIn()
+                    .transition(.opacity)
+            }
+        }
+        // Through the shared motion, so Reduce Motion fades it instead.
+        .sessionsAnimation(value: actions.onAddPasskey == nil)
+        .padding(.horizontal, SessionsSpacing.md)
+        .padding(.top, SessionsSpacing.md)
+        .padding(.bottom, SessionsSpacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { surface }
+        .sessionsAnimation(value: summary)
+        .sheet(isPresented: $showsMilestone) {
+            if let summary, let milestone = summary.lifetime {
+                AttendanceMilestoneSheet(
+                    milestone: milestone,
+                    goal: goal,
+                    onSaveGoal: summary.userId.flatMap { userId in
+                        summary.businessId.map { businessId in
+                            { goal in goalStore.setGoal(goal, userId: userId, businessId: businessId) }
+                        }
+                    },
+                    onBookNext: actions.onOpenSchedule
+                )
+            }
+        }
+    }
+
+    /// Who | next | what they hold: side by side when wide, stacked on a phone.
+    private var bands: some View {
         Group {
             if sizeClass == .regular {
                 // Wide: one summary strip — who | next | what they hold.
@@ -856,26 +901,6 @@ struct HomeAccountCardContent: View {
                             .transition(rowReveal(min(summary?.upcoming.count ?? 0, maxNextRows)))
                     }
                 }
-            }
-        }
-        .padding(.horizontal, SessionsSpacing.md)
-        .padding(.top, SessionsSpacing.md)
-        .padding(.bottom, SessionsSpacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background { surface }
-        .sessionsAnimation(value: summary)
-        .sheet(isPresented: $showsMilestone) {
-            if let summary, let milestone = summary.lifetime {
-                AttendanceMilestoneSheet(
-                    milestone: milestone,
-                    goal: goal,
-                    onSaveGoal: summary.userId.flatMap { userId in
-                        summary.businessId.map { businessId in
-                            { goal in goalStore.setGoal(goal, userId: userId, businessId: businessId) }
-                        }
-                    },
-                    onBookNext: actions.onOpenSchedule
-                )
             }
         }
     }
@@ -994,11 +1019,17 @@ struct HomeAccountCardContent: View {
     /// is one tap further than their own name.
     private var menu: some View {
         Menu {
-            // The same on every identifier: Account settings, then Sign out.
+            // The same on every identifier: Account settings, Add a passkey
+            // while they have none, then Sign out.
             // Their account itself is the name the menu sits beside.
             if let settings = actions.onOpenSettings {
                 Button(action: settings) {
                     Label(L10n.string("homeAccount.menu.settings"), systemImage: "gearshape")
+                }
+            }
+            if let addPasskey = actions.onAddPasskey {
+                Button(action: addPasskey) {
+                    Label(SessionsPasskeyOfferStrip.menuTitle, systemImage: "person.badge.key")
                 }
             }
             Divider()

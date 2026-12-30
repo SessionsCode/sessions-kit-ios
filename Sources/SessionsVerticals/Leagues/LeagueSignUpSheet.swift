@@ -14,6 +14,11 @@ struct LeagueSignUpSheet: View {
     @Environment(\.brandTheme) private var brand
     /// The itemized entry, risen from the bar's total.
     @State private var showsSummary = false
+    /// The top of the form, where the division picker is.
+    private static let divisionPickerAnchor = "league.signUp.top"
+    /// VoiceOver lands on the division picker after "Pick a different one",
+    /// which takes itself (and the refusal) away as it hands the choice back.
+    @AccessibilityFocusState private var divisionPickerFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -52,124 +57,157 @@ struct LeagueSignUpSheet: View {
     }
 
     private var form: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
-                if model.openDivisions.count > 1 {
-                    section(L10n.string("league.signUp.division")) {
-                        ForEach(model.openDivisions) { division in
-                            choiceRow(
-                                title: division.name,
-                                detail: L10n.teams(division.teamIds.count),
-                                selected: model.divisionId == division.id
-                            ) {
-                                model.divisionId = division.id
+        ScrollViewReader { scroller in
+            ScrollView {
+                VStack(alignment: .leading, spacing: SessionsSpacing.xl) {
+                    // Up whenever the league has more than one division, so
+                    // "Pick a different one" lands on the choice it hands back.
+                    if model.showsDivisionPicker {
+                        section(L10n.string("league.signUp.division")) {
+                            // Every division, as on the web: one that can't take
+                            // this entry stays in place, disabled and tagged.
+                            ForEach(model.pickerDivisions) { division in
+                                let unavailability = model.unavailability(division)
+                                choiceRow(
+                                    title: division.name,
+                                    detail: L10n.teams(division.teamIds.count),
+                                    selected: unavailability == nil && model.divisionId == division.id,
+                                    unavailability: unavailability
+                                ) {
+                                    // A tagged row can't be chosen, from VoiceOver either.
+                                    if unavailability == nil { model.divisionId = division.id }
+                                }
+                            }
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityFocused($divisionPickerFocused)
+                    }
+
+                    if let division = model.division, division.acceptsTeams, division.acceptsIndividuals {
+                        section(L10n.string("league.signUp.joiningAs")) {
+                            Picker(L10n.string("league.signUp.joiningAs"), selection: $model.mode) {
+                                Text(L10n.string("league.signUp.mode.team")).tag(LeagueSignUpModel.Mode.team)
+                                Text(L10n.string("league.signUp.mode.individual")).tag(LeagueSignUpModel.Mode.individual)
+                            }
+                            .pickerStyle(.segmented)
+                            if model.mode == .individual {
+                                Text(L10n.string("league.signUp.individualHelp"))
+                                    .font(SessionsTypography.caption)
+                                    .foregroundStyle(Color.sessionsSubduedText)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
-                }
 
-                if let division = model.division, division.acceptsTeams, division.acceptsIndividuals {
-                    section(L10n.string("league.signUp.joiningAs")) {
-                        Picker(L10n.string("league.signUp.joiningAs"), selection: $model.mode) {
-                            Text(L10n.string("league.signUp.mode.team")).tag(LeagueSignUpModel.Mode.team)
-                            Text(L10n.string("league.signUp.mode.individual")).tag(LeagueSignUpModel.Mode.individual)
-                        }
-                        .pickerStyle(.segmented)
-                        if model.mode == .individual {
-                            Text(L10n.string("league.signUp.individualHelp"))
-                                .font(SessionsTypography.caption)
-                                .foregroundStyle(Color.sessionsSubduedText)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-
-                if model.mode == .team {
-                    section(L10n.string("league.signUp.team")) {
-                        ForEach(model.teamOptions) { team in
+                    if model.mode == .team {
+                        section(L10n.string("league.signUp.team")) {
+                            ForEach(model.teamOptions) { team in
+                                choiceRow(
+                                    title: team.name,
+                                    detail: L10n.players(team.playerCount),
+                                    selected: model.teamChoice == .existing(team.id)
+                                ) {
+                                    model.teamChoice = .existing(team.id)
+                                }
+                            }
                             choiceRow(
-                                title: team.name,
-                                detail: L10n.players(team.playerCount),
-                                selected: model.teamChoice == .existing(team.id)
+                                title: L10n.string("league.signUp.newTeam"),
+                                detail: nil,
+                                selected: model.teamChoice == .new
                             ) {
-                                model.teamChoice = .existing(team.id)
+                                model.teamChoice = .new
+                            }
+                            if model.teamChoice == .new {
+                                TextField(L10n.string("league.signUp.teamName"), text: $model.newTeamName)
+                                    .textFieldStyle(.roundedBorder)
+                                    .submitLabel(.done)
+                                TeamIconWell(
+                                    icon: model.newTeamIcon,
+                                    name: model.newTeamName.nilIfBlank ?? L10n.string("league.signUp.newTeam"),
+                                    isUploading: model.isUploadingIcon,
+                                    isDisabled: model.phase != .editing,
+                                    onPicked: { await model.uploadNewTeamIcon($0) },
+                                    onRemove: { model.newTeamIcon = nil }
+                                )
                             }
                         }
-                        choiceRow(
-                            title: L10n.string("league.signUp.newTeam"),
-                            detail: nil,
-                            selected: model.teamChoice == .new
+                    }
+
+                    if !model.form.visibleBlocks.isEmpty {
+                        section(L10n.string("league.signUp.details")) {
+                            RegistrationFormView(form: model.form, businessName: model.detail.businessName ?? "")
+                        }
+                    }
+
+                    if let held = model.heldGiftCard {
+                        // A gift card the buyer holds here leads the ways to pay,
+                        // as on a product's checkout. Short of the price, it pays
+                        // what it can and the card form for the rest sits under it.
+                        CheckoutPaymentSection(
+                            testMode: model.isTestMode,
+                            testCard: $model.testCard,
+                            cardSelected: model.funding == .card || model.giftCardRemainder > 0,
+                            cardFormInOptions: true
                         ) {
-                            model.teamChoice = .new
-                        }
-                        if model.teamChoice == .new {
-                            TextField(L10n.string("league.signUp.teamName"), text: $model.newTeamName)
-                                .textFieldStyle(.roundedBorder)
-                                .submitLabel(.done)
-                            TeamIconWell(
-                                icon: model.newTeamIcon,
-                                name: model.newTeamName.nilIfBlank ?? L10n.string("league.signUp.newTeam"),
-                                isUploading: model.isUploadingIcon,
-                                isDisabled: model.phase != .editing,
-                                onPicked: { await model.uploadNewTeamIcon($0) },
-                                onRemove: { model.newTeamIcon = nil }
-                            )
-                        }
-                    }
-                }
-
-                if !model.form.visibleBlocks.isEmpty {
-                    section(L10n.string("league.signUp.details")) {
-                        RegistrationFormView(form: model.form, businessName: model.detail.businessName ?? "")
-                    }
-                }
-
-                if let held = model.heldGiftCard {
-                    // A gift card the buyer holds here leads the ways to pay,
-                    // as on a product's checkout. Short of the price, it pays
-                    // what it can and the card form for the rest sits under it.
-                    CheckoutPaymentSection(
-                        testMode: model.isTestMode,
-                        testCard: $model.testCard,
-                        cardSelected: model.funding == .card || model.giftCardRemainder > 0,
-                        cardFormInOptions: true
-                    ) {
-                        PaymentOptionList(
-                            rows: [
-                                PaymentOptionRow(
-                                    value: LeagueSignUpModel.Funding.heldGiftCard,
-                                    method: .giftCard(businessName: model.detail.businessName ?? "", iconURL: nil),
-                                    primary: L10n.string("checkout.giftCard"),
-                                    secondary: model.heldGiftCardDetail(money: host.money)
-                                ),
-                                PaymentOptionRow(
-                                    value: LeagueSignUpModel.Funding.card,
-                                    method: .card(brand: model.isTestMode ? model.testCard.brand : nil),
-                                    primary: L10n.string("payment.card")
-                                ),
-                            ],
-                            selection: Binding(get: { model.funding }, set: { model.chooseFunding($0) })
-                        ) { funding in
-                            if funding == .card || model.giftCardRemainder > 0 {
-                                CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                            PaymentOptionList(
+                                rows: [
+                                    PaymentOptionRow(
+                                        value: LeagueSignUpModel.Funding.heldGiftCard,
+                                        method: .giftCard(businessName: model.detail.businessName ?? "", iconURL: nil),
+                                        primary: L10n.string("checkout.giftCard"),
+                                        secondary: model.heldGiftCardDetail(money: host.money)
+                                    ),
+                                    PaymentOptionRow(
+                                        value: LeagueSignUpModel.Funding.card,
+                                        method: .card(brand: model.isTestMode ? model.testCard.brand : nil),
+                                        primary: L10n.string("payment.card")
+                                    ),
+                                ],
+                                selection: Binding(get: { model.funding }, set: { model.chooseFunding($0) })
+                            ) { funding in
+                                if funding == .card || model.giftCardRemainder > 0 {
+                                    CardPaymentDetails(testMode: model.isTestMode, testCard: $model.testCard)
+                                }
                             }
+                            .id(held.id)
                         }
-                        .id(held.id)
-                    }
-                    .disabled(model.phase != .editing)
-                    .transition(.sessionsCollapse)
-                } else if let price = model.price, price > 0 {
-                    CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard)
                         .disabled(model.phase != .editing)
                         .transition(.sessionsCollapse)
-                }
+                    } else if let price = model.price, price > 0 {
+                        CheckoutPaymentSection(testMode: model.isTestMode, testCard: $model.testCard)
+                            .disabled(model.phase != .editing)
+                            .transition(.sessionsCollapse)
+                    }
 
-                if let error = model.error {
-                    SessionsInlineError(error)
+                    if let error = model.error {
+                        VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                            SessionsInlineError(error)
+                            // The division was full or closed and another can
+                            // take the entry: the web sheet's inline link.
+                            if model.offersOtherDivision {
+                                Button(L10n.string("league.signUp.pickDifferentDivision")) {
+                                    model.pickDifferentDivision()
+                                    withAnimation { scroller.scrollTo(Self.divisionPickerAnchor, anchor: .top) }
+                                    divisionPickerFocused = true
+                                }
+                                // Read as the inline link the web sheet sets in
+                                // the refusal: the brand's accent as ink, the
+                                // error's size.
+                                .buttonStyle(.plain)
+                                .font(SessionsTypography.rowSubtitle.weight(.semibold))
+                                .foregroundStyle(brand.accentTextColor)
+                                // A thumb-sized target, as Android's
+                                // `minimumInteractiveComponentSize`.
+                                .frame(minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                        }
+                    }
                 }
+                .sessionsAnimation(value: model.error)
+                .padding()
+                .id(Self.divisionPickerAnchor)
             }
-            .sessionsAnimation(value: model.error)
-            .padding()
         }
         // Every checkout's bar: the total on one line over a full-width
         // Pay, the total raising what is being bought as a tray out of it.
@@ -261,7 +299,13 @@ struct LeagueSignUpSheet: View {
         }
     }
 
-    private func choiceRow(title: String, detail: String?, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func choiceRow(
+        title: String,
+        detail: String?,
+        selected: Bool,
+        unavailability: LeagueRegistrationState? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             HStack {
                 // A button centres wrapped lines; a long division or team
@@ -276,10 +320,19 @@ struct LeagueSignUpSheet: View {
                 }
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+                // Dimmed when it can't be picked; the badge beside it stays
+                // at full strength so "Full" / "Closed" reads, as on Android.
+                .opacity(unavailability == nil ? 1 : 0.6)
                 Spacer(minLength: SessionsSpacing.sm)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(selected ? brand.accentTextColor : Color.sessionsSubduedText)
+                if let unavailability {
+                    // "Full" / "Closed" in place of the radio: the web sheet's
+                    // disabled, tagged row.
+                    LeagueStateBadge(state: unavailability)
+                } else {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selected ? brand.accentTextColor : Color.sessionsSubduedText)
+                }
             }
             .sessionsCardSurface(padding: SessionsSpacing.md, cornerRadius: \.md)
             .overlay {
@@ -290,6 +343,11 @@ struct LeagueSignUpSheet: View {
             }
         }
         .buttonStyle(.plain)
+        // Not `.disabled`: a disabled plain button fades its whole label, the
+        // badge too, and "Full" is the one word saying why. The row just takes
+        // no taps, and VoiceOver reads it as text: "Recreational, 1 team, Full".
+        .allowsHitTesting(unavailability == nil)
+        .accessibilityRemoveTraits(unavailability == nil ? [] : .isButton)
     }
 }
 

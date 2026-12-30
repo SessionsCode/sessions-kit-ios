@@ -132,7 +132,7 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             forfeitedCredits
             withinWindow
             restoredCredits
-            refundBreakdown { amount source }
+            refundBreakdown { amount source card { brand last4 } giftCardCode }
           }
           # What paid for the place, for the money row in place of the list
           # price: the pass or membership a line was settled with, and every
@@ -203,7 +203,7 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             forfeitedCredits
             withinWindow
             restoredCredits
-            refundBreakdown { amount source }
+            refundBreakdown { amount source card { brand last4 } giftCardCode }
           }
           items { id fundedBy { id kind } }
           purchase { id total }
@@ -406,7 +406,32 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                 var laterPurchases: [Purchase]? = nil
 
                 struct CancellationPreviewData: Decodable, Sendable {
-                    struct Refund: Decodable, Sendable { let amount: Int; let source: String }
+                    struct Refund: Decodable, Sendable {
+                        struct Card: Decodable, Sendable { let brand: String?; let last4: String? }
+                        let amount: Int
+                        let source: String
+                        /// Which card or gift card it goes back to, so two
+                        /// charges to one card read as one refund.
+                        var card: Card? = nil
+                        var giftCardCode: String? = nil
+                    }
+                    /// The preview Cancel's refund line reads: one source per
+                    /// place the money goes back to, so two charges to one
+                    /// card read as one refund, not a split.
+                    var model: CancellationPreview {
+                        CancellationPreview(
+                            refundAmount: refundAmount,
+                            penaltyAmount: penaltyAmount,
+                            billedFeeAmount: billedFeeAmount,
+                            forfeitedCredits: forfeitedCredits,
+                            withinWindow: withinWindow,
+                            restoredCredits: restoredCredits,
+                            restoresGiftCard: refundBreakdown.contains { $0.source == "giftCard" && $0.amount > 0 },
+                            refundSources: CancellationPreview.refundSources(of: refundBreakdown.map {
+                                .init(amount: $0.amount, source: $0.source, cardBrand: $0.card?.brand, cardLast4: $0.card?.last4, giftCardCode: $0.giftCardCode)
+                            })
+                        )
+                    }
                     let refundAmount: Int
                     let penaltyAmount: Int
                     let billedFeeAmount: Int

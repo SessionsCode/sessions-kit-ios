@@ -23801,6 +23801,29 @@
           }
         }
       }
+    },
+    "league.signUp.pickDifferentDivision": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a different one"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige otra división"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez une autre division"
+          }
+        }
+      }
     }
   }
 }

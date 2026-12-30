@@ -293,7 +293,7 @@ extension SessionFact {
         start: Date?,
         end: Date?,
         // In the language the page's strings resolved to, not the device's.
-        locale: Locale = Locale(identifier: Bundle.module.preferredLocalizations.first ?? "en")
+        locale: Locale = SessionsDateFormat.locale
     ) -> SessionFact? {
         durationText(start: start, end: end, locale: locale).map {
             SessionFact(id: "duration", systemImage: "clock", title: Text($0))

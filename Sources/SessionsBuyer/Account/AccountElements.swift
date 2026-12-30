@@ -20,14 +20,23 @@ public struct AccountRouteDestination: View {
     let route: AccountRoute
     var challenges: [ChallengesModel.ChallengeItem] = []
     var onChanged: @MainActor () async -> Void = {}
+    /// Account settings opened from the account card's passkey offer: it
+    /// starts adding one as it opens.
+    var startsPasskey = false
 
     public init(route: AccountRoute) {
         self.route = route
     }
 
-    init(route: AccountRoute, challenges: [ChallengesModel.ChallengeItem], onChanged: @escaping @MainActor () async -> Void) {
+    init(
+        route: AccountRoute,
+        challenges: [ChallengesModel.ChallengeItem],
+        startsPasskey: Bool = false,
+        onChanged: @escaping @MainActor () async -> Void
+    ) {
         self.route = route
         self.challenges = challenges
+        self.startsPasskey = startsPasskey
         self.onChanged = onChanged
     }
 
@@ -53,6 +62,7 @@ public struct AccountRouteDestination: View {
                 publishableKey: chrome.chrome?.platformStripePublishableKey,
                 merchantName: chrome.chrome?.name ?? "Sessions",
                 onSignOut: { await session.signOut() },
+                startsPasskey: startsPasskey,
                 onAccountDeleted: { await session.signOut() }
             )
         case .reviews:

@@ -328,10 +328,20 @@ enum LiveSurfacesL10n {
     /// clock: times and lists read in the same language as the words around
     /// them. The widget extension declares no languages of its own, so
     /// `Locale.current` there is English even on a French phone.
-    static var locale: Locale {
-        guard let language = Bundle.module.preferredLocalizations.first else { return .current }
-        var components = Locale.Components(locale: .current)
-        components.languageComponents = Locale.Language.Components(identifier: language)
+    /// The design system's `Locale.strings(of:)`, repeated because the
+    /// extension doesn't link it. The region rides along: "fr" alone writes
+    /// France's dates on a Canadian phone.
+    static var locale: Locale { locale(language: Bundle.module.preferredLocalizations.first, region: .current) }
+
+    /// `language` ("fr") with `region`'s other settings (its region, its
+    /// 12- or 24-hour clock); `region` itself when there is no language.
+    /// A test holds it to `Locale.strings(language:region:)`.
+    static func locale(language: String?, region: Locale) -> Locale {
+        guard let language else { return region }
+        var components = Locale.Components(locale: region)
+        var languageComponents = Locale.Language.Components(identifier: language)
+        languageComponents.region = region.region
+        components.languageComponents = languageComponents
         return Locale(components: components)
     }
 

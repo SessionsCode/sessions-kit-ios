@@ -759,7 +759,7 @@ struct LeagueEntryCheckoutMutation: GraphQLOperation {
       ) {
         purchase { id status bookings { id status division { id name } } }
         checkoutSession { clientSecret paymentId stripeAccountId }
-        errors { field message }
+        errors { field message formattedMessage }
       }
     }
     """
