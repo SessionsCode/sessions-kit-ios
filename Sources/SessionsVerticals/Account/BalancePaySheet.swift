@@ -44,7 +44,7 @@ struct BalancePaySheet: View {
     @State private var heldCode: String?
     /// The buyer removed the held card: it isn't applied again.
     @State private var heldDeclined = false
-    /// The balance's lines, risen from the bar's total.
+    /// The balance's lines, which the bar grows into.
     @State private var showsSummary = false
     private let purchaseId: ID
     private let publishableKey: String?
@@ -114,21 +114,28 @@ struct BalancePaySheet: View {
             } bar: {
                 SessionsActionBar(showsHairline: !showsSummary && !payment.isPaying) {
                     SessionsSummaryToggle(
-                        L10n.string("balance.total", table: .commerce),
-                        // A gift card's share, said where the amount is, so
-                        // the figure explains itself.
+                        // What is owed for, as the web's bar names it; Pay
+                        // says the amount.
+                        collection.activityName.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+                            ?? L10n.string("balance.total", table: .commerce),
+                        // A gift card's share, under it, so Pay's figure
+                        // explains itself.
                         detail: credit > 0 ? "\(L10n.string("balance.giftCard", table: .commerce)) −\(money(credit))" : nil,
-                        value: money(amountDue),
                         isPresented: $showsSummary,
                         accessibilityHint: L10n.string("booking.orderSummary.hint")
                     )
                 } action: {
-                    Button(coversAll
-                        ? L10n.string("balance.settleWithGiftCard", table: .commerce)
-                        : L10n.string("checkout.pay", table: .products)) {
+                    Button {
                         // The lines stay up while it is paid, the progress
-                        // line running along their top.
+                        // line running along the bar.
                         Task { await pay() }
+                    } label: {
+                        if coversAll {
+                            Text(L10n.string("balance.settleWithGiftCard", table: .commerce))
+                        } else {
+                            let verb = L10n.string("checkout.pay", table: .products)
+                            SessionsAmountButtonLabel(verb: verb, amount: money(amountDue), spokenLabel: "\(verb), \(money(amountDue))")
+                        }
                     }
                     .buttonStyle(.sessions(.primary, isLoading: payment.isPaying))
                     .disabled(payment.isPaying || applying)

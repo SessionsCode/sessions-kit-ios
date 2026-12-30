@@ -552,7 +552,7 @@ struct UpdateBookingSheet: View {
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
     @State private var draft: UpdateBookingDraft?
-    /// The itemized charge or refund, risen from the bar.
+    /// The itemized charge or refund, which the bar grows into.
     @State private var showsSummary = false
     private static let ageRuleRow = "ageRuleRow"
 
@@ -638,8 +638,8 @@ struct UpdateBookingSheet: View {
             SessionsCloseToolbarItem()
         }
         // The booking step's bar: what the change is for and how many places
-        // it moves, beside the one action; a tap on the summary raises the
-        // itemized charge or refund from the bar.
+        // it moves, over the one action; a tap on the summary grows the bar
+        // into the itemized charge or refund.
         .sessionsSummaryTray(
             isPresented: $showsSummary,
             isEnabled: itemizes,
@@ -651,12 +651,15 @@ struct UpdateBookingSheet: View {
         } bar: {
             // The booking step's bar, one layout for both: what the change
             // comes to over the full-width action. A tap on the summary
-            // raises the itemized charge or refund from the bar.
+            // grows the bar into the itemized charge or refund.
             if let draft, let booking = model.booking {
                 SessionsActionBar(showsHairline: !showsSummary && !draft.submitting) {
                     SessionsSummaryToggle(
                         barLabel(draft, booking),
-                        value: barValue(draft, booking),
+                        // Beside Pay, which says the charge, no figure (what
+                        // comes back, if anything, is the line itself);
+                        // beside Add or Remove, what it comes to.
+                        value: draft.chargesCard ? nil : barValue(draft, booking).nilIfEmptyFigure,
                         isPresented: $showsSummary,
                         isEnabled: itemizes,
                         accessibilityHint: L10n.string("booking.orderSummary.hint")
@@ -803,9 +806,18 @@ struct UpdateBookingSheet: View {
                     }
                 }
             } label: {
-                Text(confirmLabel(draft))
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
+                // "Pay | $31.64" while it charges the card, as every
+                // checkout's Pay; else what saving does.
+                if draft.chargesCard, let addition = draft.addition {
+                    let verb = L10n.string("checkout.pay", table: .products)
+                    let amount = Money.format(addition.amount, currencyCode: addition.currency)
+                    SessionsAmountButtonLabel(verb: verb, amount: amount, spokenLabel: confirmLabel(draft))
+                        .contentTransition(.opacity)
+                } else {
+                    Text(confirmLabel(draft))
+                        .lineLimit(1)
+                        .contentTransition(.numericText())
+                }
             }
             // Red only when the change only takes places away.
             .buttonStyle(.sessions(!draft.removing.isEmpty && draft.addedCount == 0 ? .destructive : .primary, isLoading: draft.submitting))
@@ -1573,4 +1585,9 @@ struct RefundDestination: Identifiable, Hashable {
         }
         return merged
     }
+}
+
+private extension String {
+    /// Nil for an empty figure, so the bar keeps no blank amount.
+    var nilIfEmptyFigure: String? { isEmpty ? nil : self }
 }

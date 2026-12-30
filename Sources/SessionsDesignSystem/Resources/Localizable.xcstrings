@@ -1673,6 +1673,30 @@
           }
         }
       }
+    },
+    "summaryTray.summary": {
+      "comment": "The checkout bar's title once it has grown into the order summary: \"Summary ⌄ ◔ 10 min\".",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summary"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resumen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récapitulatif"
+          }
+        }
+      }
     }
   }
 }

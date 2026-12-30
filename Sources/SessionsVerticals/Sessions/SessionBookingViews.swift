@@ -299,7 +299,7 @@ public struct SessionBookingView: View {
                     }
 
                     // Nothing to choose: how to pay sits on this sheet too.
-                    // What it comes to rises from the bar's total as a tray,
+                    // What it comes to: the bar's total grows into it,
                     // as on the web: never a second summary in the body.
                     if paysInline(model, detail) {
                         CheckoutPaymentFields(model: model)
@@ -343,8 +343,8 @@ public struct SessionBookingView: View {
         .task(id: InlineHoldKey(paysInline: paysInline(model, detail), places: model.placesCount)) {
             if paysInline(model, detail) { await model.holdPlacesForInlinePay() }
         }
-        // Paying here: the pay bar, whose total raises the order summary
-        // out of it as a tray over the dimmed sheet.
+        // Paying here: the pay bar, which grows into the order summary when
+        // its header is tapped; Pay says the amount.
         .sessionsSummaryTray(
             isPresented: Binding(get: { model.showsOrderSummary }, set: { model.showsOrderSummary = $0 }),
             isBarShown: paysInline(model, detail),
@@ -362,8 +362,8 @@ public struct SessionBookingView: View {
         } bar: {
             CheckoutPayBar(model: model, close: { dismiss() }, changeOrder: { model.changeOrder() })
         }
-        // With choices: Continue's bar, whose total raises the order summary
-        // out of it the same way.
+        // With choices: Continue's bar, whose total grows into the order
+        // summary the same way, its count crossing over into "Summary".
         .sessionsSummaryTray(
             isPresented: Binding(get: { model.showsOrderSummary }, set: { model.showsOrderSummary = $0 }),
             isBarShown: !paysInline(model, detail) && showsCheckout(model, detail),
@@ -2054,9 +2054,10 @@ struct SessionCheckoutSheet: View {
         // Android size it, rather than a full-height sheet with an empty
         // middle; a card's fields or a long order grows it to the top.
         .sheetFitsContent()
-        // Pay alone in the bar: no summary row and no tray, the order
-        // summary stands above it. The tray's bar still runs the progress
-        // line along its top while the booking is made.
+        // Pay alone in the bar, saying the amount: no header and no
+        // summary to grow into, the order summary stands above it. The bar
+        // still runs the progress line along its top while the booking is
+        // made.
         .sessionsSummaryTray(
             isPresented: .constant(false),
             isEnabled: false,
@@ -2670,7 +2671,7 @@ struct CheckoutPayBar: View {
     let close: () -> Void
     /// A lost hold's "Change your order": back to the choices.
     let changeOrder: () -> Void
-    /// The summary line beside Pay that raises the order summary. Off on the
+    /// The header over Pay that grows the bar into the order summary. Off on the
     /// checkout sheet, whose order summary stands whole right above Pay and
     /// whose subheading carries the hold.
     var showsSummary = true
@@ -2735,23 +2736,38 @@ struct CheckoutPayBar: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                // How many places and what they come to — in credits when a
-                // pass covers them — opening the order summary line by line.
+                // What is being booked, over a quiet line; a tap grows the
+                // bar into the order summary, the name crossing over into
+                // "Summary". Pay says the amount, so the bar never does.
                 SessionsSummaryToggle(
-                    // How many places, and what they come to: never the
-                    // class, which the card above names.
-                    model.barCount ?? L10n.string("booking.total"),
-                    value: model.creditTotal(money: host.money) ?? (model.giftCardPaysInFull ? host.money(0) : host.moneyOrFree(model.amountDue)),
+                    barTitle,
+                    detail: barDetail,
                     isPresented: $model.showsOrderSummary,
                     accessibilityHint: L10n.string("booking.orderSummary.hint"),
                     // The hold leads that quiet line, "◔ 6 min · 3 spots",
-                    // never a row of its own.
+                    // and moves up after "Summary" as the bar grows.
                     detailAccessory: showsHold ? PlaceHoldBadge(placeHold: model.placeHold, lost: model.holdLost) : nil
                 )
             }
         } action: {
             actionContent
         }
+    }
+
+    /// What the bar names: the pass bought with the booking, which the
+    /// amount pays for, else the class — as every client's bar says it.
+    private var barTitle: String {
+        model.buyingPass?.name ?? model.detail?.title ?? L10n.string("booking.total")
+    }
+
+    /// The one quiet line under it, only when it says something the title
+    /// doesn't: how many places, past one ("3 spots") — after the class
+    /// when a pass bought with it leads the bar ("Barre · 3 spots").
+    private var barDetail: String? {
+        let places = model.placesCount > 1 ? model.barCount : nil
+        guard model.buyingPass != nil else { return places }
+        let parts = [model.detail?.title, places].compactMap { $0?.nilIfBlank }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// Pay, with what a lost hold or the door's age rule says above it.
@@ -2808,9 +2824,17 @@ struct CheckoutPayBar: View {
                 Task { await model.submit() }
             }
         } label: {
-            Text(payLabel(lostAction))
-                .lineLimit(1)
-            .contentTransition(.opacity)
+            // "Pay | $16.95", "Book | 1 credit": the button is where the
+            // checkout says what it charges, open or closed.
+            if lostAction == nil {
+                let label = model.payButtonLabel(money: host.money)
+                SessionsAmountButtonLabel(verb: label.verb, amount: label.amount, spokenLabel: label.spoken)
+                    .contentTransition(.opacity)
+            } else {
+                Text(payLabel(lostAction))
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+            }
         }
         // Still spinning once on the waitlist, for the beat before the sheet
         // leaves: never back to "Book" under what it just did. Booked, the
@@ -3810,8 +3834,8 @@ struct BookingPaymentSummary: View {
     /// Ends on the total. Off in the summary tray, which stands on a bar
     /// that already says it: the total is never said twice.
     var showsTotal = true
-    /// The class line drawn quietly — a smaller face, regular weight, the
-    /// subdued colour — where the sheet already names it and its day above
+    /// The class line drawn quietly — a smaller face, regular weight, in the
+    /// full ink — where the sheet already names it and its day above
     /// (the checkout's subheading, the booking sheet's card), so what pays
     /// for it reads first. Its second line is then the spots held, never
     /// the date said a second time.
@@ -4025,7 +4049,9 @@ struct BookingPaymentSummary: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line.label)
                         .font(quietItems ? SessionsTypography.rowSubtitle : SessionsTypography.rowTitle)
-                        .foregroundStyle(quietItems ? Color.sessionsSubduedText : brand.surfacePrimaryText)
+                        // In the full ink either way: it is what is being
+                        // bought, as the web's summary draws it.
+                        .foregroundStyle(brand.surfacePrimaryText)
                     if let second = quietItems
                         ? (showsHeldSeats ? seatsLabel(model.heldSeatLabels, spots: !detail.saysTicketsForPlaces) : nil)
                         : detail.relativeWhen() {

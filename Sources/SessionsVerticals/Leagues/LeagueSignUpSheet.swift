@@ -12,7 +12,7 @@ struct LeagueSignUpSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
-    /// The itemized entry, risen from the bar's total.
+    /// The itemized entry, which the bar grows into.
     @State private var showsSummary = false
     /// The top of the form, where the division picker is.
     private static let divisionPickerAnchor = "league.signUp.top"
@@ -220,12 +220,12 @@ struct LeagueSignUpSheet: View {
             orderSummary
         } bar: {
             SessionsActionBar(showsHairline: !showsSummary && model.phase != .submitting) {
-                if let price = model.price {
+                if model.price != nil {
                     SessionsSummaryToggle(
-                        L10n.string("league.signUp.total"),
-                        // What the card is charged once a held gift card
-                        // pays part; the price when it pays it all.
-                        value: host.moneyOrFree(model.giftCardRemainder > 0 ? model.giftCardRemainder : price),
+                        // The league, over the division and how they join;
+                        // Pay says the amount.
+                        model.detail.name,
+                        detail: entryDetail,
                         isPresented: $showsSummary,
                         accessibilityHint: L10n.string("booking.orderSummary.hint")
                     )
@@ -233,12 +233,15 @@ struct LeagueSignUpSheet: View {
             } action: {
                 Button {
                     // The summary stays up while it is paid for, the progress
-                    // line running along its top.
+                    // line running along the bar.
                     Task { await model.submit() }
                 } label: {
-                    Text((model.price ?? 0) > 0
-                        ? L10n.string("league.signUp.pay")
-                        : L10n.string("league.signUp.confirm"))
+                    if let amount = payAmount {
+                        let verb = L10n.string("checkout.pay", table: .products)
+                        SessionsAmountButtonLabel(verb: verb, amount: amount, spokenLabel: "\(verb), \(amount)")
+                    } else {
+                        Text(L10n.string("league.signUp.confirm"))
+                    }
                 }
                 .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting))
                 .disabled(!model.canSubmit)
@@ -249,6 +252,26 @@ struct LeagueSignUpSheet: View {
         .onChange(of: model.error) { _, error in
             if error != nil { showsSummary = false }
         }
+    }
+
+    /// What the card is charged, after a held gift card's share: nil when
+    /// nothing is (free, or a gift card paying it all), when the button
+    /// confirms instead.
+    private var payAmount: String? {
+        guard let price = model.price, price > 0 else { return nil }
+        if model.funding == .heldGiftCard, model.heldGiftCard != nil {
+            return model.giftCardRemainder > 0 ? host.money(model.giftCardRemainder) : nil
+        }
+        return host.money(price)
+    }
+
+    /// "Spring · Individual": the division and how they join.
+    private var entryDetail: String? {
+        let parts = [
+            model.division?.name,
+            L10n.string(model.mode == .team ? "league.signUp.mode.team" : "league.signUp.mode.individual"),
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// What is being bought: the league, the division and how they join, at

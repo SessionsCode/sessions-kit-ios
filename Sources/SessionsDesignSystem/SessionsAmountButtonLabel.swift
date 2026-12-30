@@ -17,13 +17,18 @@ public struct SessionsAmountButtonLabel: View {
     /// A muted "+ tax" after the amount.
     var note: String?
     var showsAmount: Bool
+    /// The amount isn't priced yet (tax still being worked out): `amount` is
+    /// a stand-in of the same shape, drawn as a placeholder of its size, so
+    /// the button keeps its width when the real figure lands.
+    var isAmountPending: Bool
     let spokenLabel: String
 
-    public init(verb: String, amount: String?, note: String? = nil, showsAmount: Bool = true, spokenLabel: String) {
+    public init(verb: String, amount: String?, note: String? = nil, showsAmount: Bool = true, isAmountPending: Bool = false, spokenLabel: String) {
         self.verb = verb
         self.amount = amount
         self.note = note
         self.showsAmount = showsAmount
+        self.isAmountPending = isAmountPending
         self.spokenLabel = spokenLabel
     }
 
@@ -42,6 +47,7 @@ public struct SessionsAmountButtonLabel: View {
                     VStack(spacing: 2) {
                         Text(verb)
                         amountText(amount)
+                            .redacted(reason: isAmountPending ? .placeholder : [])
                             .opacity(showsAmount ? 1 : 0)
                     }
                     .multilineTextAlignment(.center)
@@ -65,6 +71,7 @@ public struct SessionsAmountButtonLabel: View {
                         .frame(width: 1, height: hairlineHeight)
                         .opacity(0.35)
                     amountText(amount)
+                        .redacted(reason: isAmountPending ? .placeholder : [])
                 }
                 .padding(.leading, SessionsSpacing.md)
                 .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))

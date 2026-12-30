@@ -256,6 +256,32 @@ extension SessionBookingModel {
         guard amountDue > 0 else { return covered }
         return L10n.format("booking.creditTotal.plusMoney %@ %@", covered, money(amountDue))
     }
+
+    /// Pay's label on the checkout bar: its verb, and the amount after a
+    /// hairline — the one place a checkout says what it charges, since the
+    /// bar's header never repeats it. Money due reads "Pay | $16.95";
+    /// places a pass or membership covers, "Book | 1 credit" (or "Book | 1
+    /// credit + $3.00" with a fee or tax still charged). A free order, or one
+    /// a gift card pays in full, reads "Book" with no amount, as does the
+    /// waitlist's Join.
+    func payButtonLabel(money: (Int) -> String) -> PayButtonLabel {
+        if joinsWaitlist { return PayButtonLabel(verb: L10n.string("session.waitlist.join"), amount: nil) }
+        // A seated class books; only a performance buys tickets.
+        let book = detail?.saysTicketsForPlaces == true ? L10n.string("showtimes.buy") : L10n.string("booking.book")
+        if let credits = creditTotal(money: money) { return PayButtonLabel(verb: book, amount: credits) }
+        if giftCardPaysInFull || amountDue <= 0 { return PayButtonLabel(verb: book, amount: nil) }
+        return PayButtonLabel(verb: L10n.string("checkout.pay", table: .products), amount: money(amountDue))
+    }
+}
+
+/// What a checkout's Pay says: "Pay | $16.95", "Book | 1 credit", or the
+/// verb alone ("Book") when nothing is charged.
+struct PayButtonLabel: Equatable {
+    let verb: String
+    let amount: String?
+
+    /// The whole label as VoiceOver says it: "Pay, $16.95".
+    var spoken: String { [verb, amount].compactMap { $0 }.joined(separator: ", ") }
 }
 
 extension SessionBookingModel {

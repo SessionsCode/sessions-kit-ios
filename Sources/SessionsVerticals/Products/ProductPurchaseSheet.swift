@@ -1043,17 +1043,14 @@ struct ProductCheckoutPage: View {
             // are one surface.
             SessionsActionBar(showsHairline: !showsSummary && model.phase != .submitting) {
                 SessionsSummaryToggle(
-                    L10n.string("booking.total"),
+                    // What is being bought; Pay says the amount.
+                    product.name,
                     // What renews after a reduced first charge, never hidden;
                     // otherwise why Subscribe is off, over it, when the buyer
                     // can fix it.
                     detail: recurringLine ?? model.submitBlockedReason,
-                    value: totalText,
                     isPresented: $showsSummary,
-                    accessibilityHint: L10n.string("checkout.showSummary", table: .products),
-                    spokenLabel: spokenTotal,
-                    // Until it is priced with its tax, a placeholder of its size.
-                    isValuePending: model.isPricingTax
+                    accessibilityHint: L10n.string("checkout.showSummary", table: .products)
                 )
             } action: {
                 payButton
@@ -1266,10 +1263,17 @@ struct ProductCheckoutPage: View {
                 Task { await model.submit() }
             }
         } label: {
-            // The amount is on the bar's total line above.
-            Text(payVerb)
-                .lineLimit(1)
-                .contentTransition(.opacity)
+            // "Pay | $45.00": the button is where the checkout says what it
+            // charges; the bar's header never repeats it.
+            SessionsAmountButtonLabel(
+                verb: payVerb,
+                amount: model.isPricingTax ? pendingAmount : payAmount,
+                note: model.isPricingTax ? nil : payTaxNote,
+                // Until it is priced with its tax, a placeholder of its size.
+                isAmountPending: model.isPricingTax,
+                spokenLabel: spokenPay
+            )
+            .contentTransition(.opacity)
         }
         .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting))
         .disabled(!model.canSubmit)
@@ -1321,42 +1325,29 @@ struct ProductCheckoutPage: View {
         )
     }
 
-    /// The bar as VoiceOver says it: the amount once, "per month" spoken,
-    /// and today's charge before what renews: "Total, $30.00, Then $50
-    /// per month".
-    private var spokenTotal: String {
+    /// A stand-in as wide as the taxed figure will be (a total with tax has
+    /// cents), only ever drawn redacted.
+    private var pendingAmount: String {
+        let standIn = model.seller.money(product.effectivePrice)
+        return ProductFormat.checkoutAmountCarriesPeriod(product, isGift: model.isGiftedMembership, preview: nil)
+            ? ProductFormat.priceWithCadence(standIn, product)
+            : standIn
+    }
+
+    /// Pay as VoiceOver says it: the amount once, "per month" spoken:
+    /// "Subscribe, $50.00 per month".
+    private var spokenPay: String {
         let carries = ProductFormat.checkoutAmountCarriesPeriod(product, isGift: model.isGiftedMembership, preview: model.preview)
         let amount: String? = {
             // Nothing to say until it is priced: the placeholder is silent.
             if model.isPricingTax { return nil }
             let due = model.preview == nil ? product.effectivePrice : model.amountDue
-            guard due > 0 else { return model.seller.moneyOrFree(0) }
+            guard due > 0 else { return nil }
             let money = model.preview == nil ? model.seller.listPrice(due) : model.seller.money(due)
             let said = carries ? ProductFormat.spokenWithCadence(money, product) : money
             return payTaxNote.map { "\(said) \($0)" } ?? said
         }()
-        let renewal = recurringLine == nil ? nil : String(
-            format: L10n.string("checkout.renewsThen %@", table: .products),
-            [ProductFormat.spokenWithCadence(model.seller.listPrice(product.effectivePrice), product), model.seller.taxNote(for: product)]
-                .compactMap { $0 }.joined(separator: " ")
-        )
-        // Then why Subscribe is off, while it is.
-        return [L10n.string("booking.total"), amount, renewal, model.submitBlockedReason].compactMap { $0 }.joined(separator: ", ")
-    }
-
-    /// The bar's total: "$149.00/month", "$45 + tax" before the basket is
-    /// priced, "Free" when nothing is due.
-    private var totalText: String {
-        // Still being priced: a stand-in as wide as the taxed figure will be
-        // (a total with tax has cents), only ever drawn redacted.
-        if model.isPricingTax {
-            let standIn = model.seller.money(product.effectivePrice)
-            return ProductFormat.checkoutAmountCarriesPeriod(product, isGift: model.isGiftedMembership, preview: nil)
-                ? ProductFormat.priceWithCadence(standIn, product)
-                : standIn
-        }
-        guard let amount = payAmount else { return model.seller.moneyOrFree(0) }
-        return payTaxNote.map { "\(amount) \($0)" } ?? amount
+        return [payVerb, amount].compactMap { $0 }.joined(separator: ", ")
     }
 }
 

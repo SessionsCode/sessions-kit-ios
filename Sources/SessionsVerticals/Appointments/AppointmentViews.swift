@@ -466,7 +466,7 @@ struct AppointmentCheckoutSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(VerticalsHost.self) private var host
     @Environment(\.brandTheme) private var brand
-    /// The itemized order, risen from the bar's total.
+    /// The itemized order, which the bar grows into.
     @State private var showsSummary = false
 
     var body: some View {
@@ -600,20 +600,19 @@ struct AppointmentCheckoutSheet: View {
         } bar: {
             SessionsActionBar(showsHairline: !showsSummary && model.phase != .submitting) {
                 SessionsSummaryToggle(
-                    L10n.string("booking.total"),
-                    value: totalText,
+                    // What is being booked; the button says the amount.
+                    model.activity.name,
                     isPresented: $showsSummary,
                     accessibilityHint: L10n.string("booking.orderSummary.hint")
                 )
             } action: {
                 Button {
                     // The order summary stays up while it is booked, the
-                    // progress line running along its top.
+                    // progress line running along the bar.
                     Task { await model.submit() }
                 } label: {
-                    Text(model.activity.requiresApproval
-                        ? L10n.string("booking.request")
-                        : L10n.string("booking.book"))
+                    SessionsAmountButtonLabel(verb: bookVerb, amount: payAmount, spokenLabel: [bookVerb, payAmount].compactMap { $0 }.joined(separator: ", "))
+                        .contentTransition(.opacity)
                 }
                 .buttonStyle(.sessions(.primary, isLoading: model.phase == .submitting))
                 .disabled(!model.canSubmit)
@@ -626,15 +625,24 @@ struct AppointmentCheckoutSheet: View {
         }
     }
 
-    /// What the bar says it comes to: the priced total, or what it costs on
-    /// the pass picked — never a dollar figure the credits cancel out.
-    private var totalText: String {
+    /// What the button charges after its verb: what the card is charged
+    /// (past a held gift card's share), or the credits the pass picked
+    /// spends — never a dollar figure the credits cancel out. Nil when
+    /// nothing is charged: free, or a gift card paying it all.
+    private var payAmount: String? {
         if let credits = creditsTotal { return credits }
-        // What the card is charged once a held gift card pays part; the
-        // order total when it pays it all.
-        if model.giftCardRemainder > 0 { return host.money(model.giftCardRemainder) }
-        if let preview = model.preview { return host.moneyOrFree(preview.total) }
-        return host.moneyOrFree(model.basePrice + (model.tipAmount ?? 0))
+        if model.giftCardCredit > 0 {
+            return model.giftCardRemainder > 0 ? host.money(model.giftCardRemainder) : nil
+        }
+        return model.totalBeforeGiftCard > 0 ? host.money(model.totalBeforeGiftCard) : nil
+    }
+
+    /// Request where the business approves it; Pay when money is charged,
+    /// else Book.
+    private var bookVerb: String {
+        if model.activity.requiresApproval { return L10n.string("booking.request") }
+        if creditsTotal == nil, payAmount != nil { return L10n.string("checkout.pay", table: .products) }
+        return L10n.string("booking.book")
     }
 
     /// The itemized order the bar raises: the appointment at its price, then
