@@ -429,7 +429,7 @@ public struct SessionBookingView: View {
                                     // now on this sheet, under their thumb.
                                     guard let fresh = model.detail,
                                           showsCheckout(model, fresh),
-                                          model.hasBookingChoices,
+                                          model.hasCheckoutStep,
                                           continueEnabled(model, fresh) else { return }
                                     continueToCheckout(model)
                                 }
@@ -464,11 +464,12 @@ public struct SessionBookingView: View {
         return model.seatReady && model.choicesReady && !model.isHolding
     }
 
-    /// The booking has nothing to choose, so this sheet holds the payment
-    /// rather than stacking a checkout over it — once the viewer can pay:
-    /// signed in, or a guest at a business that takes them.
+    /// The booking has nothing to choose, or nothing to pay (a free
+    /// session's checkout would be an empty sheet), so this sheet holds the
+    /// payment rather than stacking a checkout over it — once the viewer can
+    /// pay: signed in, or a guest at a business that takes them.
     private func paysInline(_ model: SessionBookingModel, _ detail: BookableSession) -> Bool {
-        showsCheckout(model, detail) && !model.hasBookingChoices && !model.inWaitingRoom
+        showsCheckout(model, detail) && !model.hasCheckoutStep && !model.inWaitingRoom
             && (host.isSignedIn || model.guest != nil)
     }
 
@@ -2740,8 +2741,11 @@ struct CheckoutPayBar: View {
                 // bar into the order summary, the name crossing over into
                 // "Summary". Pay says the amount, so the bar never does.
                 SessionsSummaryToggle(
-                    barTitle,
-                    detail: barDetail,
+                    // Free tickets, booked right here with no checkout to
+                    // stack: their bands, "2× Regular", as Continue's bar
+                    // names them.
+                    namesTicketBands ? ticketBandSummary(model.tickets) ?? barTitle : barTitle,
+                    detail: namesTicketBands ? nil : barDetail,
                     isPresented: $model.showsOrderSummary,
                     accessibilityHint: L10n.string("booking.orderSummary.hint"),
                     // The hold leads that quiet line, "◔ 6 min · 3 spots",
@@ -2862,6 +2866,13 @@ struct CheckoutPayBar: View {
         .sessionsAnimation(value: lostAction)
     }
 
+    /// Free tickets booked on "Your booking": the bar names what was picked,
+    /// as Continue's would have. A paid checkout keeps the class's name.
+    private var namesTicketBands: Bool {
+        guard let detail = model.detail else { return false }
+        return detail.isFree && !detail.ticketTypes.isEmpty
+    }
+
     private func payLabel(_ lostAction: SessionBookingModel.LostHoldAction?) -> String {
         switch lostAction {
         case .changeOrder: return L10n.string("placeHold.goBack")
@@ -2869,6 +2880,10 @@ struct CheckoutPayBar: View {
         case nil:
             return model.joinsWaitlist
                 ? L10n.string("session.waitlist.join")
+                // Free, booked right here: "Get tickets" for a performance's
+                // ticket types, else "Book", as the web's booking sheet says it.
+                : model.detail?.isFree == true
+                    ? L10n.string(model.detail?.freeBookingSaysGetTickets == true ? "showtimes.getTickets" : "booking.book")
                 // A seated class books; only a performance buys tickets.
                 : model.detail?.saysTicketsForPlaces == true ? L10n.string("showtimes.buy") : L10n.string("booking.book")
         }

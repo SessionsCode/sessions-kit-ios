@@ -167,6 +167,11 @@ public struct BookableSession: Sendable {
     let offeredCodes: [CheckoutCodeKind]
     let stripePublishableKey: String?
     public let price: Int
+    /// The session costs nothing to book: its payment resolution is free,
+    /// with no way to pay to choose between (a paid one always offers the
+    /// card). Read from the session, not the basket, so it holds steady
+    /// while tickets and seats are picked. The web's `isFreeSession`.
+    public let isFree: Bool
     public let availability: SessionAvailability?
     public let soldOut: Bool
     public let registrationOpen: Bool
@@ -458,6 +463,12 @@ public struct BookableSession: Sendable {
     /// only; what the button does stays on ``sellsTickets``.
     public let saysTickets: Bool
 
+    /// A free booking made on "Your booking" says "Get tickets" only for a
+    /// performance that sells ticket types (``SessionPageAction/ticketsLabel(sellsTickets:saysTickets:)``,
+    /// the web sheet's `sellsChosenPrices && saysTickets`); a free class with
+    /// Member and Drop-in prices still says "Book".
+    public var freeBookingSaysGetTickets: Bool { isFree && sellsTickets && saysTickets }
+
     /// The pinned bar's button before checkout: the waiting room's and the
     /// waitlist's own words first, then "Continue" — tickets or a place, as
     /// the web sheet's `continueToCheckout`. "Get tickets" is the session
@@ -536,6 +547,7 @@ public struct BookableSession: Sendable {
         )
         stripePublishableKey = activity.stripePublishableKey
         price = data.paymentResolution?.price ?? data.price
+        isFree = data.paymentResolution.map { $0.price <= 0 && $0.options.isEmpty } ?? false
         availability = data.availability.flatMap(SessionAvailability.init(rawValue:))
         soldOut = availability == .soldOut
         registrationOpen = data.registration.status == "open"
@@ -2328,6 +2340,15 @@ public final class SessionBookingModel {
             default: true
             }
         }
+    }
+
+    /// Whether payment is its own stacked checkout: a booking with choices to
+    /// make first (``hasBookingChoices``) that has something to pay. A free
+    /// session's checkout would have no way to pay in it, so it books from
+    /// the "Your booking" sheet instead, whose button then says what it does
+    /// ("Book", or "Get tickets"). The web's `hasCheckoutStep`.
+    public var hasCheckoutStep: Bool {
+        hasBookingChoices && detail?.isFree != true
     }
 
     /// The "Your booking" sheet's choices are made: who the place is for,
