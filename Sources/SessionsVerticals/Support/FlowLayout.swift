@@ -4,15 +4,19 @@ import SwiftUI
 /// clouds, seat chips, the home footer's links.
 public struct FlowLayout: Layout {
     public var spacing: CGFloat
+    /// The gap between rows: `spacing` unless told otherwise, so a key spread
+    /// wide across its line can still keep its wrapped lines close.
+    public var lineSpacing: CGFloat
 
-    public init(spacing: CGFloat) {
+    public init(spacing: CGFloat, lineSpacing: CGFloat? = nil) {
         self.spacing = spacing
+        self.lineSpacing = lineSpacing ?? spacing
     }
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         let width = rows.map(\.width).max() ?? 0
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(rows.count - 1, 0))
         return CGSize(width: proposal.width ?? width, height: height)
     }
 
@@ -25,7 +29,7 @@ public struct FlowLayout: Layout {
                 subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
-            y += row.height + spacing
+            y += row.height + lineSpacing
         }
     }
 

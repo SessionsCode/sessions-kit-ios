@@ -1606,7 +1606,7 @@ struct SeatPalette {
 /// What the seat colours mean, drawn with the map's own fills. "Not for sale",
 /// "Accessible" and "Wheelchair space" join only when the map has such a
 /// place, as on the web.
-private struct SeatLegend: View {
+struct SeatLegend: View {
     var showsWithheld = false
     /// A step-free seat: a seat with the solid access badge on its corner.
     var showsAccessible = false
@@ -1621,7 +1621,10 @@ private struct SeatLegend: View {
 
     var body: some View {
         // One line while it fits; on a narrow phone (or in French) "Not for
-        // sale" takes a line of its own rather than truncating.
+        // sale" takes a line of its own rather than truncating. Past that —
+        // a stage keyed by name beside the colours, in French — the keys wrap
+        // wherever the line runs out: never a row wider than the bar, which
+        // pushed the whole booking card off the sides of the sheet.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: SessionsSpacing.lg) {
                 common
@@ -1635,10 +1638,10 @@ private struct SeatLegend: View {
                     access
                 }
             }
-            VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
-                HStack(spacing: SessionsSpacing.lg) { common }
+            FlowLayout(spacing: SessionsSpacing.lg, lineSpacing: SessionsSpacing.xs) {
+                common
                 withheld
-                HStack(spacing: SessionsSpacing.lg) { access }
+                access
             }
         }
         .font(SessionsTypography.caption)
