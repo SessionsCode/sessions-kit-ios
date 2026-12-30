@@ -82,8 +82,27 @@ struct BookedPartyRoom: Equatable {
         let held = seats.filter { mine.contains($0.bareId) }
         places = partyPlaces(held.map(\.label), seats: saysSeats)
         whoSitsWhere = held.compactMap { seat in
-            occupants[seat.bareId].map { "\($0.name), \(seat.label)" }
+            occupants[seat.bareId].map { "\($0.name), \(bookedSeatName(seat))" }
         }.joined(separator: "; ")
+    }
+}
+
+/// A booked seat as VoiceOver reads it on the booked card: its label and the
+/// kind its access badge would show ("E3, accessible"), as the web's booked
+/// card and the picker's map name it. The card's close-up draws no badges,
+/// so the words carry them. A companion is its `kind`, as the map's badge and
+/// the web and Android cards decide it, not its pairing.
+func bookedSeatName(_ seat: Seat) -> String {
+    if seat.wheelchair {
+        L10n.format("bookedMap.spotWheelchair %@", seat.label)
+    } else if seat.kind == "companion" && seat.accessible {
+        L10n.format("bookedMap.spotAccessibleCompanion %@", seat.label)
+    } else if seat.kind == "companion" {
+        L10n.format("bookedMap.spotCompanion %@", seat.label)
+    } else if seat.accessible {
+        L10n.format("bookedMap.spotStepFree %@", seat.label)
+    } else {
+        seat.label
     }
 }
 
