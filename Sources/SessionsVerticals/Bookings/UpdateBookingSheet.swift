@@ -92,6 +92,27 @@ final class UpdateBookingDraft {
         return ticketTypes.isEmpty ? plainAdd : adding.values.reduce(0, +)
     }
 
+    /// Of the credits the marked places return, how many the places added in
+    /// the same change spend (`creditsFromReleasing`): the save gives the
+    /// marks back first and adds the new places on that credit, so those
+    /// never reach the pass.
+    var creditsCovering: Int {
+        Self.creditsSplit(restored: release?.restoredCredits ?? 0, fromReleasing: addition?.creditsFromReleasing ?? 0, combined: addedCount > 0 && !removing.isEmpty).covering
+    }
+
+    /// The credits giving the marks back really puts back on the pass.
+    var creditsBack: Int {
+        Self.creditsSplit(restored: release?.restoredCredits ?? 0, fromReleasing: addition?.creditsFromReleasing ?? 0, combined: addedCount > 0 && !removing.isEmpty).back
+    }
+
+    /// What the marks return, split into what pays for the new places and
+    /// what goes back on the pass. Only a change that adds and gives back at
+    /// once spends any of it.
+    nonisolated static func creditsSplit(restored: Int, fromReleasing: Int, combined: Bool) -> (back: Int, covering: Int) {
+        let covering = combined ? min(max(0, fromReleasing), max(0, restored)) : 0
+        return (max(0, restored - covering), covering)
+    }
+
     /// Room left on the session for more places, when it is capped.
     var roomLeft: Int? {
         if let left = addition?.placesLeft { return left }
@@ -261,6 +282,9 @@ final class UpdateBookingDraft {
             if marking { removing.insert(id) } else { removing.remove(id) }
         }
         requoteRelease()
+        // The new places are quoted with the marks gone: what they give back
+        // can be the credit that pays for them.
+        if addedCount > 0 { requoteAddition() }
     }
 
     /// How many tickets one press marks or unmarks at a price sold in sets:
@@ -360,24 +384,37 @@ final class UpdateBookingDraft {
             return
         }
         let booking = manager.bookingId, client = manager.host.client
-        let count = addedCount, prices = priceInputs
+        let count = addedCount, prices = priceInputs, releasing = releasingWith
         quotingAddition = true
         additionTask = Task {
             // Quoted as the steppers settle, not on every tap.
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             defer { if !Task.isCancelled { quotingAddition = false } }
-            let result = try? await client.run(PublicSeatAdditionPreviewQuery(variables: .init(booking: booking, seats: count, prices: prices)))
+            let result = try? await client.run(PublicSeatAdditionPreviewQuery(variables: .init(
+                booking: booking,
+                seats: count,
+                prices: prices,
+                releasing: releasing
+            )))
             guard !Task.isCancelled else { return }
             addition = result?.me?.booking?.seatAdditionPreview
             additionFailed = addition == nil
         }
     }
 
+    /// The marked places, as the addition is quoted and saved with them: in
+    /// one change, the new places are priced with these gone, since what they
+    /// give back can be the credit that pays for them (`addBookingSeats`).
+    private var releasingWith: [ID]? {
+        removing.isEmpty || paidPurchase != nil ? nil : Array(removing)
+    }
+
     /// Adds the staged places (paying first when they cost something), then
     /// gives back the marked ones — in that order, so a payment that is
-    /// stopped or refused leaves the party as it was. Returns whether the
-    /// sheet can close.
+    /// stopped or refused leaves the party as it was. When the marks' credit
+    /// is what pays for the new places, the server gives them back first
+    /// instead, with nothing to charge. Returns whether the sheet can close.
     func submit() async -> Bool {
         submitting = true
         error = nil
@@ -394,15 +431,36 @@ final class UpdateBookingDraft {
             return false
         }
         var toasts: [String] = []
+        var released = 0
         if added > 0 {
-            guard await add(count: added) else { return false }
+            let joined = await add(count: added)
+            released = releasedFirst
+            releasedFirst = 0
+            guard joined else {
+                // Given back first, then refused: the marks have gone all the same.
+                if released > 0 {
+                    removing = []
+                    let message = error
+                    await manager.changed(String(format: L10n.string("manage.update.toast %@"), PeopleCount.string(released)))
+                    manager.updateDraft = self
+                    error = message
+                    requote()
+                }
+                return false
+            }
             // Said once it is paid, as the booked screen says it of a new booking.
             toasts.append(String(
                 format: emailed ? L10n.string("manage.update.toastAddedEmailed %@") : L10n.string("manage.update.toastAdded %@"),
                 PeopleCount.string(added)
             ))
         }
-        if removed > 0 {
+        if released > 0 {
+            // Gone already, and their credit spent on the new places: unmark
+            // them with the places `add` just cleared, or the closing sheet
+            // reads "−1 person · 1 credit back" for a credit that never came.
+            removing = []
+            toasts.append(String(format: L10n.string("manage.update.toast %@"), PeopleCount.string(released)))
+        } else if removed > 0 {
             do {
                 let result = try await manager.host.client.run(PublicCancelBookingSeatsMutation(variables: .init(
                     booking: manager.bookingId,
@@ -434,8 +492,12 @@ final class UpdateBookingDraft {
         return false
     }
 
+    /// How many marked places the last `add` gave back first. See `released`.
+    @ObservationIgnored private var releasedFirst = 0
+
     /// Mints and pays for the staged places. Returns whether they joined.
     private func add(count: Int) async -> Bool {
+        releasedFirst = 0
         let outcome = await CheckoutRunner.run(
             host: manager.host,
             publishableKey: session.detail?.stripePublishableKey,
@@ -448,9 +510,13 @@ final class UpdateBookingDraft {
                 // The seats were held under this key; the server sells them
                 // only to it.
                 spotHolderKey: picksSeats ? session.holderKey : nil,
-                ageRuleAccepted: ageRuleMinimum == nil ? nil : true
+                ageRuleAccepted: ageRuleMinimum == nil ? nil : true,
+                releasing: releasingWith
             )),
-            mintPayload: { $0.addBookingSeats },
+            mintPayload: { data in
+                releasedFirst = data.addBookingSeats.released ?? 0
+                return data.addBookingSeats
+            },
             complete: { PublicCompleteSeatAdditionMutation(variables: .init(purchase: $0)) },
             completePayload: { $0.completePurchase }
         )
@@ -1008,13 +1074,19 @@ struct UpdateBookingSheet: View {
     }
 
     /// What giving places back returns: "$25.00 back", credits, or nothing.
+    /// Credits the new places spend at once never reach the pass, so only
+    /// what is left is "back"; when they spend it all, the pass covers them.
     private func refundValue(_ draft: UpdateBookingDraft, _ booking: ManagedBooking) -> String {
         guard let release = draft.release else { return "" }
         if release.refundAmount > 0 {
             return L10n.format("manage.update.back %@", money(release.refundAmount, booking))
         }
-        if release.restoredCredits > 0 {
-            return L10n.format("manage.update.back %@", L10n.string("booking.creditCount \(release.restoredCredits)"))
+        let back = draft.creditsBack
+        if back > 0 {
+            return L10n.format("manage.update.back %@", L10n.string("booking.creditCount \(back)"))
+        }
+        if draft.creditsCovering > 0 {
+            return L10n.string("manage.update.covered")
         }
         return L10n.string("manage.update.noCharge")
     }
@@ -1203,7 +1275,8 @@ struct UpdateBookingSheet: View {
         // Where the money goes, under a rule, as checkout sets what pays
         // apart from what is bought (and as Android draws it).
         let refundShows = release.collectedAmount > 0 && (release.refundAmount > 0 || release.refundBreakdown.contains { $0.amount > 0 })
-        if !draft.removing.isEmpty, refundShows || release.restoredCredits > 0 || release.balanceReleased > 0 {
+        let creditsBack = draft.creditsBack
+        if !draft.removing.isEmpty, refundShows || creditsBack > 0 || release.balanceReleased > 0 {
             Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
         }
         if release.collectedAmount > 0 {
@@ -1235,12 +1308,12 @@ struct UpdateBookingSheet: View {
         if release.balanceReleased > 0 {
             moneyLine(L10n.string("manage.update.moneyReleased"), money(release.balanceReleased, booking))
         }
-        if release.restoredCredits > 0 {
+        if creditsBack > 0 {
             // What goes back on the pass, as the pass's own mini card.
             SessionsSummaryLine(
-                L10n.string("booking.creditCount \(release.restoredCredits)"),
+                L10n.string("booking.creditCount \(creditsBack)"),
                 value: nil,
-                detail: L10n.string("manage.update.credits \(release.restoredCredits)"),
+                detail: L10n.string("manage.update.credits \(creditsBack)"),
                 art: .product(name: booking.businessName ?? "", url: booking.businessIconURL)
             )
         }
@@ -1317,11 +1390,15 @@ struct UpdateBookingSheet: View {
                     dueLine(L10n.string("manage.update.moneyDueNow"), draft)
                 }
             } else {
-                // Nothing to pay: the session, with the guests it adds.
+                // Nothing to pay: the session, with the guests it adds —
+                // and, when the places going back pay for them, that they do.
+                let covering = draft.creditsCovering
                 SessionsSummaryLine(
                     title,
                     value: L10n.string("manage.update.noCharge"),
-                    detail: L10n.string("manage.update.plusGuests \(draft.addedCount)"),
+                    detail: covering > 0
+                        ? L10n.string(covering == 1 ? "manage.update.coveredByReleasing.one" : "manage.update.coveredByReleasing.other")
+                        : L10n.string("manage.update.plusGuests \(draft.addedCount)"),
                     art: sessionArt(draft),
                     people: guests(on: 0, of: [], draft, booking),
                     tone: .subdued

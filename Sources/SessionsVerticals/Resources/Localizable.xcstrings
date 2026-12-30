@@ -9180,6 +9180,75 @@
         }
       }
     },
+    "manage.update.covered": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Covered by your pass"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couvert par votre forfait"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cubierto por tu pase"
+          }
+        }
+      }
+    },
+    "manage.update.coveredByReleasing.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paid with the credit from the place you’re giving back"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Payé avec le crédit de la place que vous rendez"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagado con el crédito del lugar que devuelves"
+          }
+        }
+      }
+    },
+    "manage.update.coveredByReleasing.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paid with the credits from the places you’re giving back"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Payé avec les crédits des places que vous rendez"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagado con los créditos de los lugares que devuelves"
+          }
+        }
+      }
+    },
     "manage.update.keeps": {
       "extractionState": "manual",
       "localizations": {

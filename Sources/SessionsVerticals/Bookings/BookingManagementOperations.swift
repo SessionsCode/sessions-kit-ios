@@ -274,11 +274,12 @@ struct PublicSeatAdditionPreviewQuery: GraphQLOperation {
       $booking: ID!
       $seats: Int!
       $prices: [PriceQuantityInput!]
+      $releasing: [ID!]
     ) {
       me {
         booking(id: $booking) {
           id
-          seatAdditionPreview(seats: $seats, prices: $prices) {
+          seatAdditionPreview(seats: $seats, prices: $prices, releasing: $releasing) {
             charged
             chargeable
             amount
@@ -298,6 +299,7 @@ struct PublicSeatAdditionPreviewQuery: GraphQLOperation {
               amount
               ratePartsPerMillion
             }
+            creditsFromReleasing
           }
         }
       }
@@ -308,6 +310,8 @@ struct PublicSeatAdditionPreviewQuery: GraphQLOperation {
         let booking: ID
         let seats: Int
         let prices: [PriceQuantityInput]?
+        /// The places the same change gives back, whose credit can pay for these.
+        var releasing: [ID]? = nil
     }
 
     struct Data: Decodable, Sendable {
@@ -350,6 +354,10 @@ struct SeatAdditionPreview: Decodable, Sendable, Hashable {
     let lines: [Line]
     let tax: Int
     var taxBreakdown: [TaxLine]? = nil
+    /// How many of the credits the places given back in the same change
+    /// return are spent on these: they never reach the pass, so the sheet
+    /// doesn't call them "back". Optional so an older quote still decodes.
+    var creditsFromReleasing: Int? = nil
 }
 
 /// What giving some places back would return — the plan `cancelBookingSeats` runs.
@@ -423,6 +431,7 @@ struct PublicAddBookingSeatsMutation: GraphQLOperation {
       $prices: [PriceQuantityInput!]
       $spotHolderKey: String
       $ageRuleAccepted: Boolean
+      $releasing: [ID!]
     ) {
       addBookingSeats(
         booking: $booking
@@ -430,8 +439,10 @@ struct PublicAddBookingSeatsMutation: GraphQLOperation {
         prices: $prices
         spotHolderKey: $spotHolderKey
         ageRuleAccepted: $ageRuleAccepted
+        releasing: $releasing
       ) {
         added
+        released
         purchase {
           id
         }
@@ -453,6 +464,8 @@ struct PublicAddBookingSeatsMutation: GraphQLOperation {
         let prices: [PriceQuantityInput]?
         let spotHolderKey: String?
         let ageRuleAccepted: Bool?
+        /// The marked places this change gives back. See `released`.
+        var releasing: [ID]? = nil
     }
 
     struct Data: Decodable, Sendable {
@@ -463,6 +476,9 @@ struct PublicAddBookingSeatsMutation: GraphQLOperation {
                 let stripeAccountId: String?
             }
             let added: Int?
+            /// The marked places given back first, because their credit paid
+            /// for the new ones; 0 when the caller still gives them back.
+            let released: Int?
             let purchase: Purchase?
             let checkoutSession: Session?
             let errors: [OperationErrorData]
