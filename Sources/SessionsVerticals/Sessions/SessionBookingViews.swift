@@ -340,7 +340,7 @@ public struct SessionBookingView: View {
         // Paying here holds a capped session's places as the payment opens,
         // as Continue does on the way to a stacked checkout.
         // A guest joining or leaving holds again for the whole party.
-        .task(id: InlineHoldKey(paysInline: paysInline(model, detail), places: model.placesCount)) {
+        .task(id: InlineHoldKey(paysInline: paysInline(model, detail), places: model.placesCount, fresh: model.loadedFresh)) {
             if paysInline(model, detail) { await model.holdPlacesForInlinePay() }
         }
         // Paying here: the pay bar, which grows into the order summary when
@@ -443,8 +443,9 @@ public struct SessionBookingView: View {
                     }
                     // Places on a capped session are held before checkout
                     // opens; say so while it's in flight instead of sitting
-                    // dead and grey.
-                    .buttonStyle(.sessions(.primary, isLoading: model.placeHold.holding))
+                    // dead and grey. The same while the kept answer waits for
+                    // the fresh read.
+                    .buttonStyle(.sessions(.primary, isLoading: model.placeHold.holding || !model.loadedFresh))
                     .disabled(model.inWaitingRoom || !continueEnabled(model, detail))
                 }
             }
@@ -458,6 +459,9 @@ public struct SessionBookingView: View {
     }
 
     private func continueEnabled(_ model: SessionBookingModel, _ detail: BookableSession) -> Bool {
+        // Drawn from the kept answer, Continue waits for the fresh read, as
+        // Pay does: a capped session would hold places on the kept detail.
+        guard model.loadedFresh else { return false }
         if !detail.ticketTypes.isEmpty && model.tickets.partySize == 0 { return false }
         // Not the place hold: Continue spins at full strength while it is
         // in flight, and the model ignores a second tap.
@@ -2842,10 +2846,11 @@ struct CheckoutPayBar: View {
         }
         // Still spinning once on the waitlist, for the beat before the sheet
         // leaves: never back to "Book" under what it just did. Booked, the
-        // check disc stands in its place.
+        // check disc stands in its place. Drawn from the kept answer, it
+        // spins until the fresh read lands rather than sitting dead and grey.
         .buttonStyle(.sessions(
             lostAction == nil ? .primary : .secondary,
-            isLoading: model.phase == .submitting || model.phase.isWaitlisted
+            isLoading: model.phase == .submitting || model.phase.isWaitlisted || (lostAction == nil && !model.loadedFresh)
         ))
         .disabled(lostAction == nil && !model.canSubmit)
         // Booked: the button it was becomes the check disc, with its burst
@@ -4218,11 +4223,12 @@ private struct PassTile: View {
     }
 }
 
-/// Re-runs the inline-pay hold when paying moves onto "Your booking" or the
-/// party changes size.
+/// Re-runs the inline-pay hold when paying moves onto "Your booking", the
+/// party changes size, or the fresh read replaces the kept answer.
 struct InlineHoldKey: Hashable {
     let paysInline: Bool
     let places: Int
+    let fresh: Bool
 }
 
 /// What an attendee option is called: the buyer, a child they manage, or a

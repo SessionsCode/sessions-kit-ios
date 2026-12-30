@@ -928,6 +928,7 @@ public final class SessionBookingModel {
             guard attendee != oldValue else { return }
             if (attendee == .guest) != (oldValue == .guest) {
                 creditId = nil
+                keptCreditId = nil
                 giftCardId = nil
                 preselectedCredit = false
                 Task { await load() }
@@ -1038,7 +1039,8 @@ public final class SessionBookingModel {
     /// A load has answered since the page opened. Until one has, the page
     /// may be the kept answer, without this buyer's holds, passes or seats,
     /// so a failed or cancelled load can't leave it standing as if loaded.
-    @ObservationIgnored private var loadedFresh = false
+    /// Observed: Continue and Pay wait on it.
+    public private(set) var loadedFresh = false
 
     /// Whether a pick can be more than one seat: a companion seat with its
     /// wheelchair space. Off when moving one booking's seat.
@@ -1431,18 +1433,24 @@ public final class SessionBookingModel {
             if !preselectedCredit {
                 preselectedCredit = true
                 // The kept answer's pick gives way to the fresh one's, unless
-                // the buyer has picked since.
-                if creditId == nil || (keptCreditId != nil && creditId == keptCreditId) { creditId = creditOptions.first?.id }
+                // the buyer has picked since — the card, another credit, a
+                // gift card or a pass to buy, all of which move off the kept
+                // credit.
+                let kept = keptCreditId
                 keptCreditId = nil
-                // No pass or membership leads: a gift card held here is next,
-                // as the server orders them (the web's first option).
-                if creditId == nil, buyPassId == nil, giftCardId == nil { giftCardId = offeredGiftCard?.id }
-                // Nothing held to spend: start on buying a pass, on its first
-                // — an intro offer whenever the buyer can take one, which is
-                // the offer made for exactly this buyer (the web's default) —
-                // unless it costs as much as one place paid by card.
-                if creditId == nil, buyPassId == nil, giftCardId == nil {
-                    buyPassId = BuyablePass.preselected(in: buyablePasses, cardSubtotal: detail.price)?.id
+                let pickedOnKept = kept != nil && (creditId != kept || buyPassId != nil || giftCardId != nil)
+                if !pickedOnKept {
+                    if creditId == nil || creditId == kept { creditId = creditOptions.first?.id }
+                    // No pass or membership leads: a gift card held here is next,
+                    // as the server orders them (the web's first option).
+                    if creditId == nil, buyPassId == nil, giftCardId == nil { giftCardId = offeredGiftCard?.id }
+                    // Nothing held to spend: start on buying a pass, on its first
+                    // — an intro offer whenever the buyer can take one, which is
+                    // the offer made for exactly this buyer (the web's default) —
+                    // unless it costs as much as one place paid by card.
+                    if creditId == nil, buyPassId == nil, giftCardId == nil {
+                        buyPassId = BuyablePass.preselected(in: buyablePasses, cardSubtotal: detail.price)?.id
+                    }
                 }
             }
             // A guest-only session books other people, which needs an account
@@ -2367,7 +2375,9 @@ public final class SessionBookingModel {
     @ObservationIgnored private var heldForInlinePay = 0
 
     public func holdPlacesForInlinePay() async {
-        guard phase == .choosing, let detail, detail.holdsPlaces,
+        // Never on the kept answer's count: it waits for the fresh read, as
+        // Android's `holdsInline` does.
+        guard loadedFresh, phase == .choosing, let detail, detail.holdsPlaces,
               !joinsWaitlist, !detail.requiresSeat, !placeHold.holding else { return }
         let due = spendingCreditId == nil ? subtotal : creditAmountDue
         guard due > 0 else { return }
@@ -2708,7 +2718,8 @@ public final class SessionBookingModel {
     }
 
     public var canSubmit: Bool {
-        guard let detail, phase == .choosing, detail.registrationOpen else { return false }
+        // The kept answer's pass may be spent by now: Pay waits for the fresh read.
+        guard loadedFresh, let detail, phase == .choosing, detail.registrationOpen else { return false }
         if inWaitingRoom { return false }
         if holdLost { return false }
         if detail.soldOut && !joinsWaitlist { return false }
@@ -2909,7 +2920,8 @@ public final class SessionBookingModel {
     /// this screen — a hold that doesn't answer lets them through, since
     /// checkout holds again before it charges. True to open the checkout.
     public func continueToCheckout() async -> Bool {
-        guard let detail, !placeHold.holding else { return false }
+        // The kept answer holds nothing: Continue waits for the fresh read.
+        guard loadedFresh, let detail, !placeHold.holding else { return false }
         // A new checkout asks afresh: a tick (or an error) from the last one
         // was about that party, and "I'm 18" doesn't cover a party of four.
         ageRuleAccepted = false

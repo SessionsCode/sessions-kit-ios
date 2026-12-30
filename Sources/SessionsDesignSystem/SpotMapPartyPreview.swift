@@ -536,15 +536,26 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         self.stage = stage
         self.markings = room.markings
         let shown = room.spots.map { spot in
-            var spot = spot
-            spot.state = party.contains(spot.id) ? .selected : .unavailable
-            // No step-free or companion badges: they help a person choose a
-            // seat, and on a picture of seats already booked they only crowd
-            // the faces. A wheelchair space stays a space. The card's own
-            // label says who sits where.
-            spot.accessible = false
-            spot.companion = false
-            return spot
+            // Every spot that isn't the party's in the free seats' tone and
+            // with no number, free and taken alike, as the web's picture
+            // draws it (`.Spot_quiet`): once you are booked neither matters,
+            // and the room reads in the colours the picker drew it in. The
+            // taken seats' fainter tone sank under the map's ground on a dark
+            // card, and a neighbour's number only competed with the party's.
+            let mine = party.contains(spot.id)
+            var shown = SpotMapSpot(
+                id: spot.id, label: spot.label, number: mine ? spot.number : "", x: spot.x, y: spot.y,
+                rotation: spot.rotation, icon: spot.icon, cellWidth: spot.cellWidth, cellDepth: spot.cellDepth,
+                wheelchair: spot.wheelchair, state: mine ? .selected : .available
+            )
+            shown.rowLabel = spot.rowLabel
+            shown.sectionId = spot.sectionId
+            shown.rowIndex = spot.rowIndex
+            // No step-free or companion badges (left off above): they help a
+            // person choose a seat, and on a picture of seats already booked
+            // they only crowd the faces. A wheelchair space stays a space.
+            // The card's own label says who sits where.
+            return shown
         }
         let whole = framed?.window ?? CGRect(x: 0, y: 0, width: 1, height: 1)
         let mine = room.spots.filter { party.contains($0.id) }
@@ -603,23 +614,7 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
             self.fade = nil
             self.rowLabels = []
         }
-        // A quiet seat inside a faded edge draws no number: its seat thins,
-        // but a dark number stays legible longer, and beside a row letter
-        // brought in over that edge the two read as one label ("F" by seat
-        // 17's "7" read "F7"). The web's picture numbers no quiet seat.
-        let fade = self.fade
-        self.spots = shown.map { spot in
-            guard !party.contains(spot.id), Self.inFade(x: spot.x, y: spot.y, view: window, fade: fade) else { return spot }
-            var quiet = SpotMapSpot(
-                id: spot.id, label: spot.label, number: "", x: spot.x, y: spot.y, rotation: spot.rotation,
-                icon: spot.icon, cellWidth: spot.cellWidth, cellDepth: spot.cellDepth, wheelchair: spot.wheelchair,
-                accessible: spot.accessible, companion: spot.companion, state: spot.state
-            )
-            quiet.rowLabel = spot.rowLabel
-            quiet.sectionId = spot.sectionId
-            quiet.rowIndex = spot.rowIndex
-            return quiet
-        }
+        self.spots = shown
         self.capsuleCorner = close != nil
             ? corner
             : Self.capsuleCorner(window: window, seats: seats, pitch: pitch, across: across, down: down)
@@ -806,15 +801,6 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
             width: width,
             height: height
         )
-    }
-
-    /// Whether a point sits inside one of a close-up's faded edges.
-    static func inFade(x: Double, y: Double, view: CGRect, fade: SpotMapCloseUpFade?) -> Bool {
-        guard let fade else { return false }
-        return (fade.left > 0 && x < view.minX + fade.left)
-            || (fade.right > 0 && x > view.maxX - fade.right)
-            || (fade.top > 0 && y < view.minY + fade.top)
-            || (fade.bottom > 0 && y > view.maxY - fade.bottom)
     }
 
     /// How deep a close-up's fade runs, in spot pitches, and the most of the
