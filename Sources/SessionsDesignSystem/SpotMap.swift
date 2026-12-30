@@ -134,8 +134,10 @@ public struct SpotMapSpot: Identifiable, Sendable, Hashable {
     public let label: String
     /// What the drawing carries: the spot's number in its row ("4").
     public let number: String
-    public let x: Double
-    public let y: Double
+    /// Where it is drawn: where it stands, unless it is crowded closer to
+    /// the spot beside it than a seat is wide (``separated(_:)``).
+    public internal(set) var x: Double
+    public internal(set) var y: Double
     /// Degrees, as the web map turns a spot with its row.
     public let rotation: Double
     /// A `SpotIcon` name ("seat", "bike", …); nil draws a plain disc.
@@ -179,6 +181,142 @@ public struct SpotMapSpot: Identifiable, Sendable, Hashable {
         self.accessible = accessible
         self.companion = companion
         self.state = state
+    }
+}
+
+/// Spots crowded together in a row, drawn just far enough apart to clear
+/// each other, every one at its own size: the web's `separateCrowdedSpots`.
+/// A hand-moved seat, or a wheelchair space and its companion laid down as
+/// blocks of their own half a pitch off the row, covered half its neighbour.
+/// Each row whose neighbours are closer than ``separationShare`` of a cell is
+/// spread along itself to that gap, by the least movement in all: the crowded
+/// spots part, a neighbour makes room where it must, and the seats on the
+/// row's grid stay where they are. A row with room everywhere is untouched.
+public enum SpotMapRowSpacing {
+    /// How close two neighbours may be drawn, as a share of their cells'
+    /// width: a drawing fills ``SpotIconDrawing/fill`` of its cell, so this
+    /// leaves a hairline between them.
+    public static let separationShare = 0.92
+
+    /// One spot as the spacing reads it: its centre, its row's facing in
+    /// degrees, and its block's cell. A width of zero is a spot whose block
+    /// isn't known, which is never moved.
+    public struct Point: Sendable {
+        public var x, y, rotation, width, depth: Double
+        public init(x: Double, y: Double, rotation: Double, width: Double, depth: Double) {
+            self.x = x
+            self.y = y
+            self.rotation = rotation
+            self.width = width
+            self.depth = depth
+        }
+    }
+
+    /// Where each spot is drawn. A row is a chain of spots each less than a
+    /// pitch and a half from the next and less than half a row deep off its
+    /// axis, so the rows in front and behind are never pulled in.
+    public static func positions(_ points: [Point]) -> [CGPoint] {
+        var placed = points.map { CGPoint(x: $0.x, y: $0.y) }
+        guard points.count > 1 else { return placed }
+        func axis(_ point: Point) -> CGPoint {
+            let turn = point.rotation * .pi / 180
+            return CGPoint(x: cos(turn), y: sin(turn))
+        }
+        // Chain each spot to its row-mates, swept along x.
+        let reach = (points.map(\.width).max() ?? 1) * 1.5
+        var parent = Array(points.indices)
+        func root(_ index: Int) -> Int {
+            var index = index
+            while parent[index] != index {
+                parent[index] = parent[parent[index]]
+                index = parent[index]
+            }
+            return index
+        }
+        let order = points.indices.sorted { points[$0].x < points[$1].x }
+        for (at, index) in order.enumerated() {
+            let spot = points[index]
+            guard spot.width > 0 else { continue }
+            let along = axis(spot)
+            for next in order[(at + 1)...] {
+                let other = points[next]
+                let dx = other.x - spot.x, dy = other.y - spot.y
+                if dx >= reach { break }
+                guard other.width > 0 else { continue }
+                guard abs(dy * along.x - dx * along.y) < spot.depth / 2,
+                      (dx * dx + dy * dy).squareRoot() < 1.5 * max(spot.width, other.width)
+                else { continue }
+                parent[root(next)] = root(index)
+            }
+        }
+        var rows: [Int: [Int]] = [:]
+        for index in order { rows[root(index), default: []].append(index) }
+
+        for var row in rows.values where row.count > 1 {
+            let along = axis(points[row[0]])
+            func reach(_ index: Int) -> Double { points[index].x * along.x + points[index].y * along.y }
+            row.sort { reach($0) != reach($1) ? reach($0) < reach($1) : $0 < $1 }
+            // Each spot's distance along the row, and the least it may be.
+            var at: [Double] = [0], least: [Double] = [0]
+            var crowded = false
+            for index in 1..<row.count {
+                let a = points[row[index - 1]], b = points[row[index]]
+                let gap = hypot(b.x - a.x, b.y - a.y)
+                let room = separationShare * (a.width + b.width) / 2
+                if gap < room - 1e-9 { crowded = true }
+                at.append(at[index - 1] + gap)
+                least.append(least[index - 1] + room)
+            }
+            guard crowded else { continue }
+            let moved = leastMovement(zip(at, least).map { $0 - $1 })
+            for index in row.indices {
+                let shift = moved[index] + least[index] - at[index]
+                guard abs(shift) >= 1e-6 else { continue }
+                // Along the row where it stands: toward the next spot from the last.
+                let from = points[row[max(0, index - 1)]], to = points[row[min(row.count - 1, index + 1)]]
+                let length = hypot(to.x - from.x, to.y - from.y)
+                let direction = length > 1e-9 ? CGPoint(x: (to.x - from.x) / length, y: (to.y - from.y) / length) : along
+                let spot = points[row[index]]
+                placed[row[index]] = CGPoint(x: spot.x + direction.x * shift, y: spot.y + direction.y * shift)
+            }
+        }
+        return placed
+    }
+
+    /// The nondecreasing run nearest `values` in total distance: pool-adjacent-
+    /// violators, each pool at its median (the middle of the two middle values
+    /// for an even pool, so a row and its mirror image part alike).
+    static func leastMovement(_ values: [Double]) -> [Double] {
+        func median(_ pool: [Double]) -> Double {
+            let sorted = pool.sorted(), middle = sorted.count / 2
+            return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+        }
+        var pools: [(values: [Double], at: Double)] = []
+        for value in values {
+            pools.append(([value], value))
+            while pools.count > 1, pools[pools.count - 2].at > pools[pools.count - 1].at {
+                let last = pools.removeLast(), before = pools.removeLast()
+                let merged = before.values + last.values
+                pools.append((merged, median(merged)))
+            }
+        }
+        return pools.flatMap { pool in pool.values.map { _ in pool.at } }
+    }
+}
+
+extension SpotMapSpot {
+    /// The spots with any crowded into one another drawn apart
+    /// (``SpotMapRowSpacing``). Spots with room are returned as they were.
+    public static func separated(_ spots: [SpotMapSpot]) -> [SpotMapSpot] {
+        let placed = SpotMapRowSpacing.positions(spots.map {
+            .init(x: $0.x, y: $0.y, rotation: $0.rotation, width: $0.cellWidth, depth: $0.cellDepth)
+        })
+        var separated = spots
+        for index in separated.indices where placed[index].x != spots[index].x || placed[index].y != spots[index].y {
+            separated[index].x = placed[index].x
+            separated[index].y = placed[index].y
+        }
+        return separated
     }
 }
 
@@ -342,7 +480,8 @@ public struct SpotMapCanvas: View {
         onTap: @escaping (SpotMapSpot) -> Void
     ) {
         self.bleed = bleed
-        self.spots = spots
+        // Seats crowded closer than a seat's width drawn clear of each other.
+        self.spots = SpotMapSpot.separated(spots)
         self.stage = stage
         self.markings = markings.filter(\.isDrawn)
         self.framing = framing

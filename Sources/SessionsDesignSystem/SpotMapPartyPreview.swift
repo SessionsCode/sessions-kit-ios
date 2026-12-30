@@ -39,7 +39,8 @@ public struct SpotMapPartyPreview: View {
         public var markings: [SpotMapMarking]
 
         public init(spots: [SpotMapSpot], stage: SpotMapStageShape?, markings: [SpotMapMarking] = []) {
-            self.spots = spots
+            // Seats crowded closer than a seat's width drawn clear of each other.
+            self.spots = SpotMapSpot.separated(spots)
             self.stage = stage
             self.markings = markings.filter(\.isDrawn)
         }
@@ -552,7 +553,7 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
         // close-up of the party's corner of it, which a tap on the card
         // trades for the whole room in a sheet (the web's `partyCloseUp`).
         let partyBounds = Self.bounds(of: mine)
-        let pitch = Self.pitch(of: mine, among: room.spots)
+        let pitch = Self.closeUpPitch(of: mine, among: room.spots)
         let framedClose: CGRect? = closeUp && box.width > 0 && box.height > 0
             ? Self.closeUp(room: whole, party: partyBounds, pitch: pitch, box: box)
             : nil
@@ -935,6 +936,14 @@ public struct SpotMapPartyLayout: Sendable, Hashable {
     }
 
     /// The distance from the party's spots to their nearest neighbour.
+    /// The step a close-up is framed in: the rows' typical gap, as the web
+    /// frames it (`spotPitchOf`), wherever the spots name their rows. The
+    /// party's nearest neighbour stood in for it, so a seat set half a pitch
+    /// beside the party framed the card twice as close as the web's.
+    static func closeUpPitch(of party: [SpotMapSpot], among spots: [SpotMapSpot]) -> Double {
+        spots.contains(where: { !$0.rowLabel.isEmpty }) ? SpotMapRowLabels.pitch(spots) : pitch(of: party, among: spots)
+    }
+
     static func pitch(of party: [SpotMapSpot], among spots: [SpotMapSpot]) -> Double {
         var best = Double.infinity
         for mine in party {

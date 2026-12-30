@@ -1,4 +1,5 @@
 import Foundation
+import SessionsDesignSystem
 import SessionsModels
 
 // MARK: - Ticket types
@@ -326,8 +327,10 @@ public struct Seat: Identifiable, Sendable, Hashable {
     public let id: ID
     public let label: String
     public let rowLabel: String
-    public let x: Double
-    public let y: Double
+    /// Where it is drawn: where it stands, unless crowded against the seat
+    /// beside it (`SpotMapRowSpacing`).
+    public internal(set) var x: Double
+    public internal(set) var y: Double
     /// Degrees, as the web map turns a seat with its row.
     public var rotation: Double = 0
     /// Its block's drawing ("seat", "bike", …); nil draws a disc.
@@ -446,7 +449,18 @@ struct SeatLayout: Sendable, Equatable {
             seat.cellDepth = block?.rowSpacing
             return seat
         }
-        seats = Self.resolving(base, held: selected ?? held, maxSeats: maxSeats)
+        // Seats crowded closer than a seat's width drawn clear of each other
+        // (`SpotMapRowSpacing`), each at its own size.
+        let placed = SpotMapRowSpacing.positions(base.map {
+            .init(x: $0.x, y: $0.y, rotation: $0.rotation, width: $0.cellWidth ?? 0, depth: $0.cellDepth ?? 0)
+        })
+        let fitted = zip(base, placed).map { seat, point in
+            var seat = seat
+            seat.x = point.x
+            seat.y = point.y
+            return seat
+        }
+        seats = Self.resolving(fitted, held: selected ?? held, maxSeats: maxSeats)
     }
 
     /// Each seat's state for the pick `held` — the web `SpotMapModel`'s
