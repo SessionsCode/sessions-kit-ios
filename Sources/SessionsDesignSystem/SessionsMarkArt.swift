@@ -52,24 +52,24 @@ enum SessionsMarkArt {
         signIn: SessionsSignInAccent(accent: "#5747EC", accentText: "#5747EC", accentTextDark: "#C2BCFF", washFrom: "#5747EC", washTo: "#C2BCFF")
     )
     static let kiosk = SessionsMarkPalette(
-        fieldStops: [Color(red: 0.4196, green: 0.9216, blue: 0.8353), Color(red: 0.0863, green: 0.7020, blue: 0.6431), Color(red: 0.0235, green: 0.3804, blue: 0.3686)],
-        glowColor: Color(red: 0.4980, green: 0.8471, blue: 1.0000),
+        fieldStops: [Color(red: 0.1216, green: 0.6863, blue: 0.7529), Color(red: 0.0549, green: 0.5412, blue: 0.6196), Color(red: 0.0275, green: 0.3059, blue: 0.4000)],
+        glowColor: Color(red: 0.5451, green: 0.9098, blue: 1.0000),
         glowCenter: UnitPoint(x: 0.95, y: 0.05),
         glowRadius: 0.7,
-        glowOpacity: 0.5,
+        glowOpacity: 0.2,
         lane: Color(red: 1.0000, green: 1.0000, blue: 1.0000),
         edge: false,
-        signIn: SessionsSignInAccent(accent: "#0C827A", accentText: "#0C827A", accentTextDark: "#16B3A4", washFrom: "#6BEBD5", washTo: "#16B3A4")
+        signIn: SessionsSignInAccent(accent: "#0A7A8C", accentText: "#0A7A8C", accentTextDark: "#1FAFC0", washFrom: "#1FAFC0", washTo: "#0E8A9E")
     )
     static let polls = SessionsMarkPalette(
-        fieldStops: [Color(red: 0.8667, green: 0.6392, blue: 0.7961), Color(red: 0.7059, green: 0.3765, blue: 0.6039), Color(red: 0.4314, green: 0.1647, blue: 0.3686)],
-        glowColor: Color(red: 1.0000, green: 0.7059, blue: 0.6039),
+        fieldStops: [Color(red: 0.7216, green: 0.4196, blue: 0.9412), Color(red: 0.5451, green: 0.1961, blue: 0.8392), Color(red: 0.2941, green: 0.0667, blue: 0.5255)],
+        glowColor: Color(red: 0.8784, green: 0.4824, blue: 1.0000),
         glowCenter: UnitPoint(x: 0.92, y: 0.06),
         glowRadius: 0.72,
-        glowOpacity: 0.45,
+        glowOpacity: 0.28,
         lane: Color(red: 1.0000, green: 1.0000, blue: 1.0000),
         edge: false,
-        signIn: SessionsSignInAccent(accent: "#9A4482", accentText: "#9A4482", accentTextDark: "#D08CBE", washFrom: "#DDA3CB", washTo: "#B4609A")
+        signIn: SessionsSignInAccent(accent: "#8B32D6", accentText: "#8B32D6", accentTextDark: "#C28BF5", washFrom: "#B86BF0", washTo: "#8B32D6")
     )
     static let plans = SessionsMarkPalette(
         fieldStops: [Color(red: 0.4549, green: 0.7725, blue: 0.5569), Color(red: 0.1843, green: 0.5412, blue: 0.3412), Color(red: 0.0588, green: 0.3059, blue: 0.2157)],
