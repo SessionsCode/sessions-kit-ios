@@ -188,9 +188,8 @@ struct PurchaseBookingsSection: View {
     private func subtitle(_ booking: EntitlementBookingsQuery.Data.Booking) -> String? {
         var parts: [String] = []
         if let start = booking.session?.startAt?.date {
-            // On the business's clock, as its schedule says it.
-            let zone = booking.session?.activity?.business?.localization?.timezone.flatMap(TimeZone.init(identifier:))
-            parts.append(SessionsDateFormat.shortDayAndTime(start, timeZone: zone ?? .autoupdatingCurrent))
+            // On the device's clock, as every session time reads (#4086).
+            parts.append(SessionsDateFormat.shortDayAndTime(start))
         }
         if booking.isGuestBooking == true {
             if let name = booking.participant?.name?.nilIfBlank {

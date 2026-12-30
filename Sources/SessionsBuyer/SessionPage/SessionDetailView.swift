@@ -114,31 +114,19 @@ public struct SessionDetailView: View {
         return card.contentGutter
     }
 
-    /// The business's clock: the session's own zone once loaded, else the
-    /// business chrome's.
-    private var businessTimeZone: TimeZone {
-        if case .loaded(let payload) = model?.status,
-           let zone = payload.summary.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) {
-            return zone
-        }
-        return chrome.chrome.flatMap { TimeZone(identifier: $0.timezone) } ?? .autoupdatingCurrent
-    }
-
-    /// "Thu, Dec 10 · 7:00 PM", on the business's clock: what the heading
-    /// says, small, for the bar's pill and a card's header once it has gone.
+    /// "Thu, Dec 10 · 7:00 PM", on the device's clock, as every session time
+    /// reads (#4086): what the heading says, small, for the bar's pill and a
+    /// card's header once it has gone.
     private var barWhen: String? {
         let start: Date?
-        var zone: TimeZone? = nil
         if case .loaded(let payload) = model?.status {
             start = payload.summary.startAt?.date
-            zone = payload.summary.timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
         } else {
             start = openingPreview.startAt
         }
         guard let start else { return nil }
-        let zoneNow = zone ?? chrome.chrome.flatMap { TimeZone(identifier: $0.timezone) } ?? .autoupdatingCurrent
         // The app's language, as every session time is written.
-        return "\(SessionsDateFormat.shortDay(start, timeZone: zoneNow)) · \(SessionsDateFormat.time(start, timeZone: zoneNow))"
+        return "\(SessionsDateFormat.shortDay(start)) · \(SessionsDateFormat.time(start))"
     }
 
     /// The session's key image for its row in the business's menu, where
@@ -323,7 +311,7 @@ public struct SessionDetailView: View {
             StaffSheet(
                 staff: StaffPreview(id: instructor.id, name: instructor.name, photoURL: instructor.avatarURL, photoThumbHash: instructor.thumbHash),
                 sessionId: sessionId,
-                timeZone: businessTimeZone,
+                timeZone: .autoupdatingCurrent,
                 onOpenSession: { tapped, upcoming in
                     // A host that pushes its own pages pushes the session.
                     if links != nil {
@@ -748,7 +736,7 @@ public struct SessionDetailView: View {
             posterThumbHash: summary.posterThumbHash,
             posterAspect: summary.posterAspect.map { CGFloat($0) }
         )
-        .withBusinessClock(summary.timeZoneIdentifier, metadata: summary.metadata)
+        .withCatalog(metadata: summary.metadata)
         .withPlaylist(summary.playlist)
     }
 
@@ -772,7 +760,7 @@ public struct SessionDetailView: View {
                 freeCancellationUntil: summary.freeCancellationUntil,
                 startAt: summary.startAt?.date,
                 placeName: summary.locationName,
-                timeZone: summary.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current,
+                timeZone: .autoupdatingCurrent,
                 testBooking: summary.testBooking
             ) : [],
             payment: booking.payment.flatMap { BookingPaymentLine($0, money: money) },

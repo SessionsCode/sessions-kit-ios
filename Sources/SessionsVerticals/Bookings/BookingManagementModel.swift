@@ -75,7 +75,7 @@ public struct ManagedBooking: Sendable, Hashable {
     public var businessIconThumbHash: String? = nil
     /// The business's currency, which every amount on the booking is in.
     public let currency: String
-    /// The business's zone, which the session's times are read in.
+    /// The zone the session's times are read in: the device's own (#4086).
     public let timeZone: TimeZone
     /// The business and the session's staff the viewer can review, or has —
     /// the web's `#reviewTargets`.
@@ -512,7 +512,8 @@ extension ManagedBooking {
         businessIconThumbHash = data.session?.activity?.business.brand?.icon?.thumbhash
         let localization = data.session?.activity?.business.localization
         currency = localization?.currency ?? "CAD"
-        timeZone = localization.flatMap { TimeZone(identifier: $0.timezone) } ?? .current
+        // The device's own zone, as every session time reads (#4086).
+        timeZone = .autoupdatingCurrent
         var targets: [ReviewTarget] = []
         if let business = data.session?.activity?.business, business.viewerCanReview || business.viewerReview != nil {
             targets.append(ReviewTarget(

@@ -339,8 +339,7 @@ final class SessionDetailModel {
                     activityType: session.activity?.type,
                     showtimeCount: session.activity?.showtimeCount,
                     start: start.date,
-                    end: session.endAt?.date,
-                    timeZoneIdentifier: session.activity?.business?.localization?.timezone
+                    end: session.endAt?.date
                 )
             },
             locationName: session.location?.name,

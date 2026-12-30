@@ -1212,15 +1212,25 @@ struct HomeAccountCardContent: View {
     }
 
     /// "Fri 4:30 PM", "ven. 16 h 30": the weekday and the time, on the
-    /// business's clock and in the app's language.
+    /// device's clock (#4086), as the page's session rows below the card read,
+    /// and in the app's language.
     private func when(_ start: Date) -> String {
-        "\(start.formatted(zoned(SessionsDateFormat.style().weekday(.abbreviated)))) \(SessionsDateFormat.time(start, timeZone: timeZone))"
+        "\(start.formatted(onDeviceClock(SessionsDateFormat.style().weekday(.abbreviated)))) \(SessionsDateFormat.time(start, timeZone: .autoupdatingCurrent))"
     }
 
-    /// Dates read in the business's own time zone, as on the web.
+    /// A pass's or membership's dates read in the business's own time zone:
+    /// they are policies on its clock.
     private func zoned(_ style: Date.FormatStyle) -> Date.FormatStyle {
         var style = style
         style.timeZone = timeZone
+        return style
+    }
+
+    /// A booking's day and time read in the device's own zone, as every
+    /// session time does (#4086).
+    private func onDeviceClock(_ style: Date.FormatStyle) -> Date.FormatStyle {
+        var style = style
+        style.timeZone = .autoupdatingCurrent
         return style
     }
 
@@ -1228,9 +1238,9 @@ struct HomeAccountCardContent: View {
     private func dateTile(_ date: Date?) -> some View {
         VStack(spacing: 0) {
             if let date {
-                Text(date.formatted(zoned(SessionsDateFormat.style().weekday(.abbreviated))).uppercased(with: SessionsDateFormat.locale))
+                Text(date.formatted(onDeviceClock(SessionsDateFormat.style().weekday(.abbreviated))).uppercased(with: SessionsDateFormat.locale))
                     .font(SessionsTypography.captionSmall.weight(.bold))
-                Text(date.formatted(zoned(SessionsDateFormat.style().day())))
+                Text(date.formatted(onDeviceClock(SessionsDateFormat.style().day())))
                     .font(SessionsTypography.rowTitleStrong.weight(.heavy))
             }
         }

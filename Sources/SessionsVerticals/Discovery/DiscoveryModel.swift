@@ -561,7 +561,7 @@ final class DiscoveryModel {
         if DiscoveryFormat.isBookingOnly(business.structures) {
             return DiscoveryFormat.bookingAvailability(
                 business.nextBookingAvailability?.date,
-                timeZone: DiscoveryFormat.timeZone(business.localization?.timezone)
+                timeZone: .autoupdatingCurrent
             )
         }
         return DiscoveryFormat.openSessions(openSessions(business.id), structures: business.structures)
@@ -593,18 +593,15 @@ final class DiscoveryModel {
         )
     }
 
-    /// "November 13 · 8:00–9:30pm" on the business's clock, with its zone
-    /// ("… 8:00–8:45am PST") when that clock differs from the viewer's: the
-    /// Activities lens sorts by instant across businesses, so a bare 8:00
-    /// Pacific after 10:00 Eastern rows would read out of order.
+    /// "November 13 · 8:00–9:30pm" on the device's clock, as every session
+    /// time reads (#4086): the Activities lens sorts by instant across
+    /// businesses, and one clock keeps the rows in reading order.
     func activityWhen(_ activity: DiscoveryActivityNode) -> String? {
         guard let next = activity.sessions?.nodes.first, let start = next.startAt?.date else { return nil }
-        let timeZone = DiscoveryFormat.timeZone(activity.business?.localization?.timezone)
-        let when = DiscoveryFormat.sessionDateTime(start: start, end: next.endAt?.date, today: today, timeZone: timeZone)
-        guard let zone = DiscoveryFormat.zoneLabel(start, timeZone: timeZone) else {
-            return DiscoveryFormat.keepingTimeTogether(when)
-        }
-        return DiscoveryFormat.keepingTimeTogether("\(when) \(zone)")
+        let when = DiscoveryFormat.sessionDateTime(
+            start: start, end: next.endAt?.date, today: today, timeZone: .autoupdatingCurrent
+        )
+        return DiscoveryFormat.keepingTimeTogether(when)
     }
 
     // MARK: - Favorites
@@ -671,7 +668,7 @@ final class DiscoveryModel {
         } else if DiscoveryFormat.isBookingOnly(business.structures) {
             hint = DiscoveryFormat.bookingAvailability(
                 business.nextBookingAvailability?.date,
-                timeZone: DiscoveryFormat.timeZone(business.localization?.timezone)
+                timeZone: .autoupdatingCurrent
             )
         } else if !open.isEmpty {
             hint = L10n.format("discover.favoriteHintOpen", table: .discovery, nouns.other)

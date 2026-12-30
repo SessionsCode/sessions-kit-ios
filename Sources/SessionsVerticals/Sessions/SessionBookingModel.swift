@@ -507,8 +507,7 @@ public struct BookableSession: Sendable {
             activityType: data.activity?.type,
             showtimeCount: data.activity?.showtimeCount,
             start: data.startAt.date,
-            end: data.endAt?.date,
-            timeZoneIdentifier: data.activity?.business.localization?.timezone
+            end: data.endAt?.date
         )
         locationName = data.location?.name
         locationAddress = data.location?.address?.nilIfBlank
@@ -522,7 +521,8 @@ public struct BookableSession: Sendable {
         businessIconURL = activity.business.brand?.icon?.url.flatMap(URL.init(string:))
         viewerAvatarURL = me?.user?.avatar?.url.flatMap(URL.init(string:))
         viewerName = me?.user?.name?.full?.nilIfBlank
-        timeZone = activity.business.localization?.timezone.flatMap(TimeZone.init(identifier:)) ?? .autoupdatingCurrent
+        // The device's own zone, as every session time reads (#4086).
+        timeZone = .autoupdatingCurrent
         freeCancellationUntil = data.freeCancellationUntil?.date
         testBooking = TestBookingFate(testRecordClearing: activity.business.stripe?.testRecordClearing)
         myConfirmationCode = data.myBooking?.confirmationCode?.nilIfBlank

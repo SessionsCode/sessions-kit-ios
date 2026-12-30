@@ -129,9 +129,9 @@ public struct Production: Identifiable, Sendable, Hashable {
     /// Showtimes across the whole upcoming run, not only those in
     /// `showtimes`. Exactly one makes this a one-off event.
     public let upcomingShowtimeCount: Int
-    /// The business's zone, which every showtime time is read in. The device's
-    /// until the host says (``inBusiness(timeZone:currencyCode:)``).
-    public private(set) var timeZone: TimeZone = .current
+    /// The zone every showtime time is read in: the device's own, as every
+    /// session time reads (#4086).
+    public private(set) var timeZone: TimeZone = .autoupdatingCurrent
     /// The business's currency; nil hides the price line.
     public private(set) var currencyCode: String?
     /// The business putting it on: its mark rides over the page's band.
@@ -325,22 +325,22 @@ extension Production: Decodable {
 /// `EventDateLine`.
 public enum EventDateLine {
     /// The line for a session of a one-off: a production (`performance.…`)
-    /// with this one night. Nil for a class, a night of a run, or a venue
-    /// whose clock isn't known, which keep the long form.
+    /// with this one night, on the device's clock as every session time
+    /// reads (#4086). Nil for a class or a night of a run, which keep the
+    /// long form.
     public static func forOneOff(
         activityType: String?,
         showtimeCount: Int?,
         start: Date,
         end: Date?,
-        timeZoneIdentifier: String?
+        timeZone: TimeZone = .autoupdatingCurrent
     ) -> String? {
         guard let activityType, activityType.hasPrefix("performance."),
-              let showtimeCount, showtimeCount <= 1,
-              let zone = timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) else { return nil }
-        return format(start: start, end: end, timeZone: zone)
+              let showtimeCount, showtimeCount <= 1 else { return nil }
+        return format(start: start, end: end, timeZone: timeZone)
     }
 
-    /// Times are read in `timeZone` (the business's), each end on its own: a
+    /// Times are read in `timeZone` (the device's), each end on its own: a
     /// 12-hour locale drops the minutes on the hour ("10 PM", "10:30 PM"),
     /// French reads "22 h" / "22 h 30", any other 24-hour locale "22:00".
     /// No end gives the start alone; an end a day or more later names both
@@ -458,7 +458,8 @@ public final class ShowtimesSectionModel {
 
     static func blocks(from data: BusinessShowtimesQuery.Data, origin: URL) -> [ShowtimesBlock] {
         let localization = data.business?.localization
-        let timeZone = localization.flatMap { TimeZone(identifier: $0.timezone) }
+        // Showtimes read on the device's clock (#4086), not the venue's.
+        let timeZone: TimeZone? = nil
         let business = data.business?.name.map { name in
             BookingRowCard.Business(
                 name: name,

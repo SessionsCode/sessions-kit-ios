@@ -147,7 +147,8 @@ public struct BuyerMemberCard: View {
                         businessName: business.name,
                         businessIconURL: business.iconURL,
                         assetBaseURL: session.origin,
-                        timeZone: TimeZone(identifier: business.timezone) ?? .current,
+                        // The device's zone, as every session time reads (#4086).
+                        timeZone: .autoupdatingCurrent,
                         currencyCode: verticals.currencyCode,
                         actions: actions
                     )

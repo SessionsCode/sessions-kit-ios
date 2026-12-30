@@ -136,7 +136,9 @@ public struct HomeContext: Sendable, Hashable {
     /// subscribe) go to its `/@handle/api/graphql`, where the server pins the
     /// business; nil sends them to the host's root client.
     public let businessHandle: String?
-    /// The business's zone, which event dates and times are read in.
+    /// The business's zone, which a pass's or membership's validity is read
+    /// in (a policy on its clock). Event and session times read in the
+    /// device's own zone instead (#4086).
     public let timeZone: TimeZone
     /// The business's customer phone number, offered on its location card.
     public let phone: String?

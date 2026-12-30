@@ -155,9 +155,7 @@ enum DiscoveryFormat {
         return URL(string: raw, relativeTo: origin)?.absoluteURL
     }
 
-    static func timeZone(_ identifier: String?) -> TimeZone {
-        identifier.flatMap(TimeZone.init(identifier:)) ?? .current
-    }
+
 
     // MARK: Catalog
 

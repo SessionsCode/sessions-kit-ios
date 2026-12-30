@@ -369,7 +369,7 @@ public struct HomeBlocksView<ScheduleContent: View, HeroAccessory: View, Showtim
             if let config = block.kind == .featuredSession ? block.featuredSession : block.featuredActivity,
                let event = config.event {
                 FeaturedEventView(
-                    production: event.inBusiness(timeZone: context.timeZone, currencyCode: context.currencyCode)
+                    production: event.inBusiness(timeZone: .autoupdatingCurrent, currencyCode: context.currencyCode)
                         .resolvingAssets(against: context.assetBaseURL),
                     eyebrow: config.title,
                     blurb: config.blurb,

@@ -351,10 +351,11 @@ struct MetadataTiles: View {
 }
 
 extension SessionDetailContent {
-    /// The session with the business's clock and its catalog fields.
-    public func withBusinessClock(_ timeZoneIdentifier: String?, metadata: [MetadataTile]) -> SessionDetailContent {
+    /// The session on the device's clock, as every session time reads
+    /// (#4086), with its catalog fields.
+    public func withCatalog(metadata: [MetadataTile]) -> SessionDetailContent {
         var content = self
-        content.timeZone = timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
+        content.timeZone = .autoupdatingCurrent
         content.metadata = metadata
         return content
     }
