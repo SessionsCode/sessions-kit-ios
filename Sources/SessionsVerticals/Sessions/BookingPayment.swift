@@ -95,13 +95,30 @@ public struct BookingPayment: Sendable, Hashable {
     /// (`Purchase.receipt.url`); nil while the order is pending or asked
     /// without it.
     public let receiptLink: String?
+    /// What the orders were made of, for the Payment details sheet's bill
+    /// (`BookingBill`); empty when the booking was read without it.
+    public let billOrders: [BookingBill.Order]
+    /// The booked session, so an order that also bought other dates draws
+    /// no bill here.
+    public let sessionId: String?
 
     /// `paid` and `refunded`, when given, are the booking's own
     /// (`Booking.paidAmount`, `refundedAmount`) and win over the orders'
     /// totals: on a basket of three $35 classes with one refunded, the
     /// orders' read "$70.00" with another class's "$35.00 refunded".
-    public init(orders: [Order], credit: Credit?, hasItems: Bool, receiptLink: String? = nil, paid ownPaid: Int? = nil, refunded ownRefunded: Int? = nil) {
+    public init(
+        orders: [Order],
+        credit: Credit?,
+        hasItems: Bool,
+        receiptLink: String? = nil,
+        paid ownPaid: Int? = nil,
+        refunded ownRefunded: Int? = nil,
+        billOrders: [BookingBill.Order] = [],
+        sessionId: String? = nil
+    ) {
         self.receiptLink = receiptLink
+        self.billOrders = billOrders
+        self.sessionId = sessionId
         let money = orders.flatMap(\.fundings).filter { $0.source != "waived" && $0.source != "released" }
         self.paid = ownPaid ?? money.reduce(0) { $0 + $1.amount }
         self.balanceDue = orders.reduce(0) { $0 + max($1.balanceDue, 0) }
@@ -315,21 +332,65 @@ public struct BookingPaymentLine: Sendable, Hashable {
     public let receiptLink: String?
     /// The payment card's lines (`BookingPayment.chipLines`).
     public let lines: [BookedPaymentChipLine]
+    /// What the order was made of, for the card's Payment details sheet;
+    /// nil where there is no bill to draw (`BookingBill`).
+    public let bill: BookingBill?
 
-    public init(title: String, subtitle: String?, receiptLink: String? = nil, lines: [BookedPaymentChipLine] = []) {
+    public init(
+        title: String,
+        subtitle: String?,
+        receiptLink: String? = nil,
+        lines: [BookedPaymentChipLine] = [],
+        bill: BookingBill? = nil
+    ) {
         self.title = title
         self.subtitle = subtitle
         self.receiptLink = receiptLink
         self.lines = lines
+        self.bill = bill
     }
 
     public init?(_ payment: BookingPayment, money: (Int) -> String) {
         guard let title = payment.title(money: money) else { return nil }
+        let bill = BookingBill(
+            orders: payment.billOrders,
+            sessionId: payment.sessionId,
+            labels: .localized,
+            money: money,
+            rate: { SeatAdditionBill.formatRate($0) }
+        )
         self.init(
             title: title,
             subtitle: payment.subtitle(money: money),
             receiptLink: payment.receiptLink,
-            lines: payment.chipLines(money: money)
+            lines: payment.chipLines(money: money),
+            bill: bill
+        )
+    }
+}
+
+extension BookingBill.Labels {
+    /// The Payment details sheet's words: the web's
+    /// `components.bookingCharges.bill.*`.
+    static var localized: BookingBill.Labels {
+        BookingBill.Labels(
+            subtotal: L10n.string("receipt.subtotal", table: .account),
+            total: L10n.string("receipt.total", table: .account),
+            discount: L10n.string("manage.update.moneyDiscount", table: .bookings),
+            fee: L10n.string("manage.update.moneyFee", table: .bookings),
+            tax: L10n.string("manage.update.moneyTax"),
+            otherTax: L10n.string("manage.update.moneyOtherTax", table: .bookings),
+            tip: L10n.string("receipt.tip", table: .account),
+            donation: L10n.string("receipt.donation", table: .account),
+            quantity: { quantity, amount in
+                L10n.format("manage.update.moneyQuantity %lld %@", table: .bookings, quantity, amount)
+            },
+            ticketCount: { count in
+                L10n.format("booking.bill.ticketCount %lld", table: .bookings, count)
+            },
+            taxWithRate: { name, rate in
+                L10n.format("manage.update.moneyTaxWithRate %@ %@", table: .bookings, name, rate)
+            }
         )
     }
 }

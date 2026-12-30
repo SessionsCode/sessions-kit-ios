@@ -405,7 +405,7 @@ final class SessionDetailModel {
                 cancellationPreview: $0.cancellationPreview?.model,
                 purchaseTotal: $0.purchase?.total,
                 fundedByMembership: $0.items.contains { $0.fundedBy?.kind == "membership" },
-                payment: Self.payment(of: $0),
+                payment: Self.payment(of: $0, sessionId: session.id.rawValue),
                 confirmationCode: $0.confirmationCode?.nilIfBlank
             )
         }
@@ -446,10 +446,10 @@ final class SessionDetailModel {
 
     /// What paid for the booking: every order's money, and the pass or
     /// membership a line was settled with.
-    nonisolated static func payment(of booking: PublicSessionDetailsQuery.Data.Session.MyBooking) -> BookingPayment {
+    nonisolated static func payment(of booking: PublicSessionDetailsQuery.Data.Session.MyBooking, sessionId: String? = nil) -> BookingPayment {
         payment(
             purchase: booking.purchase, laterPurchases: booking.laterPurchases ?? [], items: booking.items,
-            paidAmount: booking.paidAmount, refundedAmount: booking.refundedAmount
+            paidAmount: booking.paidAmount, refundedAmount: booking.refundedAmount, billsSession: sessionId
         )
     }
 
@@ -460,7 +460,8 @@ final class SessionDetailModel {
         laterPurchases: [PublicSessionDetailsQuery.Data.Session.MyBooking.Purchase],
         items: [PublicSessionDetailsQuery.Data.Session.MyBooking.BookingItem],
         paidAmount: Int? = nil,
-        refundedAmount: Int? = nil
+        refundedAmount: Int? = nil,
+        billsSession sessionId: String? = nil
     ) -> BookingPayment {
         let all = [purchase].compactMap { $0 } + laterPurchases
         let orders = all.map { order in
@@ -483,9 +484,44 @@ final class SessionDetailModel {
         // The receipt to open beside "Paid $X": the booking's own order's, else
         // the first later one's. A pending checkout has nothing to receipt.
         let receiptLink = all.first { $0.status != "pending" && $0.receipt != nil }?.receipt?.url
+        // The bill, only for the viewer's own booking (`billsSession`): the
+        // web's account booking page draws it, a guest's place doesn't. An
+        // order read without its lines has none to draw.
+        let billOrders: [BookingBill.Order] = sessionId == nil ? [] : all.compactMap { order in
+            guard let lines = order.items else { return nil }
+            return BookingBill.Order(
+                total: order.total,
+                discountTotal: order.discountTotal ?? 0,
+                taxTotal: order.taxTotal ?? 0,
+                tipTotal: order.tipTotal ?? 0,
+                donationTotal: order.donationTotal ?? 0,
+                taxBreakdown: (order.taxBreakdown ?? []).map {
+                    SeatAdditionBill.TaxLine(jurisdiction: $0.jurisdiction, amount: $0.amount, ratePartsPerMillion: $0.ratePartsPerMillion)
+                },
+                items: lines.map {
+                    BookingBill.Order.Item(
+                        id: $0.id.rawValue,
+                        name: $0.name,
+                        quantity: $0.quantity,
+                        unitAmount: $0.unitAmount,
+                        feeAmount: $0.feeAmount,
+                        feeName: $0.feeName,
+                        entitlementCreditAmount: $0.entitlementCreditAmount,
+                        quantityStep: $0.price?.quantityStep ?? 1,
+                        sessionId: $0.session?.id.rawValue
+                    )
+                }
+            )
+        }
         return BookingPayment(
-            orders: orders, credit: credit, hasItems: !items.isEmpty, receiptLink: receiptLink,
-            paid: paidAmount, refunded: refundedAmount
+            orders: orders,
+            credit: credit,
+            hasItems: !items.isEmpty,
+            receiptLink: receiptLink,
+            paid: paidAmount,
+            refunded: refundedAmount,
+            billOrders: billOrders,
+            sessionId: sessionId
         )
     }
 

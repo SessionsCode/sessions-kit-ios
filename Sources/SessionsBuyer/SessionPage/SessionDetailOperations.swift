@@ -141,7 +141,9 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
           paidAmount
           refundedAmount
           items { id fundedBy { id kind product { id name featuredImage { id url } } } }
-          # The receipt the booked page opens beside what was paid.
+          # The receipt the booked page opens beside what was paid, and the
+          # bill its Payment details sheet draws (the web's
+          # `AccountBookingBill`).
           purchase {
             id
             status
@@ -151,6 +153,7 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             cards { id brand last4 wallet amount }
             refunds { id amount }
             receipt { url }
+            ...SessionDetailBookingBill
           }
           laterPurchases {
             id
@@ -161,6 +164,7 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             cards { id brand last4 wallet amount }
             refunds { id amount }
             receipt { url }
+            ...SessionDetailBookingBill
           }
         }
         # The places the viewer booked for somebody else, each its own
@@ -253,6 +257,29 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
             }
           }
         }
+      }
+    }
+
+    # What a booking's order was made of, for the booked page's bill: each
+    # line before its fee, the fees, what came off, each tax by name, the tip
+    # and donation, to the total.
+    fragment SessionDetailBookingBill on Purchase {
+      discountTotal
+      taxTotal
+      tipTotal
+      donationTotal
+      taxBreakdown { jurisdiction amount ratePartsPerMillion }
+      items {
+        id
+        name
+        quantity
+        unitAmount
+        feeAmount
+        feeName
+        entitlementCreditAmount
+        price { id quantityStep }
+        # An order for several dates bills them all; the page draws no bill then.
+        session { id }
       }
     }
     """
@@ -478,6 +505,32 @@ struct PublicSessionDetailsQuery: CachedGraphQLOperation {
                     var status: String? = nil
                     var receipt: Receipt? = nil
                     struct Receipt: Decodable, Sendable { let url: String }
+                    /// The bill (`SessionDetailBookingBill`); absent from
+                    /// the waitlist booking and older caches.
+                    var discountTotal: Int? = nil
+                    var taxTotal: Int? = nil
+                    var tipTotal: Int? = nil
+                    var donationTotal: Int? = nil
+                    var taxBreakdown: [TaxLine]? = nil
+                    var items: [Item]? = nil
+                    struct TaxLine: Decodable, Sendable {
+                        let jurisdiction: String
+                        let amount: Int
+                        let ratePartsPerMillion: Int
+                    }
+                    struct Item: Decodable, Sendable {
+                        struct Price: Decodable, Sendable { let quantityStep: Int? }
+                        struct Session: Decodable, Sendable { let id: ID }
+                        let id: ID
+                        let name: String
+                        let quantity: Int
+                        let unitAmount: Int
+                        let feeAmount: Int
+                        let feeName: String?
+                        let entitlementCreditAmount: Int
+                        let price: Price?
+                        let session: Session?
+                    }
                 }
             }
             /// A place the viewer booked for somebody else.

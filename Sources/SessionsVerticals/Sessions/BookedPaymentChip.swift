@@ -1,5 +1,6 @@
 import SwiftUI
 import SessionsDesignSystem
+import SessionsModels
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -11,7 +12,8 @@ import UIKit
 /// edge; the booking's confirmation code once, under the first line — or, on
 /// a split payment, on its own row after the last method, so it never reads as
 /// one pass's code; and an inset hairline between a split payment's methods. The ⋯ holds what can be
-/// done with the payment (View receipt, Copy code with the code under it).
+/// done with the payment (Payment details — the bill, in its own sheet —
+/// View receipt, Copy code with the code under it).
 ///
 /// Each line opens what paid: a pass or membership its purchase page (pushed,
 /// as the account's Purchases does, with every booking made with it), a card
@@ -21,6 +23,9 @@ struct BookedPaymentChip: View {
     let code: String?
     /// The order's receipt, host-relative, opened in Quick Look.
     let receiptLink: String?
+    /// What the order was made of, for the ⋯'s Payment details; nil where
+    /// there is no bill to draw.
+    var bill: BookingBill? = nil
 
     @Environment(\.brandTheme) private var brand
     @Environment(\.toastCenter) private var toasts
@@ -28,17 +33,24 @@ struct BookedPaymentChip: View {
     /// is drawn apart from the page.
     @Environment(\.productCardIssuer) private var issuer
     @State private var receipt = ReceiptOpener()
+    @State private var showsDetails = false
 
     var body: some View {
         if !lines.isEmpty || code != nil {
             card
-                .sessionsPeek(isEnabled: receiptLink != nil || code != nil) {
+                .sessionsPeek(isEnabled: hasMenu) {
                     menuItems
                 } preview: {
                     BookedPaymentPeek(lines: lines, code: code)
                         .environment(\.productCardIssuer, issuer)
                 }
                 .receiptPreview(receipt)
+                .sheet(isPresented: $showsDetails) {
+                    if let bill {
+                        BookedPaymentDetailsSheet(bill: bill, lines: lines, receiptLink: receiptLink)
+                            .environment(\.productCardIssuer, issuer)
+                    }
+                }
         }
     }
 
@@ -49,7 +61,7 @@ struct BookedPaymentChip: View {
             : lines
     }
 
-    private var hasMenu: Bool { receiptLink != nil || code != nil }
+    private var hasMenu: Bool { bill != nil || receiptLink != nil || code != nil }
 
     /// A split payment's code belongs to the booking, not to the first
     /// method: it takes its own row after the last one.
@@ -183,34 +195,8 @@ struct BookedPaymentChip: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func tile(_ method: BookedPaymentChipLine.Method?) -> some View {
-        switch method {
-        case .pass(let art):
-            AppIssuerMiniCard(kind: .pass, artURL: art)
-        case .membership(let art):
-            AppIssuerMiniCard(kind: .membership, artURL: art)
-        case .card(let brand, let wallet):
-            if PaymentWalletMark.hasMark(wallet) {
-                // Apple Pay's or Google Pay's own mark, as published, the
-                // width of a card's tile; the 32-point column keeps its
-                // clear space.
-                PaymentWalletMark(wallet: wallet, width: 24)
-            } else {
-                // The card as its brand's own little card, the size of a pass's.
-                SessionsCardBrandTile(brand: brand, width: 24, height: 24 / 1.586)
-            }
-        case .later:
-            // Nothing is paying yet: a blank card, drawn flat.
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                .frame(width: 24, height: 15)
-        case nil:
-            Image(systemName: "receipt")
-                .font(SessionsTypography.rowSubtitle)
-                .foregroundStyle(brand.accentTextColor)
-                .frame(width: SessionsResourceCard.lineHeight, height: SessionsResourceCard.lineHeight)
-                .background(brand.accentTextColor.opacity(0.14), in: Circle())
-        }
+    private func tile(_ method: BookedPaymentChipLine.Method?) -> some View {
+        BookedPaymentTile(method: method)
     }
 
     private var menu: some View {
@@ -235,9 +221,14 @@ struct BookedPaymentChip: View {
         .accessibilityLabel(L10n.string("booking.payment.actions"))
     }
 
-    /// The ⋯'s items, and the press-and-hold peek's: View receipt, Copy
-    /// confirmation code.
+    /// The ⋯'s items, and the press-and-hold peek's: Payment details, View
+    /// receipt, Copy confirmation code — the web's `PaymentRowMenuItems`.
     @ViewBuilder private var menuItems: some View {
+        if bill != nil {
+            Button { showsDetails = true } label: {
+                Label(L10n.string("booking.payment.details"), systemImage: "creditcard")
+            }
+        }
         if let receiptLink {
             Button { receipt.open(receiptLink) } label: {
                 Label(L10n.string("orders.viewReceipt", table: .account), systemImage: "doc.text")
@@ -469,6 +460,46 @@ struct CheckInRowButtons: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(L10n.string("checkIn.actions"))
+        }
+    }
+}
+
+/// What paid, as its mark: a pass's or membership's mini card, a card's
+/// brand tile or wallet mark, a blank card for pay later, or the receipt in
+/// a tinted circle when nothing is named. The payment card's and the
+/// Payment details sheet's, so the two draw one payment alike.
+struct BookedPaymentTile: View {
+    let method: BookedPaymentChipLine.Method?
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        switch method {
+        case .pass(let art):
+            AppIssuerMiniCard(kind: .pass, artURL: art)
+        case .membership(let art):
+            AppIssuerMiniCard(kind: .membership, artURL: art)
+        case .card(let brand, let wallet):
+            if PaymentWalletMark.hasMark(wallet) {
+                // Apple Pay's or Google Pay's own mark, as published, the
+                // width of a card's tile; the 32-point column keeps its
+                // clear space.
+                PaymentWalletMark(wallet: wallet, width: 24)
+            } else {
+                // The card as its brand's own little card, the size of a pass's.
+                SessionsCardBrandTile(brand: brand, width: 24, height: 24 / 1.586)
+            }
+        case .later:
+            // Nothing is paying yet: a blank card, drawn flat.
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                .frame(width: 24, height: 15)
+        case nil:
+            Image(systemName: "receipt")
+                .font(SessionsTypography.rowSubtitle)
+                .foregroundStyle(brand.accentTextColor)
+                .frame(width: SessionsResourceCard.lineHeight, height: SessionsResourceCard.lineHeight)
+                .background(brand.accentTextColor.opacity(0.14), in: Circle())
         }
     }
 }

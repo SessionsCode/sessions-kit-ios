@@ -114,7 +114,9 @@ struct SessionBookingQuery: CachedGraphQLOperation {
         # The party the sheet opens with: the buyer's own place. Sent, an
         # unlimited pass can be offered to buy; the model drops it again once
         # guests make the party bigger than one (BuyablePass.covers).
-        paymentResolution(forGuest: $forGuest, places: 1) {
+        # partialGiftCards: a held gift card short of the order is offered
+        # too, since the sheet takes a card for the rest (giftCardRemainder).
+        paymentResolution(forGuest: $forGuest, places: 1, partialGiftCards: true) {
           covered
           price
           options {

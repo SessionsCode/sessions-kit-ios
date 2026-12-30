@@ -211,7 +211,8 @@ public struct BookingStatusCard: View {
                         BookedPaymentChip(
                             lines: payment?.lines ?? [],
                             code: confirmationCode,
-                            receiptLink: payment?.receiptLink
+                            receiptLink: payment?.receiptLink,
+                            bill: payment?.bill
                         )
                         .padding(.top, SessionsSpacing.md)
                         .transition(.sessionsCollapse)

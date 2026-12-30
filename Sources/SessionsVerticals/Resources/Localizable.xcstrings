@@ -23802,6 +23802,29 @@
         }
       }
     },
+    "booking.payment.details": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Payment details"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détails du paiement"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detalles del pago"
+          }
+        }
+      }
+    },
     "league.signUp.pickDifferentDivision": {
       "extractionState": "manual",
       "localizations": {
