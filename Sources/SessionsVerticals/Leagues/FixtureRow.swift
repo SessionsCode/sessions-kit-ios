@@ -445,3 +445,37 @@ struct FixtureRowSkeleton: View {
         }
     }
 }
+
+extension View {
+    /// A press and hold on a fixture's row: its match card, larger, as its
+    /// page opens on it; under it Open game (the row's tap), then — while
+    /// the viewer may answer — Playing, Absent and Unsure, the chosen one
+    /// ticked, as the row's own marks give them.
+    func fixturePeek(
+        _ fixture: LeagueFixture,
+        answer: LeagueFixture.ViewerAnswer?,
+        open: @escaping () -> Void,
+        onAnswer: @escaping (FixtureAnswer) -> Void
+    ) -> some View {
+        sessionsPeek {
+            Button(action: open) {
+                Label(L10n.string("league.standings.form.openGame"), systemImage: "sportscourt")
+            }
+            if let answer, answer.canRespond {
+                Section(L10n.string("leagues.answer.question", table: .leagues)) {
+                    ForEach(FixtureAnswer.allCases, id: \.self) { option in
+                        Button {
+                            guard answer.answer != option else { return }
+                            onAnswer(option)
+                        } label: {
+                            Label(option.label, systemImage: answer.answer == option ? "checkmark" : option.systemImage)
+                        }
+                    }
+                }
+            }
+        } preview: {
+            FixtureMatchCard(fixture: fixture)
+                .padding(SessionsSpacing.md)
+        }
+    }
+}

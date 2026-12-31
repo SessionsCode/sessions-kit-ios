@@ -1,6 +1,7 @@
 import SwiftUI
 import SessionsDesignSystem
 import SessionsModels
+import SessionsVerticals
 
 // Staff & activity carousels. An empty `items` config means "every public
 // record"; a non-empty config is a curated, ordered subset with optional blurb
@@ -34,6 +35,18 @@ struct StaffCarouselView: View {
                         StaffCard(member: entry.member, blurb: entry.blurb, context: context)
                     }
                     .buttonStyle(.plain)
+                    // Held: their face large, their pronouns and whole bio,
+                    // with their sessions (the tap's own) and the heart.
+                    .sessionsPeek {
+                        Button { onSelect(entry.member.id) } label: {
+                            Label(L10n.string("carousel.peek.moreFrom \(entry.member.name)"), systemImage: "calendar")
+                        }
+                        Section {
+                            FavoriteMenuButton(.instructor(entry.member.id), name: entry.member.name)
+                        }
+                    } preview: {
+                        StaffCarouselPeek(member: entry.member, blurb: entry.blurb, context: context)
+                    }
                 }
             }
         }
@@ -100,6 +113,15 @@ struct ActivityCarouselView: View {
                         ActivityCard(activity: entry.activity, blurb: entry.blurb, context: context)
                     }
                     .buttonStyle(.plain)
+                    // Held: its cover large and the whole description, with
+                    // its dates (the tap's own) under it.
+                    .sessionsPeek {
+                        Button { onSelect(entry.activity.id) } label: {
+                            Label(L10n.string("carousel.peek.moreOf \(entry.activity.name)"), systemImage: "calendar")
+                        }
+                    } preview: {
+                        ActivityCarouselPeek(activity: entry.activity, blurb: entry.blurb, context: context)
+                    }
                 }
             }
         }
@@ -136,6 +158,70 @@ private struct ActivityCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Peeks
+
+/// A staff card held: their photo across the top, their name and pronouns,
+/// and the whole bio the card cuts to three lines.
+private struct StaffCarouselPeek: View {
+    let member: HomeStaffMember
+    let blurb: String?
+    let context: HomeContext
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if member.imageURL != nil {
+                SessionsPeekMedia(height: 280) {
+                    RemoteImage(path: member.imageURL, base: context.assetBaseURL, thumbHash: member.imageThumbhash, contentMode: .fill)
+                        .frame(width: SessionsPeekCard<EmptyView>.width, height: 280)
+                        .clipped()
+                }
+            }
+            SessionsPeekCaption(title: member.name, subtitle: member.pronouns) {
+                if let blurb = blurb?.trimmingCharacters(in: .whitespacesAndNewlines), !blurb.isEmpty {
+                    Text(blurb)
+                        .font(SessionsTypography.body)
+                        .foregroundStyle(brand.surfacePrimaryText)
+                        .lineLimit(8)
+                        .padding(.top, SessionsSpacing.sm)
+                }
+            }
+        }
+    }
+}
+
+/// An activity card held: its cover large, its name and the whole
+/// description.
+private struct ActivityCarouselPeek: View {
+    let activity: HomeActivity
+    let blurb: String?
+    let context: HomeContext
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if activity.coverImageURL != nil {
+                SessionsPeekMedia(height: 200) {
+                    RemoteImage(path: activity.coverImageURL, base: context.assetBaseURL, thumbHash: activity.coverImageThumbhash, contentMode: .fill)
+                        .frame(width: SessionsPeekCard<EmptyView>.width, height: 200)
+                        .clipped()
+                }
+            }
+            SessionsPeekCaption(title: activity.name) {
+                if let blurb = blurb?.trimmingCharacters(in: .whitespacesAndNewlines), !blurb.isEmpty {
+                    Text(blurb)
+                        .font(SessionsTypography.body)
+                        .foregroundStyle(brand.surfacePrimaryText)
+                        .lineLimit(8)
+                        .padding(.top, SessionsSpacing.sm)
+                }
+            }
+        }
     }
 }
 

@@ -17,6 +17,7 @@ struct MyScheduleContent: View {
     @Environment(\.businessVocabulary) private var vocabulary
     @Environment(\.buyerPresentation) private var presentation
     @Environment(CarouselPresenter.self) private var carousel
+    @Environment(\.pushBuyerRoute) private var pushBuyerRoute
     let schedule: AccountScheduleModel
     let mode: ScheduleViewMode
     /// Upcoming only, under its own heading (the account's list).
@@ -175,20 +176,81 @@ struct MyScheduleContent: View {
     /// through the list's other bookings.
     @ViewBuilder
     private func sessionLink(_ row: AccountModel.BookingRow, @ViewBuilder label: () -> some View) -> some View {
-        if presentation == .push {
-            NavigationLink(value: BuyerRoute.session(id: row.sessionId, handle: session.handle, title: row.title, preview: .init(row.preview)), label: label)
-        } else {
-            Button {
-                let refs = schedule.rows.compactMap { row -> SessionRef? in
-                    guard let start = row.startAt?.date else { return nil }
-                    return SessionRef(id: row.sessionId, handle: session.handle, title: row.title, startAt: start, endAt: row.endAt?.date, preview: row.preview)
+        Group {
+            if presentation == .push {
+                NavigationLink(value: route(row), label: label)
+            } else {
+                Button {
+                    present(row)
+                } label: {
+                    label().contentShape(Rectangle())
                 }
-                carousel.present(items: refs, selection: row.sessionId)
-            } label: {
-                label().contentShape(Rectangle())
             }
         }
+        // A press and hold: the session larger, with View session (the
+        // tap's own) and the way to the door under it. The tap is unchanged.
+        .bookingRowPeek(row.peekContent, open: openFromPeek(row))
     }
+
+    private func route(_ row: AccountModel.BookingRow) -> BuyerRoute {
+        BuyerRoute.session(id: row.sessionId, handle: session.handle, title: row.title, preview: .init(row.preview))
+    }
+
+    /// The session sheet, swiping through the list's other bookings.
+    private func present(_ row: AccountModel.BookingRow) {
+        let refs = schedule.rows.compactMap { row -> SessionRef? in
+            guard let start = row.startAt?.date else { return nil }
+            return SessionRef(id: row.sessionId, handle: session.handle, title: row.title, startAt: start, endAt: row.endAt?.date, preview: row.preview)
+        }
+        carousel.present(items: refs, selection: row.sessionId)
+    }
+
+    /// What the peek's View session does: the row's own tap. A stack that
+    /// can't be pushed onto from here leaves it out.
+    private func openFromPeek(_ row: AccountModel.BookingRow) -> (() -> Void)? {
+        guard presentation == .push else { return { present(row) } }
+        guard let pushBuyerRoute else { return nil }
+        let route = route(row)
+        return { pushBuyerRoute(route) }
+    }
+}
+
+extension AccountModel.BookingRow {
+    /// What the row's press and hold shows (``BookingRowPeek``). Inside the
+    /// business's own app, so no business name over the title.
+    var peekContent: BookingRowPeekContent {
+        BookingRowPeekContent(
+            title: title,
+            start: startAt?.date,
+            end: endAt?.date,
+            locationName: locationName,
+            locationAddress: locationAddress,
+            instructors: instructors.map(\.name),
+            cover: cover,
+            status: status == "confirmed"
+                ? nil
+                : .init(AccountStatus.label(status), tone: AccountStatus.bookingTone(status)),
+            description: description
+        )
+    }
+}
+
+extension EnvironmentValues {
+    /// Pushes a route onto the account's own stack, for what a row's press
+    /// and hold opens (a value link can't be followed from a menu). Nil
+    /// outside a stack the account owns.
+    @Entry var pushBuyerRoute: PushBuyerRouteAction? = nil
+}
+
+/// Pushes onto the account's stack (see `EnvironmentValues.pushBuyerRoute`).
+/// Equal to any other, so reading it never invalidates a row: the account's
+/// stack is the same stack for the life of the account.
+struct PushBuyerRouteAction: Equatable {
+    let perform: @MainActor (BuyerRoute) -> Void
+
+    @MainActor func callAsFunction(_ route: BuyerRoute) { perform(route) }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
 }
 
 // MARK: - Challenges (account embed)

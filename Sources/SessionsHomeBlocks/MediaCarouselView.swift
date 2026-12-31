@@ -28,6 +28,20 @@ struct MediaCarouselView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(item.heading ?? item.subheading ?? "Photo")
+                            // Held: the photo larger with its caption, and
+                            // View (the tap's lightbox) and Share under it.
+                            .sessionsPeek {
+                                Button { lightboxIndex = index } label: {
+                                    Label(L10n.string("media.peek.view"), systemImage: "photo")
+                                }
+                                if let url = HomeAssetURL.resolve(item.image?.url, base: context.assetBaseURL) {
+                                    ShareLink(item: url) {
+                                        Label(SessionsLinkShareWays.actionLabel, systemImage: "square.and.arrow.up")
+                                    }
+                                }
+                            } preview: {
+                                MediaPeek(item: item, context: context)
+                            }
                         }
                     }
                     .scrollTargetLayout()
@@ -67,6 +81,26 @@ private struct LightboxPresentation<Item: Identifiable, Sheet: View>: ViewModifi
         #else
         content.sheet(item: item, content: sheet)
         #endif
+    }
+}
+
+/// A photo held: the whole picture at the card's width, then its heading
+/// and line.
+private struct MediaPeek: View {
+    let item: MediaCarouselItem
+    let context: HomeContext
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SessionsPeekMedia(height: 260) {
+                RemoteImage(path: item.image?.url, base: context.assetBaseURL, thumbHash: item.image?.thumbhash, contentMode: .fill)
+                    .frame(width: SessionsPeekCard<EmptyView>.width, height: 260)
+                    .clipped()
+            }
+            if let heading = item.heading?.trimmingCharacters(in: .whitespacesAndNewlines), !heading.isEmpty {
+                SessionsPeekCaption(title: heading, subtitle: item.subheading)
+            }
+        }
     }
 }
 

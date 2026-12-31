@@ -1,6 +1,9 @@
 import SwiftUI
 import SessionsDesignSystem
 import SessionsVerticals
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// A Linktree-style grid of external link tiles, optionally followed by the
 /// business's social links. Mirrors the web links-grid block (including its
@@ -70,6 +73,7 @@ private struct LinkTile: View {
             .sessionsCardSurface(padding: SessionsSpacing.md)
         }
         .buttonStyle(.plain)
+        .modifier(LinkTileMenu(url: HomeAssetURL.resolve(item.url, base: context.assetBaseURL), title: item.heading, onOpenURL: onOpenURL))
     }
 
     @ViewBuilder
@@ -109,5 +113,44 @@ private struct SocialTile: View {
             .sessionsCardSurface(padding: SessionsSpacing.md)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A link tile held: the tile lifted, with Open (its tap), Copy link and
+/// Share — what a link offers anywhere on the phone.
+private struct LinkTileMenu: ViewModifier {
+    let url: URL?
+    let title: String
+    let onOpenURL: @MainActor (URL) -> Void
+
+    @Environment(\.brandTheme) private var brand
+
+    func body(content: Content) -> some View {
+        if let url {
+            content
+                #if !os(macOS)
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+                #endif
+                .contextMenu {
+                    Button { onOpenURL(url) } label: {
+                        Label(L10n.string("links.peek.open"), systemImage: "arrow.up.forward.app")
+                    }
+                    Section {
+                        Button {
+                            #if canImport(UIKit)
+                            UIPasteboard.general.url = url
+                            #endif
+                            ToastCenter.shared.show(.success(SessionsLinkShareWays.linkCopied))
+                        } label: {
+                            Label(L10n.string("links.peek.copyLink"), systemImage: "link")
+                        }
+                        ShareLink(item: url, subject: Text(title)) {
+                            Label(SessionsLinkShareWays.actionLabel, systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
+        } else {
+            content
+        }
     }
 }

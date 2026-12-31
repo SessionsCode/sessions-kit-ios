@@ -445,10 +445,14 @@ private struct PurchaseOrderRowButton: View {
                     .buttonStyle(.plain)
                     .disabled(receipt.isOpening)
                     .accessibilityHint(L10n.string("orders.viewReceipt", table: .account))
-                    .contextMenu {
+                    // A press and hold: the order whole — every line, how
+                    // it was paid, the total — with View receipt under it.
+                    .sessionsPeek {
                         Button { receipt.open(link) } label: {
                             Label(L10n.string("orders.viewReceipt", table: .account), systemImage: "doc.text")
                         }
+                    } preview: {
+                        OrderPeek(order: order, showsBusiness: showsBusiness)
                     }
             } else {
                 content

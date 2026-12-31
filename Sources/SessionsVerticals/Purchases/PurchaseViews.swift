@@ -18,6 +18,9 @@ public struct PurchasesScreen: View {
     @State private var model: OwnedProductsModel?
     @State private var filter = PurchaseFilter()
     @State private var showsOrders = false
+    /// A purchase its row's press and hold opened (View details): the same
+    /// page its tap pushes.
+    @State private var peeked: OwnedProduct?
     /// Set for a white-label app, which only lists its own business.
     let businessHandle: String?
     /// The business the orders are scoped to: Go's account inside one
@@ -102,6 +105,11 @@ public struct PurchasesScreen: View {
                 await model?.load()
             }
         }
+        .navigationDestination(item: $peeked) { purchase in
+            PurchaseDetailView(purchase: purchase, showsBusiness: !isScoped) {
+                await model?.load()
+            }
+        }
         .navigationDestination(isPresented: $showsOrders) {
             PurchaseOrdersScreen(scope: scope, showsBusiness: !isScoped)
         }
@@ -162,6 +170,7 @@ public struct PurchasesScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .purchasePeek(purchase, showsBusiness: !isScoped) { peeked = purchase }
                 if purchase.id != products.last?.id {
                     Divider().padding(.leading, SessionsSpacing.md + ProductMiniCard.Size.list.width + SessionsSpacing.md)
                 }

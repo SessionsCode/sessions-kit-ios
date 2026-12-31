@@ -151,14 +151,7 @@ private struct MyReviewRow: View {
                 }
             }
             Spacer(minLength: 0)
-            Menu {
-                Button(action: onUpdate) {
-                    Label(L10n.string("reviews.mine.update", table: .reviews), systemImage: "pencil")
-                }
-                Button(role: .destructive, action: onDelete) {
-                    Label(L10n.string("reviews.mine.delete", table: .reviews), systemImage: "trash")
-                }
-            } label: {
+            Menu { menuItems } label: {
                 Image(systemName: "ellipsis")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.sessionsSubduedText)
@@ -168,14 +161,81 @@ private struct MyReviewRow: View {
             .accessibilityLabel(Text(L10n.string("reviews.mine.menuLabel", table: .reviews)))
         }
         .sessionsCardSurface(padding: SessionsSpacing.md)
-        .contextMenu {
-            Button(action: onUpdate) {
-                Label(L10n.string("reviews.mine.update", table: .reviews), systemImage: "pencil")
+        // A press and hold: the review whole (the row cuts it at four
+        // lines), with the ⋯'s own items under it.
+        .sessionsPeek { menuItems } preview: {
+            MyReviewPeek(review: review)
+        }
+    }
+
+    /// The ⋯'s items, and the press and hold's: Update, then Delete.
+    @ViewBuilder
+    private var menuItems: some View {
+        Button(action: onUpdate) {
+            Label(L10n.string("reviews.mine.update", table: .reviews), systemImage: "pencil")
+        }
+        Divider()
+        Button(role: .destructive, action: onDelete) {
+            Label(L10n.string("reviews.mine.delete", table: .reviews), systemImage: "trash")
+        }
+    }
+}
+
+/// A review of the viewer's, whole: who it's of, the stars and the day,
+/// every word of it, and the business's answer.
+private struct MyReviewPeek: View {
+    let review: MyReview
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+            HStack(alignment: .center, spacing: SessionsSpacing.md) {
+                ReviewTargetAvatar(target: review.target, size: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(review.targetName)
+                        .font(SessionsTypography.sectionTitle)
+                        .foregroundStyle(brand.surfacePrimaryText)
+                    if review.staffName != nil {
+                        Text(review.businessName)
+                            .font(SessionsTypography.rowSubtitle)
+                            .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                    }
+                }
             }
-            Button(role: .destructive, action: onDelete) {
-                Label(L10n.string("reviews.mine.delete", table: .reviews), systemImage: "trash")
+            HStack(spacing: SessionsSpacing.sm) {
+                StarRatingDisplay(rating: review.rating)
+                Text(SessionsDateFormat.date(review.createdAt))
+                    .font(SessionsTypography.caption)
+                    .foregroundStyle(brand.surfacePrimaryTextSubdued)
+            }
+            if let body = review.body?.nilIfBlank {
+                Text(body)
+                    .font(SessionsTypography.body)
+                    .foregroundStyle(brand.surfacePrimaryText)
+                    .lineLimit(14)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let response = review.response?.nilIfBlank {
+                VStack(alignment: .leading, spacing: SessionsSpacing.xs) {
+                    Text(L10n.string("reviews.mine.responseHeading", table: .reviews))
+                        .font(SessionsTypography.caption.weight(.semibold))
+                        .foregroundStyle(brand.surfacePrimaryText)
+                    Text(response)
+                        .font(SessionsTypography.rowSubtitle)
+                        .foregroundStyle(brand.surfacePrimaryTextSubdued)
+                        .lineLimit(8)
+                }
+                .padding(SessionsSpacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    brand.accentColor.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: brand.radii.nested.sm, style: .continuous)
+                )
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(SessionsPeekCaption.inset)
     }
 }
 

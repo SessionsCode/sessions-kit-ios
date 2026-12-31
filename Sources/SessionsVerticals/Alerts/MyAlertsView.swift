@@ -391,6 +391,10 @@ private struct MyAlertRow: View {
             .accessibilityLabel(Text(L10n.string("alerts.list.menuLabel", table: .bookings)))
         }
         .sessionsCardSurface(padding: SessionsSpacing.md)
+        // The lifted card in the card's own corners.
+        #if !os(macOS)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
+        #endif
         .contextMenu { menuItems }
     }
 
@@ -467,6 +471,7 @@ private struct MyAlertRow: View {
                 )
             }
         }
+        Divider()
         Button(role: .destructive, action: onDelete) {
             Label(L10n.string("alerts.list.delete", table: .bookings), systemImage: "trash")
         }

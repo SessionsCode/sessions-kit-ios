@@ -93,6 +93,7 @@ public struct BuyerAccountView: View {
     public var body: some View {
         if presentation == .push {
             NavigationStack(path: $path) { page }
+                .environment(\.pushBuyerRoute, PushBuyerRouteAction { path.append($0) })
         } else {
             page
                 .accountRouteSheet($presentedRoute, challenges: loadedChallenges) { await model?.load() }
@@ -467,6 +468,7 @@ public struct BuyerAccountView: View {
                         PurchaseCard(row: purchase)
                     }
                     .buttonStyle(.plain)
+                    .purchasePeek(purchase) { open(.purchase(purchase)) }
                 }
             }
         }
@@ -482,6 +484,15 @@ public struct BuyerAccountView: View {
                         ChallengeProgressCard(item: item)
                     }
                     .buttonStyle(.plain)
+                    // A press and hold: the challenge larger — its dates,
+                    // how far along, what it asks — with View challenge.
+                    .sessionsPeek {
+                        Button { open(.challenge(item)) } label: {
+                            Label(L10n.string("challenges.view"), systemImage: "trophy")
+                        }
+                    } preview: {
+                        ChallengePeek(item: item)
+                    }
                 }
             }
         }
@@ -617,6 +628,41 @@ private struct ChallengeProgressCard: View {
                     }
                 }
                 Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+/// A challenge, larger: when it runs, its ring and how many sessions are
+/// done, and what it asks.
+private struct ChallengePeek: View {
+    let item: ChallengesModel.ChallengeItem
+
+    @Environment(\.brandTheme) private var brand
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SessionsSpacing.md) {
+            SessionsPeekCaption(
+                eyebrow: ChallengeFormat.dateRange(item.startAt, item.endAt),
+                title: item.name,
+                subtitle: item.description?.nilIfBlank
+            ) {
+                if let progress = item.progress {
+                    HStack(spacing: SessionsSpacing.md) {
+                        ProgressRing(progress: progress.fraction, lineWidth: 8) {
+                            Text("\(Int((progress.fraction * 100).rounded()))%")
+                                .font(.caption.weight(.bold))
+                        }
+                        .frame(width: 64, height: 64)
+                        Text(progress.isComplete
+                            ? L10n.string("challenges.progress.complete")
+                            : "\(progress.completed) / \(item.goalSessionCount)")
+                            .font(SessionsTypography.sectionTitle)
+                            .foregroundStyle(brand.surfacePrimaryText)
+                            .monospacedDigit()
+                    }
+                    .padding(.top, SessionsSpacing.sm)
+                }
             }
         }
     }

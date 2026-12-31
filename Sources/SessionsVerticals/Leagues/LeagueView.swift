@@ -419,8 +419,14 @@ struct LeagueScheduleList: View {
     }
 
     @Environment(\.brandTheme) private var brand
+    /// A game its row's press and hold opened (Open game).
+    @State private var openedFixture: VerticalsRoute?
 
     var body: some View {
+        list.opensVerticalsRoute($openedFixture)
+    }
+
+    private var list: some View {
         VStack(alignment: .leading, spacing: SessionsSpacing.md) {
             if !memberTeams.isEmpty || filteredOtherTeam != nil {
                 Picker(L10n.string("league.schedule.filter"), selection: $schedule.teamFilter) {
@@ -464,6 +470,13 @@ struct LeagueScheduleList: View {
                         }
                         .buttonStyle(.plain)
                         .fixtureAnswerControl(answer) { picked in
+                            Task { await schedule.respond(picked, to: fixture) }
+                        }
+                        // A press and hold: the game's own card, larger, with
+                        // Open game and the viewer's answer under it.
+                        .fixturePeek(fixture, answer: answer, open: {
+                            openedFixture = .fixture(id: fixture.id, title: fixture.title)
+                        }) { picked in
                             Task { await schedule.respond(picked, to: fixture) }
                         }
                         .onAppear {

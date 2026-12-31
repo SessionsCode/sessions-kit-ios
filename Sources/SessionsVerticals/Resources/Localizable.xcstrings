@@ -6380,6 +6380,12 @@
             "state": "translated",
             "value": "Ouvrir dans Plans"
           }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir en Apple Maps"
+          }
         }
       }
     },
@@ -6396,6 +6402,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvrir dans Google Maps"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir en Google Maps"
           }
         }
       }

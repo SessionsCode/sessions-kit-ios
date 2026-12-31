@@ -317,6 +317,7 @@ struct BuyerPassesList: View {
                         PurchaseCard(row: purchase).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .purchasePeek(purchase) { onOpen(purchase) }
                 }
             }
         }

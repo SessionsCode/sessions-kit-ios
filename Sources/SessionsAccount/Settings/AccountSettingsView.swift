@@ -378,25 +378,7 @@ public struct AccountSettingsView: View {
                 StatusBadge(L10n.string("settings.default"), tone: .accent)
             }
             Menu {
-                if !card.isDefault {
-                    Button(L10n.string("settings.makeDefault"), systemImage: "star") {
-                        Task { await model.setDefault(card) }
-                    }
-                }
-                Button(L10n.string("action.remove"), systemImage: "trash", role: .destructive) {
-                    confirmation = ConfirmationRequest(
-                        title: L10n.string("settings.removeCard.title \(card.display)"),
-                        message: card.isDefault
-                            ? L10n.string("settings.removeCard.messageDefault")
-                            : L10n.string("settings.removeCard.message"),
-                        confirmLabel: L10n.string("settings.removeCard.button"),
-                        illustration: .remove,
-                        successMessage: L10n.string("settings.removeCard.success \(card.display)"),
-                        failureMessage: L10n.string("settings.removeCard.failure \(card.display)")
-                    ) {
-                        try await model.remove(card)
-                    }
-                }
+                cardActions(card, model: model)
             } label: {
                 Image(systemName: "ellipsis")
                     .foregroundStyle(Color.sessionsSubduedText)
@@ -407,6 +389,34 @@ public struct AccountSettingsView: View {
         }
         .padding(.leading, SessionsSpacing.md)
         .padding(.vertical, SessionsSpacing.xs)
+        // A press and hold anywhere on the row: the ⋯'s own items.
+        .contentShape(Rectangle())
+        .contextMenu { cardActions(card, model: model) }
+    }
+
+    /// The card's ⋯ items, and its press and hold's: Make default, then Remove.
+    @ViewBuilder
+    private func cardActions(_ card: AccountSettingsModel.Card, model: AccountSettingsModel) -> some View {
+        if !card.isDefault {
+            Button(L10n.string("settings.makeDefault"), systemImage: "star") {
+                Task { await model.setDefault(card) }
+            }
+        }
+        Divider()
+        Button(L10n.string("action.remove"), systemImage: "trash", role: .destructive) {
+            confirmation = ConfirmationRequest(
+                title: L10n.string("settings.removeCard.title \(card.display)"),
+                message: card.isDefault
+                    ? L10n.string("settings.removeCard.messageDefault")
+                    : L10n.string("settings.removeCard.message"),
+                confirmLabel: L10n.string("settings.removeCard.button"),
+                illustration: .remove,
+                successMessage: L10n.string("settings.removeCard.success \(card.display)"),
+                failureMessage: L10n.string("settings.removeCard.failure \(card.display)")
+            ) {
+                try await model.remove(card)
+            }
+        }
     }
 
     /// Sign out and Delete account: the last card, as rows.

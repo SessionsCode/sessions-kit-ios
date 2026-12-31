@@ -393,6 +393,7 @@ private struct DiscoveryContent: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .modifier(businessPeek(summary))
                         }
                     }
                 case .activities:
@@ -408,6 +409,7 @@ private struct DiscoveryContent: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .modifier(activityPeek(activity, business: business))
                             }
                         }
                     }
@@ -415,6 +417,55 @@ private struct DiscoveryContent: View {
             }
             .opacity(!searching && model.nearbyRefreshing ? 0.4 : 1)
         }
+    }
+
+    /// A business card's long press: the business larger — its band, name,
+    /// where and what's on next — with its Home, Book, the viewer's account
+    /// there and the heart under it.
+    private func businessPeek(_ summary: DiscoveryModel.BusinessSummary) -> DiscoveryPeekModifier {
+        let business = summary.business
+        return DiscoveryPeekModifier(business: business, open: openBusiness(business), host: host, navigate: open) {
+            DiscoveryBusinessPeek(
+                business: business,
+                origin: model.origin,
+                title: business.name,
+                subtitle: model.metaLabel(summary),
+                lines: summary.activities.map { ($0.name, model.activityWhen($0)) }
+            )
+        }
+    }
+
+    /// An activity row's long press: the activity over its business's band,
+    /// with its next session, the business's Home, Book and the heart.
+    private func activityPeek(_ activity: DiscoveryActivityNode, business: DiscoveryBusiness) -> DiscoveryPeekModifier {
+        let place = (activity.availableLocations ?? []).compactMap { $0.name?.nilIfBlank ?? $0.addressCity?.nilIfBlank }.first
+        return DiscoveryPeekModifier(
+            business: business,
+            open: (
+                L10n.string("schedule.peek.open", table: .schedule),
+                "arrow.up.forward.app",
+                { openActivity(activity, business: business) }
+            ),
+            alsoOpensBusiness: true,
+            host: host,
+            navigate: open
+        ) {
+            DiscoveryBusinessPeek(
+                business: business,
+                origin: model.origin,
+                eyebrow: business.name,
+                title: activity.name,
+                subtitle: [model.activityWhen(activity), place].compactMap { $0 }.joined(separator: " · ").nilIfBlank
+            )
+        }
+    }
+
+    private func openBusiness(_ business: DiscoveryBusiness) -> (String, String, () -> Void) {
+        (
+            L10n.string("schedule.peek.open", table: .schedule),
+            "arrow.up.forward.app",
+            { open(.business(handle: business.handle, name: business.name, brand: business.brandTheme, preview: business.pagePreview)) }
+        )
     }
 
     private func openActivity(_ activity: DiscoveryActivityNode, business: DiscoveryBusiness) {
@@ -559,5 +610,70 @@ private struct HeroEmoji: View {
         }
         .padding(.bottom, SessionsSpacing.xs)
         .accessibilityHidden(true)
+    }
+}
+
+/// A Discover card's long press, in the business's own colours: the peek,
+/// then the tap's own destination, Book (its Schedule), the viewer's account
+/// there when signed in, and the heart last.
+struct DiscoveryPeekModifier: ViewModifier {
+    let business: DiscoveryBusiness
+    let primary: (title: String, systemImage: String, action: () -> Void)
+    var alsoOpensBusiness = false
+    let host: VerticalsHost
+    let destination: (DiscoveryDestination) -> Void
+    let preview: () -> DiscoveryBusinessPeek
+
+    init(
+        business: DiscoveryBusiness,
+        open primary: (String, String, () -> Void),
+        alsoOpensBusiness: Bool = false,
+        host: VerticalsHost,
+        navigate destination: @escaping (DiscoveryDestination) -> Void,
+        preview: @escaping () -> DiscoveryBusinessPeek
+    ) {
+        self.business = business
+        self.primary = (primary.0, primary.1, primary.2)
+        self.alsoOpensBusiness = alsoOpensBusiness
+        self.host = host
+        self.destination = destination
+        self.preview = preview
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .sessionsPeek {
+                Button(action: primary.action) {
+                    Label(primary.title, systemImage: primary.systemImage)
+                }
+                Section {
+                    if alsoOpensBusiness {
+                        Button {
+                            destination(.business(handle: business.handle, name: business.name, brand: business.brandTheme, preview: business.pagePreview))
+                        } label: {
+                            Label(L10n.format("sessionDetail.moreFromBusiness %@", business.name), systemImage: "storefront")
+                        }
+                    }
+                    Button {
+                        destination(.schedule(handle: business.handle, name: business.name, brand: business.brandTheme))
+                    } label: {
+                        Label(L10n.string("discover.favoriteBook", table: .discovery), systemImage: "calendar.badge.plus")
+                    }
+                    if host.isSignedIn {
+                        Button {
+                            destination(.account(handle: business.handle, name: business.name, brand: business.brandTheme))
+                        } label: {
+                            Label(L10n.string("discover.favoriteAccount", table: .discovery), systemImage: "person.crop.circle")
+                        }
+                    }
+                }
+                Section {
+                    FavoriteMenuButton(.business(business.id), name: business.name)
+                }
+            } preview: {
+                preview()
+            }
+            // The peek and its menu wear the business's colours, as its card.
+            .discoveryBrand(business)
     }
 }

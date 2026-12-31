@@ -247,6 +247,16 @@ public struct BusinessScheduleScreen: View {
     private func apply() {
         guard let request else { return }
         self.request = nil
+        perform(request)
+    }
+
+    /// A row's long press: the schedule filtered to its class's dates.
+    private func showDates(of row: ScheduleSession) {
+        guard let id = row.activityId else { return }
+        perform(.activity(id))
+    }
+
+    private func perform(_ request: ScheduleRequest) {
         // A searched or filtered schedule opens the search button into its
         // screen, where the filter shows on its chip.
         if presentation == .searchButton {
@@ -329,7 +339,10 @@ public struct BusinessScheduleScreen: View {
                             onSelect: { onOpenSession($0, ordered) },
                             onVisibilityChange: { id, visible in
                                 if visible { visibleSessionIDs.insert(id) } else { visibleSessionIDs.remove(id) }
-                            }
+                            },
+                            repeating: repeating,
+                            onMoreOf: showDates(of:),
+                            onMoreFrom: { perform(.staff($0)) }
                         )
                     }
                 } else {
@@ -357,7 +370,10 @@ public struct BusinessScheduleScreen: View {
                                         marksBooked: true,
                                         locations: locations,
                                         selectedLocation: selectedLocation,
-                                        onSelect: { onOpenSession($0, ordered) }
+                                        onSelect: { onOpenSession($0, ordered) },
+                                        repeating: repeating,
+                                        onMoreOf: showDates(of:),
+                                        onMoreFrom: { perform(.staff($0)) }
                                     )
                                 }
                                 .padding(.horizontal, SessionsSpacing.lg)
@@ -433,7 +449,10 @@ public struct BusinessScheduleScreen: View {
                                     onReachRow: { await model.loadMoreIfNeeded(currentItem: $0) },
                                     onVisibilityChange: { id, visible in
                                         if visible { visibleSessionIDs.insert(id) } else { visibleSessionIDs.remove(id) }
-                                    }
+                                    },
+                                    repeating: repeating,
+                                    onMoreOf: showDates(of:),
+                                    onMoreFrom: { perform(.staff($0)) }
                                 )
                             }
                         }
@@ -582,6 +601,15 @@ struct ScheduleDayList: View {
     var onReachRow: @MainActor (ScheduleSession) async -> Void = { _ in }
     /// Reports when a row crosses the 50%-visible threshold.
     var onVisibilityChange: @MainActor (ID, Bool) -> Void = { _, _ in }
+    /// A press and hold peeks at the row's session (off for the skeleton).
+    var peeks = true
+    /// The classes with more than one date here, whose long press offers
+    /// "More dates for …".
+    var repeating: Set<ID> = []
+    /// The schedule filtered to a class's dates, or to an instructor's
+    /// sessions, from a row's long press; nil leaves them out.
+    var onMoreOf: (@MainActor (ScheduleSession) -> Void)? = nil
+    var onMoreFrom: (@MainActor (String) -> Void)? = nil
 
     var body: some View {
         SessionsCard(padding: 0) {
@@ -605,6 +633,7 @@ struct ScheduleDayList: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .scheduleSessionPeek(row, isEnabled: peeks, actions: peekActions(row))
                     // Where the session's page zooms out of, when the list zooms.
                     .sessionZoomSource(row.id.rawValue)
                     // A stable id, so a refresh can bring this row back into view.
@@ -620,6 +649,15 @@ struct ScheduleDayList: View {
             // corners, as the web's clipped day list and Android's card do.
             .clipShape(RoundedRectangle(cornerRadius: brand.radii.card, style: .continuous))
         }
+    }
+    /// A row's long press: its page, then the class's other dates (when it
+    /// has more than one here) and its instructors' sessions.
+    private func peekActions(_ row: ScheduleSession) -> ScheduleSessionPeekActions {
+        var actions = ScheduleSessionPeekActions(open: { onSelect(row) }, moreFrom: onMoreFrom)
+        if let onMoreOf, let activity = row.activityId, repeating.contains(activity) {
+            actions.moreOf = { onMoreOf(row) }
+        }
+        return actions
     }
 }
 
@@ -652,7 +690,7 @@ public struct ScheduleSkeleton: View {
 
     /// `count` placeholder rows in the day list's own card.
     public static func dayList(rows count: Int) -> some View {
-        ScheduleDayList(rows: placeholderRows(count), onSelect: { _ in })
+        ScheduleDayList(rows: placeholderRows(count), onSelect: { _ in }, peeks: false)
             .skeleton()
     }
 

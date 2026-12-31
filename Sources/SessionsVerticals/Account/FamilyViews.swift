@@ -155,45 +155,56 @@ struct FamilySection: View {
             }
             Spacer(minLength: SessionsSpacing.sm)
             Menu {
-                if member.isChild {
-                    Button { sheet = .update(member) } label: {
-                        Label(L10n.string("common.update", table: .account), systemImage: "pencil")
-                    }
-                }
-                if member.consentPending {
-                    Button { Task { await model.resendConsent(member) } } label: {
-                        Label(L10n.string("family.resendConsent", table: .account), systemImage: "paperplane")
-                    }
-                }
-                if member.consentMissing {
-                    Button { sheet = .consent(member) } label: {
-                        Label(L10n.string("family.giveConsent", table: .account), systemImage: "signature")
-                    }
-                }
-                if member.canGraduate {
-                    Button { sheet = .graduate(member) } label: {
-                        Label(L10n.string("family.graduate", table: .account), systemImage: "person.badge.shield.checkmark")
-                    }
-                }
-                Button(role: .destructive) {
-                    confirmation = ConfirmationRequest(
-                        title: L10n.format("family.removeHeading", table: .account, member.name),
-                        message: L10n.format("family.removeBody", table: .account, member.name),
-                        confirmLabel: L10n.string("family.removeConfirm", table: .account),
-                        illustration: .remove,
-                        successMessage: L10n.format("family.removed", table: .account, member.name),
-                        failureMessage: L10n.format("family.removeFailed", table: .account, member.name),
-                        perform: { try await model.remove(member) }
-                    )
-                } label: {
-                    Label(L10n.string("common.remove", table: .account), systemImage: "person.badge.minus")
-                }
+                memberActions(member, model: model)
             } label: {
                 AccountRowMenuLabel()
             }
             .accessibilityLabel(L10n.format("common.actionsFor", table: .account, member.name))
         }
         .padding(SessionsSpacing.md)
+        // A press and hold anywhere on the row: the ⋯'s own items.
+        .contentShape(Rectangle())
+        .contextMenu { memberActions(member, model: model) }
+    }
+
+    /// The member's ⋯ items, and its press and hold's: Update, the consent
+    /// steps, Graduate, then Remove.
+    @ViewBuilder
+    private func memberActions(_ member: FamilyModel.Member, model: FamilyModel) -> some View {
+        if member.isChild {
+            Button { sheet = .update(member) } label: {
+                Label(L10n.string("common.update", table: .account), systemImage: "pencil")
+            }
+        }
+        if member.consentPending {
+            Button { Task { await model.resendConsent(member) } } label: {
+                Label(L10n.string("family.resendConsent", table: .account), systemImage: "paperplane")
+            }
+        }
+        if member.consentMissing {
+            Button { sheet = .consent(member) } label: {
+                Label(L10n.string("family.giveConsent", table: .account), systemImage: "signature")
+            }
+        }
+        if member.canGraduate {
+            Button { sheet = .graduate(member) } label: {
+                Label(L10n.string("family.graduate", table: .account), systemImage: "person.badge.shield.checkmark")
+            }
+        }
+        Divider()
+        Button(role: .destructive) {
+            confirmation = ConfirmationRequest(
+                title: L10n.format("family.removeHeading", table: .account, member.name),
+                message: L10n.format("family.removeBody", table: .account, member.name),
+                confirmLabel: L10n.string("family.removeConfirm", table: .account),
+                illustration: .remove,
+                successMessage: L10n.format("family.removed", table: .account, member.name),
+                failureMessage: L10n.format("family.removeFailed", table: .account, member.name),
+                perform: { try await model.remove(member) }
+            )
+        } label: {
+            Label(L10n.string("common.remove", table: .account), systemImage: "person.badge.minus")
+        }
     }
 
     private func inviteRow(_ invite: FamilyModel.Invite, model: FamilyModel) -> some View {
@@ -209,25 +220,33 @@ struct FamilySection: View {
             }
             Spacer(minLength: SessionsSpacing.sm)
             Menu {
-                Button(role: .destructive) {
-                    confirmation = ConfirmationRequest(
-                        title: L10n.format("family.revokeHeading", table: .account, invite.email),
-                        message: L10n.string("family.revokeBody", table: .account),
-                        confirmLabel: L10n.string("family.revokeConfirm", table: .account),
-                        illustration: .lock,
-                        successMessage: L10n.format("family.revoked", table: .account, invite.email),
-                        failureMessage: L10n.format("family.revokeFailed", table: .account, invite.email),
-                        perform: { try await model.revoke(invite) }
-                    )
-                } label: {
-                    Label(L10n.string("family.revokeInvite", table: .account), systemImage: "xmark.circle")
-                }
+                inviteActions(invite, model: model)
             } label: {
                 AccountRowMenuLabel()
             }
             .accessibilityLabel(L10n.format("common.actionsFor", table: .account, invite.email))
         }
         .padding(SessionsSpacing.md)
+        .contentShape(Rectangle())
+        .contextMenu { inviteActions(invite, model: model) }
+    }
+
+    /// The invite's ⋯ item, and its press and hold's: Revoke.
+    @ViewBuilder
+    private func inviteActions(_ invite: FamilyModel.Invite, model: FamilyModel) -> some View {
+        Button(role: .destructive) {
+            confirmation = ConfirmationRequest(
+                title: L10n.format("family.revokeHeading", table: .account, invite.email),
+                message: L10n.string("family.revokeBody", table: .account),
+                confirmLabel: L10n.string("family.revokeConfirm", table: .account),
+                illustration: .lock,
+                successMessage: L10n.format("family.revoked", table: .account, invite.email),
+                failureMessage: L10n.format("family.revokeFailed", table: .account, invite.email),
+                perform: { try await model.revoke(invite) }
+            )
+        } label: {
+            Label(L10n.string("family.revokeInvite", table: .account), systemImage: "xmark.circle")
+        }
     }
 }
 

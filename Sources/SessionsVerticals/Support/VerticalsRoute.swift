@@ -128,7 +128,7 @@ public extension View {
 
 /// A stack whose root already carries a brand (white label) keeps it; one
 /// whose root carries none (Go) takes the brand the page was pushed from.
-private struct BrandedVerticalsDestination: View {
+struct BrandedVerticalsDestination: View {
     let pushed: BrandedVerticalsRoute
 
     @Environment(\.brandTheme) private var inherited
@@ -154,7 +154,7 @@ private struct BrandedVerticalsDestination: View {
     }
 }
 
-private struct VerticalsDestination: View {
+struct VerticalsDestination: View {
     let route: VerticalsRoute
 
     @Environment(\.verticalsSessionPage) private var sessionPage
